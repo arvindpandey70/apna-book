@@ -102,7 +102,7 @@ const ReportsIndex: React.FC = () => {
         { icon: <Calendar size={20} />, name: 'B2C HSN', path: '/app/reports/b2chsn' },
         { icon: <BookOpen size={20} />, name: 'All HSN', path: '/app/reports/allhsn' },
         { icon: <FileText size={20} />, name: 'Books vs GSTR1', path: '/app/reports/books-vs-gstr1' },
-        { icon: <FileText size={20} />, name: 'Books vs GSTR3B', path: '/app/reports/books-vs-gstr3b', isPending: true },
+        { icon: <FileText size={20} />, name: 'Books vs GSTR3B', path: '/app/reports/books-vs-gstr3b', isPending: false },
         { icon: <FileText size={20} />, name: 'GSTR1 vs GSTR3B', path: '/app/reports/gstr1-vs-gstr3b', isPending: true }
       ]
     },
@@ -117,7 +117,7 @@ const ReportsIndex: React.FC = () => {
         { icon: <Calendar size={20} />, name: 'B2B HSN', path: '/app/reports/b2bhsnpurchase' },
         { icon: <Calendar size={20} />, name: 'B2C HSN', path: '/app/reports/b2chsnpurchase' },
         { icon: <BookOpen size={20} />, name: 'All HSN', path: '/app/reports/allhsnpurchase' },
-        { icon: <FileText size={20} />, name: 'Books vs GSTR2A', path: '/app/reports/books-vs-2a', isPending: true },
+        { icon: <FileText size={20} />, name: 'Books vs GSTR2A', path: '/app/reports/books-vs-2a', isPending: false },
         { icon: <FileText size={20} />, name: 'Books vs GSTR2B', path: '/app/reports/books-vs-2b' },
         { icon: <FileText size={20} />, name: 'GSTR2A vs GSTR2B', path: '/app/reports/gstr2a-vs-gstr2b', isPending: true },
         { icon: <FileText size={20} />, name: 'RCM Report', path: '/app/reports/rcm-report' }
