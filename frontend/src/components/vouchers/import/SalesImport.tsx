@@ -16,6 +16,10 @@ import {
 import { useNavigate } from "react-router-dom";
 import { useCompany } from "../../../context/CompanyContext";
 import { extractStateCode } from "../../../utils/ledgerUtils";
+import {
+    ensureCompanyStateForImport,
+    type CompanyStateEnsureResult,
+} from "../../../utils/ensureCompanyStateForImport";
 import * as XLSX from "xlsx-js-style";
 import axios from "axios";
 import Swal from "sweetalert2";
@@ -208,7 +212,7 @@ const cellText = (value: any): string => {
 
 const SalesImport: React.FC = () => {
     const navigate = useNavigate();
-    const { companyInfo } = useCompany();
+    const { companyInfo, updateCompany } = useCompany();
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const [ledgers, setLedgers] = useState<any[]>([]);
@@ -223,6 +227,7 @@ const SalesImport: React.FC = () => {
     const [selectedMode, setSelectedMode] = useState<"Item Invoice" | "Accounting Invoice">("Item Invoice");
     const [viewLayout, setViewLayout] = useState<"card" | "table">("card");
     const [sundryDebtorsGroupId, setSundryDebtorsGroupId] = useState<number | string>(-110);
+    const [lastImportedFile, setLastImportedFile] = useState<File | null>(null);
 
     const companyId = localStorage.getItem("company_id") || "";
     const ownerType = localStorage.getItem("supplier") || "";
@@ -584,10 +589,26 @@ const SalesImport: React.FC = () => {
     };
 
     // Process Excel File with Auto Voucher Numbering, Master Validations, B2B/B2C Mapping & Double-Entry Check
-    const processFile = async (file: File) => {
+    const processFile = async (file: File, preEnsured?: CompanyStateEnsureResult) => {
         setIsProcessing(true);
+        setLastImportedFile(file);
 
         try {
+            const ensured =
+                preEnsured?.ok
+                    ? preEnsured
+                    : await ensureCompanyStateForImport({
+                          companyInfo,
+                          companyId,
+                          updateCompany,
+                      });
+            if (!ensured.ok) {
+                setIsProcessing(false);
+                return;
+            }
+            const resolvedCompanyGstin = ensured.gstNumber;
+            const resolvedCompanyState = ensured.state;
+
             const data = await file.arrayBuffer();
             const workbook = XLSX.read(data);
             const sheetName = workbook.SheetNames[0];
@@ -1188,8 +1209,14 @@ const SalesImport: React.FC = () => {
                 const salesTypeCategory: "B2B" | "B2C" = hasGst ? "B2B" : "B2C";
 
                 // 2. GST State Detection: Company State vs Party State Code
-                const companyGstin = (companyInfo?.gstNumber || (companyInfo as any)?.gst_number || (companyInfo as any)?.gstin || "").trim();
-                const companyStateStr = (companyInfo?.state || "").trim();
+                const companyGstin = (
+                    resolvedCompanyGstin ||
+                    companyInfo?.gstNumber ||
+                    (companyInfo as any)?.gst_number ||
+                    (companyInfo as any)?.gstin ||
+                    ""
+                ).trim();
+                const companyStateStr = (resolvedCompanyState || companyInfo?.state || "").trim();
                 const companyStateRes = extractStateCode(companyGstin || companyStateStr);
 
                 const partyStateStr = (matchedPartyLedger?.state || group.pos || "").trim();
@@ -1572,8 +1599,13 @@ const SalesImport: React.FC = () => {
                     errors.push(`Balance Mismatch: Total Debit (₹${totalDebit.toFixed(2)}) != Total Credit (₹${totalCredit.toFixed(2)})`);
                 }
 
-                const nonPartyErrors = errors.filter(e => !e.startsWith("Party / Customer Name"));
-                const status = nonPartyErrors.length === 0 ? "pending" : "error";
+                // Party + Stock Item missing masters are auto-created on save (do not block)
+                const blockingErrors = errors.filter(
+                    (e) =>
+                        !e.startsWith("Party / Customer Name") &&
+                        !/^Stock Item '.+' Not Found in Stock Item Master$/.test(e)
+                );
+                const status = blockingErrors.length === 0 ? "pending" : "error";
                 const discountTotal = itemsValidated.reduce((sum, item) => sum + Number(item.discount || 0), 0);
 
                 validatedVouchers.push({
@@ -1666,9 +1698,9 @@ const SalesImport: React.FC = () => {
             });
 
             const missingParties = Array.from(missingPartiesMap.values());
+            const token = localStorage.getItem("token");
 
             if (missingParties.length > 0) {
-                const token = localStorage.getItem("token");
                 await axios.post(`${import.meta.env.VITE_API_URL}/api/ledger/bulk`, {
                     ledgers: missingParties,
                     companyId,
@@ -1701,6 +1733,59 @@ const SalesImport: React.FC = () => {
                             });
                         }
                     }
+                });
+                setGroupedVouchers([...updatedVouchers]);
+            }
+
+            // STEP 1b: Auto-create missing stock items
+            const missingItemsMap = new Map<string, any>();
+            updatedVouchers.forEach((v) => {
+                (v.items || []).forEach((it) => {
+                    const name = (it.itemName || "").trim();
+                    if (!name || it.itemFound) return;
+                    const key = name.toLowerCase().replace(/\s+/g, " ");
+                    if (missingItemsMap.has(key)) return;
+                    missingItemsMap.set(key, {
+                        name,
+                        unit: (it.unit || "NOS").trim() || "NOS",
+                        hsnCode: (it.hsnCode || "").trim() || null,
+                        taxType: "Taxable",
+                        enableBatchTracking: false,
+                    });
+                });
+            });
+            const missingItems = Array.from(missingItemsMap.values());
+
+            if (missingItems.length > 0) {
+                await axios.post(
+                    `${import.meta.env.VITE_API_URL}/api/stock-items/bulk`,
+                    missingItems,
+                    {
+                        params: { company_id: companyId, owner_type: ownerType, owner_id: ownerId },
+                        headers: token ? { Authorization: `Bearer ${token}` } : {},
+                    }
+                );
+
+                const itemRes = await axios.get(`${import.meta.env.VITE_API_URL}/api/stock-items`, {
+                    params: { company_id: companyId, owner_type: ownerType, owner_id: ownerId },
+                });
+                const fetchedItems = (itemRes.data as any)?.data || itemRes.data;
+                const freshItems = Array.isArray(fetchedItems) ? fetchedItems : [];
+                setItems(freshItems);
+
+                updatedVouchers.forEach((v) => {
+                    (v.items || []).forEach((it) => {
+                        if (it.itemFound) return;
+                        const matched = freshItems.find(
+                            (si: any) =>
+                                (si.name || "").toLowerCase().replace(/\s+/g, " ").trim() ===
+                                (it.itemName || "").toLowerCase().replace(/\s+/g, " ").trim()
+                        );
+                        if (matched) {
+                            it.itemFound = true;
+                            it._matchedItemId = matched.id;
+                        }
+                    });
                 });
                 setGroupedVouchers([...updatedVouchers]);
             }
@@ -1787,8 +1872,15 @@ const SalesImport: React.FC = () => {
             const errorCount = updatedVouchers.filter(v => v.status === "error").length;
 
             if (savedCount > 0 && errorCount === 0) {
-                const autoCreatedMsg = missingParties.length > 0 
-                    ? `<br/><span class="text-xs text-gray-500">(${missingParties.length} customer(s) auto-created in Sundry Debtors)</span>` 
+                const autoBits: string[] = [];
+                if (missingParties.length > 0) {
+                    autoBits.push(`${missingParties.length} customer(s) auto-created in Sundry Debtors`);
+                }
+                if (missingItems.length > 0) {
+                    autoBits.push(`${missingItems.length} stock item(s) auto-created`);
+                }
+                const autoCreatedMsg = autoBits.length
+                    ? `<br/><span class="text-xs text-gray-500">(${autoBits.join("; ")})</span>`
                     : "";
                 Swal.fire({ 
                     icon: "success", 
@@ -2040,7 +2132,7 @@ const SalesImport: React.FC = () => {
                                     </span>
                                 </h3>
                                 <p className="text-xs text-gray-500">
-                                    Green badges indicate master matches. Missing customers/parties are automatically created in Sundry Debtors when saving.
+                                    Green badges indicate master matches. Missing customers and stock items are auto-created when saving.
                                 </p>
                                 {groupedVouchers.some(v => v.status === "error") && (
                                     <p className="text-xs text-red-600 font-medium mt-1">
@@ -2088,6 +2180,39 @@ const SalesImport: React.FC = () => {
                             </div>
                         </div>
 
+                        {groupedVouchers.some((v) =>
+                            (v.errorMessage || "").includes("Company GSTIN or State is missing")
+                        ) && (
+                            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                    <p className="text-sm font-semibold text-amber-900">
+                                        Company GSTIN / State missing in Company Profile
+                                    </p>
+                                    <p className="text-xs text-amber-800 mt-0.5">
+                                        Save GSTIN or State once — it updates Company Profile and re-validates this file automatically.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    disabled={isProcessing || !lastImportedFile}
+                                    onClick={async () => {
+                                        const ensured = await ensureCompanyStateForImport({
+                                            companyInfo,
+                                            companyId,
+                                            updateCompany,
+                                            forcePrompt: true,
+                                        });
+                                        if (ensured.ok && lastImportedFile) {
+                                            await processFile(lastImportedFile, ensured);
+                                        }
+                                    }}
+                                    className="px-4 py-2 bg-amber-600 text-white text-xs font-bold rounded-lg hover:bg-amber-700 disabled:opacity-50 shrink-0"
+                                >
+                                    Fix Company State
+                                </button>
+                            </div>
+                        )}
+
                         {/* VOUCHER CARD VIEW WITH EXPLICIT MASTER VALIDATION BADGES & B2B/B2C CLASSIFICATION */}
                         {viewLayout === "card" ? (
                             <div className="space-y-6">
@@ -2125,9 +2250,10 @@ const SalesImport: React.FC = () => {
                                                     <span className="inline-flex items-center text-red-700 text-xs font-bold bg-red-100 px-3 py-1 rounded-full" title={voucher.errorMessage}>
                                                         <AlertTriangle size={14} className="mr-1" /> Import Blocked ({voucher.errorMessage})
                                                     </span>
-                                                ) : !voucher.partyMatch ? (
+                                                ) : !voucher.partyMatch ||
+                                                  (voucher.items || []).some((it) => it.itemName && !it.itemFound) ? (
                                                     <span className="inline-flex items-center text-amber-700 text-xs font-bold bg-amber-100 px-3 py-1 rounded-full">
-                                                        <CheckCircle size={14} className="mr-1" /> Ready for Import (Party will auto-create)
+                                                        <CheckCircle size={14} className="mr-1" /> Ready for Import (Missing masters will auto-create)
                                                     </span>
                                                 ) : (
                                                     <span className="inline-flex items-center text-green-700 text-xs font-bold bg-green-100 px-3 py-1 rounded-full">
@@ -2257,7 +2383,7 @@ const SalesImport: React.FC = () => {
                                                                     <td className="p-2.5 text-gray-500">{it.srNo}</td>
                                                                     <td className="p-2.5">
                                                                         <div className="font-bold text-gray-900">{it.itemName}</div>
-                                                                        {!it.itemFound && <span className="text-[10px] text-red-600 font-bold">✗ Stock Item Not Found</span>}
+                                                                        {!it.itemFound && <span className="text-[10px] text-amber-700 font-bold">⚠ Stock Item will auto-create</span>}
                                                                     </td>
                                                                     <td className="p-2.5">
                                                                         {it.hsnCode}

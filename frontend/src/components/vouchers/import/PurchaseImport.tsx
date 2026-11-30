@@ -16,6 +16,10 @@ import {
 import { useNavigate } from "react-router-dom";
 import { useCompany } from "../../../context/CompanyContext";
 import { extractStateCode } from "../../../utils/ledgerUtils";
+import {
+    ensureCompanyStateForImport,
+    type CompanyStateEnsureResult,
+} from "../../../utils/ensureCompanyStateForImport";
 import * as XLSX from "xlsx-js-style";
 import axios from "axios";
 import Swal from "sweetalert2";
@@ -194,7 +198,7 @@ const parseTaxRate = (val: any): number => {
 
 const PurchaseImport: React.FC = () => {
     const navigate = useNavigate();
-    const { companyInfo } = useCompany();
+    const { companyInfo, updateCompany } = useCompany();
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const [ledgers, setLedgers] = useState<any[]>([]);
@@ -208,6 +212,9 @@ const PurchaseImport: React.FC = () => {
     const [selectedMode, setSelectedMode] = useState<"Item Invoice" | "Accounting Invoice" | "Accounting Invoice 2A">("Item Invoice");
     const [viewLayout, setViewLayout] = useState<"card" | "table">("card");
     const [sundryGroupId, setSundryGroupId] = useState<number | string>(-109);
+    const [purchaseAccountsGroupId, setPurchaseAccountsGroupId] = useState<number | string>(-15);
+    const [dutiesTaxesGroupId, setDutiesTaxesGroupId] = useState<number | string>(-103);
+    const [lastImportedFile, setLastImportedFile] = useState<File | null>(null);
 
     const companyId = localStorage.getItem("company_id") || "";
     const ownerType = localStorage.getItem("supplier") || "";
@@ -243,6 +250,14 @@ const PurchaseImport: React.FC = () => {
             if (matchedGroup) {
                 setSundryGroupId(matchedGroup.id);
             }
+            const purchaseGroup = allGroups.find(
+                (g: any) => String(g.name || "").toLowerCase().trim() === "purchase accounts"
+            );
+            if (purchaseGroup) setPurchaseAccountsGroupId(purchaseGroup.id);
+            const taxGroup = allGroups.find(
+                (g: any) => String(g.name || "").toLowerCase().trim() === "duties & taxes"
+            );
+            if (taxGroup) setDutiesTaxesGroupId(taxGroup.id);
         } catch (err) {
             console.error("Error fetching masters:", err);
         }
@@ -476,10 +491,26 @@ const PurchaseImport: React.FC = () => {
     };
 
     // Process Excel File with Auto Voucher Numbering, Master Validations, & Tax Calculations
-    const processFile = async (file: File) => {
+    const processFile = async (file: File, preEnsured?: CompanyStateEnsureResult) => {
         setIsProcessing(true);
+        setLastImportedFile(file);
 
         try {
+            const ensured =
+                preEnsured?.ok
+                    ? preEnsured
+                    : await ensureCompanyStateForImport({
+                          companyInfo,
+                          companyId,
+                          updateCompany,
+                      });
+            if (!ensured.ok) {
+                setIsProcessing(false);
+                return;
+            }
+            const resolvedCompanyGstin = ensured.gstNumber;
+            const resolvedCompanyState = ensured.state;
+
             const data = await file.arrayBuffer();
             const workbook = XLSX.read(data);
             const sheetName = workbook.SheetNames[0];
@@ -1139,8 +1170,14 @@ const PurchaseImport: React.FC = () => {
                 const partyMatch = !!matchedPartyLedger;
 
                 // 2. GST State Detection: Company State vs Party State Code
-                const companyGstin = (companyInfo?.gstNumber || (companyInfo as any)?.gst_number || (companyInfo as any)?.gstin || "").trim();
-                const companyStateStr = (companyInfo?.state || "").trim();
+                const companyGstin = (
+                    resolvedCompanyGstin ||
+                    companyInfo?.gstNumber ||
+                    (companyInfo as any)?.gst_number ||
+                    (companyInfo as any)?.gstin ||
+                    ""
+                ).trim();
+                const companyStateStr = (resolvedCompanyState || companyInfo?.state || "").trim();
                 const companyStateRes = extractStateCode(companyGstin || companyStateStr);
 
                 const partyGstin = (matchedPartyLedger?.gst_number || matchedPartyLedger?.gstNumber || group.gstin || "").trim();
@@ -1542,8 +1579,16 @@ const PurchaseImport: React.FC = () => {
                     errors.push(`Balance Mismatch: Total Debit (₹${totalDebit}) != Total Credit (₹${totalCredit})`);
                 }
 
-                const nonPartyErrors = errors.filter(e => !e.startsWith("Party / Supplier Name"));
-                const status = nonPartyErrors.length === 0 ? "pending" : "error";
+                // Party / Stock Item / Purchase+Tax ledgers are auto-created on save (do not block)
+                const blockingErrors = errors.filter(
+                    (e) =>
+                        !e.startsWith("Party / Supplier Name") &&
+                        !/^Stock Item '.+' Not Found in Stock Item Master$/.test(e) &&
+                        !/^Ledger '.+' Not Found in Ledger Master$/.test(e) &&
+                        !/^Purchase-Ledger '.+' Not Found in Ledger Master$/.test(e) &&
+                        !/^\d+(\.\d+)?% (CGST|SGST|IGST) Tax Ledger Not Found in Ledger Master$/.test(e)
+                );
+                const status = blockingErrors.length === 0 ? "pending" : "error";
                 const discountTotal = itemsValidated.reduce((sum, item) => sum + Number(item.discount || 0), 0);
                 const twoARowsValidated = (group.twoARows || []).map((row: TwoARowSummary) => {
                     const pFound = row.taxableValue > 0 ? !!matchLedgerFlexibly(row.purchaseLedger, ledgers) : true;
@@ -1640,9 +1685,9 @@ const PurchaseImport: React.FC = () => {
             });
 
             const missingParties = Array.from(missingPartiesMap.values());
+            const token = localStorage.getItem("token");
 
             if (missingParties.length > 0) {
-                const token = localStorage.getItem("token");
                 await axios.post(`${import.meta.env.VITE_API_URL}/api/ledger/bulk`, {
                     ledgers: missingParties,
                     companyId,
@@ -1674,6 +1719,163 @@ const PurchaseImport: React.FC = () => {
                                 }
                             });
                         }
+                    }
+                });
+                setGroupedVouchers([...updatedVouchers]);
+            }
+
+            // STEP 1b: Auto-create missing stock items
+            const missingItemsMap = new Map<string, any>();
+            updatedVouchers.forEach((v) => {
+                (v.items || []).forEach((it) => {
+                    const name = (it.itemName || "").trim();
+                    if (!name || it.itemFound) return;
+                    const key = name.toLowerCase().replace(/\s+/g, " ");
+                    if (missingItemsMap.has(key)) return;
+                    missingItemsMap.set(key, {
+                        name,
+                        unit: (it.unit || "NOS").trim() || "NOS",
+                        hsnCode: (it.hsnCode || "").trim() || null,
+                        taxType: "Taxable",
+                        enableBatchTracking: false,
+                    });
+                });
+            });
+            const missingItems = Array.from(missingItemsMap.values());
+
+            if (missingItems.length > 0) {
+                await axios.post(
+                    `${import.meta.env.VITE_API_URL}/api/stock-items/bulk`,
+                    missingItems,
+                    {
+                        params: { company_id: companyId, owner_type: ownerType, owner_id: ownerId },
+                        headers: token ? { Authorization: `Bearer ${token}` } : {},
+                    }
+                );
+
+                const itemRes = await axios.get(`${import.meta.env.VITE_API_URL}/api/stock-items`, {
+                    params: { company_id: companyId, owner_type: ownerType, owner_id: ownerId },
+                });
+                const fetchedItems = (itemRes.data as any)?.data || itemRes.data;
+                const freshItems = Array.isArray(fetchedItems) ? fetchedItems : [];
+                setItems(freshItems);
+
+                updatedVouchers.forEach((v) => {
+                    (v.items || []).forEach((it) => {
+                        if (it.itemFound) return;
+                        const matched = freshItems.find(
+                            (si: any) =>
+                                (si.name || "").toLowerCase().replace(/\s+/g, " ").trim() ===
+                                (it.itemName || "").toLowerCase().replace(/\s+/g, " ").trim()
+                        );
+                        if (matched) {
+                            it.itemFound = true;
+                            it._matchedItemId = matched.id;
+                        }
+                    });
+                });
+                setGroupedVouchers([...updatedVouchers]);
+            }
+
+            // STEP 1c: Auto-create missing purchase / tax ledgers (needed for Accounting Invoice 2A)
+            const classifyLedgerGroupId = (ledgerName: string): number | string => {
+                const lower = ledgerName.toLowerCase();
+                if (/cgst|sgst|igst|utgst|cess|\btax\b/.test(lower)) {
+                    return dutiesTaxesGroupId || -103;
+                }
+                return purchaseAccountsGroupId || -15;
+            };
+
+            const missingLedgerMap = new Map<string, any>();
+            const addMissingLedger = (ledgerName: string) => {
+                const name = (ledgerName || "").trim();
+                if (!name) return;
+                const key = name.toLowerCase().replace(/\s+/g, " ");
+                if (missingLedgerMap.has(key)) return;
+                // Skip if already exists in current ledgers list
+                if (matchLedgerFlexibly(name, ledgers)) return;
+                missingLedgerMap.set(key, {
+                    name,
+                    groupId: classifyLedgerGroupId(name),
+                    openingBalance: 0,
+                    balanceType: "debit",
+                });
+            };
+
+            updatedVouchers.forEach((v) => {
+                (v.accountingEntries || []).forEach((ae) => {
+                    if (ae._isParty || ae.ledgerFound) return;
+                    addMissingLedger(ae.ledgerName);
+                });
+                (v.items || []).forEach((it) => {
+                    if (it.purchaseLedger && !it.purchaseLedgerFound) {
+                        addMissingLedger(it.purchaseLedger);
+                    }
+                    if (!it.cgstLedgerFound && it.matchedCgstLedgerName) addMissingLedger(it.matchedCgstLedgerName);
+                    if (!it.sgstLedgerFound && it.matchedSgstLedgerName) addMissingLedger(it.matchedSgstLedgerName);
+                    if (!it.igstLedgerFound && it.matchedIgstLedgerName) addMissingLedger(it.matchedIgstLedgerName);
+                    // Fallback tax ledger names from rates when resolve failed without a name
+                    if (!it.cgstLedgerFound && Number(it.cgstRate) > 0) addMissingLedger(`cgst${it.cgstRate}%`);
+                    if (!it.sgstLedgerFound && Number(it.sgstRate) > 0) addMissingLedger(`sgst${it.sgstRate}%`);
+                    if (!it.igstLedgerFound && Number(it.igstRate) > 0) addMissingLedger(`Igst${it.igstRate}%`);
+                });
+                (v.twoARows || []).forEach((row) => {
+                    if (row.purchaseLedger && !row.purchaseLedgerFound) addMissingLedger(row.purchaseLedger);
+                });
+            });
+
+            const missingLedgers = Array.from(missingLedgerMap.values());
+            if (missingLedgers.length > 0) {
+                await axios.post(
+                    `${import.meta.env.VITE_API_URL}/api/ledger/bulk`,
+                    {
+                        ledgers: missingLedgers,
+                        companyId,
+                        ownerType,
+                        ownerId,
+                    },
+                    { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+                );
+
+                const ledgerRes = await axios.get(`${import.meta.env.VITE_API_URL}/api/ledger`, {
+                    params: { company_id: companyId, owner_type: ownerType, owner_id: ownerId },
+                });
+                const freshLedgers = Array.isArray(ledgerRes.data) ? ledgerRes.data : [];
+                setLedgers(freshLedgers);
+
+                updatedVouchers.forEach((v) => {
+                    (v.accountingEntries || []).forEach((ae) => {
+                        if (ae.ledgerFound) return;
+                        const matched = matchLedgerFlexibly(ae.ledgerName, freshLedgers);
+                        if (matched) {
+                            ae.ledgerFound = true;
+                            ae.ledgerName = matched.name || matched.ledger_name || ae.ledgerName;
+                            ae._matchedLedgerId = matched.id;
+                        }
+                    });
+                    (v.items || []).forEach((it) => {
+                        if (it.purchaseLedger && !it.purchaseLedgerFound) {
+                            const matched = matchLedgerFlexibly(it.purchaseLedger, freshLedgers);
+                            if (matched) {
+                                it.purchaseLedgerFound = true;
+                                it.purchaseLedger = matched.name || matched.ledger_name || it.purchaseLedger;
+                            }
+                        }
+                    });
+                    if (v.twoARows) {
+                        v.twoARows = v.twoARows.map((row) => {
+                            const pFound = row.taxableValue > 0
+                                ? !!matchLedgerFlexibly(row.purchaseLedger, freshLedgers)
+                                : true;
+                            const tEntries = (v.accountingEntries || []).filter(
+                                (e) =>
+                                    e.sheetColumn === "Integrated Tax" ||
+                                    e.sheetColumn === "Central Tax" ||
+                                    e.sheetColumn === "State/UT Tax"
+                            );
+                            const tFound = tEntries.length === 0 || tEntries.every((e) => e.ledgerFound);
+                            return { ...row, purchaseLedgerFound: pFound, taxLedgerFound: tFound };
+                        });
                     }
                 });
                 setGroupedVouchers([...updatedVouchers]);
@@ -1752,8 +1954,18 @@ const PurchaseImport: React.FC = () => {
             const errorCount = updatedVouchers.filter(v => v.status === "error").length;
 
             if (savedCount > 0 && errorCount === 0) {
-                const autoCreatedMsg = missingParties.length > 0 
-                    ? `<br/><span class="text-xs text-gray-500">(${missingParties.length} missing trader(s) auto-created in Sundry Creditors)</span>` 
+                const autoBits: string[] = [];
+                if (missingParties.length > 0) {
+                    autoBits.push(`${missingParties.length} trader(s) auto-created in Sundry Creditors`);
+                }
+                if (missingItems.length > 0) {
+                    autoBits.push(`${missingItems.length} stock item(s) auto-created`);
+                }
+                if (missingLedgers.length > 0) {
+                    autoBits.push(`${missingLedgers.length} purchase/tax ledger(s) auto-created`);
+                }
+                const autoCreatedMsg = autoBits.length
+                    ? `<br/><span class="text-xs text-gray-500">(${autoBits.join("; ")})</span>`
                     : "";
                 Swal.fire({ 
                     icon: "success", 
@@ -2090,7 +2302,7 @@ const PurchaseImport: React.FC = () => {
                                     </span>
                                 </h3>
                                 <p className="text-xs text-gray-500">
-                                    Green badges indicate master matches. Missing traders are automatically created in Sundry Creditors when saving.
+                                    Green badges indicate master matches. Missing traders, stock items, and purchase/tax ledgers (incl. 2A) are auto-created when saving.
                                 </p>
                                 {groupedVouchers.some(v => v.status === "error") && (
                                     <p className="text-xs text-red-600 font-medium mt-1">
@@ -2138,6 +2350,39 @@ const PurchaseImport: React.FC = () => {
                             </div>
                         </div>
 
+                        {groupedVouchers.some((v) =>
+                            (v.errorMessage || "").includes("Company GSTIN or State is missing")
+                        ) && (
+                            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                    <p className="text-sm font-semibold text-amber-900">
+                                        Company GSTIN / State missing in Company Profile
+                                    </p>
+                                    <p className="text-xs text-amber-800 mt-0.5">
+                                        Save GSTIN or State once — it updates Company Profile and re-validates this file automatically.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    disabled={isProcessing || !lastImportedFile}
+                                    onClick={async () => {
+                                        const ensured = await ensureCompanyStateForImport({
+                                            companyInfo,
+                                            companyId,
+                                            updateCompany,
+                                            forcePrompt: true,
+                                        });
+                                        if (ensured.ok && lastImportedFile) {
+                                            await processFile(lastImportedFile, ensured);
+                                        }
+                                    }}
+                                    className="px-4 py-2 bg-amber-600 text-white text-xs font-bold rounded-lg hover:bg-amber-700 disabled:opacity-50 shrink-0"
+                                >
+                                    Fix Company State
+                                </button>
+                            </div>
+                        )}
+
                         {/* VOUCHER CARD VIEW WITH EXPLICIT MASTER VALIDATION BADGES */}
                         {viewLayout === "card" ? (
                             <div className="space-y-6">
@@ -2166,9 +2411,12 @@ const PurchaseImport: React.FC = () => {
                                                     <span className="inline-flex items-center text-red-700 text-xs font-bold bg-red-100 px-3 py-1 rounded-full" title={voucher.errorMessage}>
                                                         <AlertTriangle size={14} className="mr-1" /> Import Blocked ({voucher.errorMessage})
                                                     </span>
-                                                ) : !voucher.partyMatch ? (
+                                                ) : !voucher.partyMatch ||
+                                                  (voucher.items || []).some((it) => it.itemName && !it.itemFound) ||
+                                                  (voucher.accountingEntries || []).some((ae) => !ae._isParty && ae.ledgerName && !ae.ledgerFound) ||
+                                                  (voucher.twoARows || []).some((r) => r.taxableValue > 0 && (!r.purchaseLedgerFound || !r.taxLedgerFound)) ? (
                                                     <span className="inline-flex items-center text-amber-700 text-xs font-bold bg-amber-100 px-3 py-1 rounded-full">
-                                                        <CheckCircle size={14} className="mr-1" /> Ready for Import (Party will auto-create)
+                                                        <CheckCircle size={14} className="mr-1" /> Ready for Import (Missing masters will auto-create)
                                                     </span>
                                                 ) : (
                                                     <span className="inline-flex items-center text-green-700 text-xs font-bold bg-green-100 px-3 py-1 rounded-full">
@@ -2302,7 +2550,7 @@ const PurchaseImport: React.FC = () => {
                                                                             {item.itemFound ? (
                                                                                 <span className="text-[9px] text-green-700 bg-green-50 px-1.5 py-0.5 rounded font-bold w-fit mt-0.5">✓ Found</span>
                                                                             ) : (
-                                                                                <span className="text-[9px] text-red-700 bg-red-50 px-1.5 py-0.5 rounded font-bold w-fit mt-0.5">✗ Not Found</span>
+                                                                                <span className="text-[9px] text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded font-bold w-fit mt-0.5">⚠ Will auto-create</span>
                                                                             )}
                                                                         </div>
                                                                     </td>
@@ -2594,8 +2842,8 @@ const PurchaseImport: React.FC = () => {
                                                                 <td className={idCell}>{row2A ? row2A.igst.toLocaleString() : "-"}</td>
                                                                 <td className={idCell}>{row2A ? row2A.cgst.toLocaleString() : "-"}</td>
                                                                 <td className={idCell}>{row2A ? row2A.sgst.toLocaleString() : "-"}</td>
-                                                                <td className={`px-3 py-2.5 border text-center font-bold whitespace-nowrap ${row2A?.purchaseLedgerFound && row2A?.taxLedgerFound ? "border-green-200 bg-green-50 text-green-900" : "border-red-200 bg-red-50 text-red-800"}`}>
-                                                                    {row2A ? `${row2A.purchaseLedger} ${row2A.purchaseLedgerFound && row2A.taxLedgerFound ? "✓" : "✗"}` : "-"}
+                                                                <td className={`px-3 py-2.5 border text-center font-bold whitespace-nowrap ${row2A?.purchaseLedgerFound && row2A?.taxLedgerFound ? "border-green-200 bg-green-50 text-green-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+                                                                    {row2A ? `${row2A.purchaseLedger} ${row2A.purchaseLedgerFound && row2A.taxLedgerFound ? "✓" : "⚠ auto-create"}` : "-"}
                                                                 </td>
                                                                 {rIdx === 0 && (
                                                                     <td
