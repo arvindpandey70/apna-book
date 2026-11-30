@@ -147,6 +147,7 @@ import BooksVsGstr3bReport from "./components/reports/BooksVsGstr3bReport";
 import BooksVsAisReport from "./components/reports/BooksVsAisReport";
 import RCMReport from "./components/reports/RCMReport";
 import ReceiptPaymentAccount from "./components/reports/ReceiptPaymentAccount";
+import IncomeExpenditure from "./components/reports/IncomeExpenditure";
 import CapitalAccount from "./components/reports/CapitalAccount";
 import TaxStatusReport from "./components/reports/TaxStatusReport";
 import ReportComingSoon from "./components/reports/ReportComingSoon";
@@ -2062,7 +2063,7 @@ function App() {
                   element={
                     <RequireCompany>
                       <RequireSubscription>
-                        <ReportComingSoon title="Income and Expenditure" category="Accounting Reports" />
+                        <IncomeExpenditure />
                       </RequireSubscription>
                     </RequireCompany>
                   }
