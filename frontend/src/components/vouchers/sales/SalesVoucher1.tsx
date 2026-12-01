@@ -14,6 +14,7 @@ import {
 } from "react-router-dom";
 import type {
   VoucherEntry,
+  VoucherEntryLine,
   Ledger,
   Godown,
   LedgerWithGroup,
@@ -94,6 +95,212 @@ const deduplicateLedgers = <T extends { id?: any; name?: string; ownerId?: any; 
   return Array.from(seenNames.values());
 };
 
+const roundMoney = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+
+const blankAccountingEntry = (): VoucherEntryLine => ({
+  id: "e1",
+  itemId: "",
+  ledgerId: "",
+  quantity: 0,
+  rate: 0,
+  amount: 0,
+  type: "debit",
+  cgstRate: 0,
+  sgstRate: 0,
+  igstRate: 0,
+  godownId: "",
+  discount: 0,
+  narration: "",
+});
+
+const blankItemEntry = (): VoucherEntryLine => ({
+  id: "e1",
+  itemId: "",
+  ledgerId: "",
+  quantity: 0,
+  rate: 0,
+  amount: 0,
+  type: "credit",
+  cgstRate: 0,
+  sgstRate: 0,
+  igstRate: 0,
+  godownId: "",
+  discount: 0,
+  narration: "",
+});
+
+const findTaxLedger = (
+  prefix: string,
+  rate: number,
+  ledgers: LedgerWithGroup[]
+) => {
+  if (!ledgers || !Array.isArray(ledgers) || rate <= 0) return null;
+  return ledgers.find((l) => {
+    const name = String(l.name).toLowerCase();
+    const groupName = String((l as any).groupName || "").toLowerCase();
+    const isTaxGroup =
+      groupName.includes("duties") ||
+      groupName.includes("tax") ||
+      name.includes("gst");
+    if (!isTaxGroup) return false;
+    return (
+      name.includes(prefix) &&
+      (name.includes(`${rate}%`) ||
+        name.includes(`${rate} %`) ||
+        name.includes(`@${rate}`) ||
+        name.includes(`@ ${rate}`) ||
+        name.includes(` ${rate}`))
+    );
+  });
+};
+
+const convertItemInvoiceToSalesAccountingEntries = ({
+  entries,
+  partyId,
+  salesLedgerId,
+  discountAmount,
+  discountPercent,
+  discountLedgerId,
+  ledgers,
+}: {
+  entries: VoucherEntryLine[];
+  partyId?: string;
+  salesLedgerId?: string;
+  discountAmount?: any;
+  discountPercent?: any;
+  discountLedgerId?: string;
+  ledgers: LedgerWithGroup[];
+}): VoucherEntryLine[] => {
+  const salesMap = new Map<string, number>();
+  const cgstMap = new Map<string, number>();
+  const sgstMap = new Map<string, number>();
+  const igstMap = new Map<string, number>();
+  const discountMap = new Map<string, number>();
+
+  let taxableTotal = 0;
+
+  for (const entry of entries) {
+    const qty = Number(entry.quantity || 0);
+    const rate = Number(entry.rate || 0);
+    const profit = Number((entry as any).profit || 0);
+    const lineDiscount = Number(entry.discount || 0);
+    const taxable = roundMoney(qty * rate + profit);
+    if (taxable <= 0) continue;
+
+    taxableTotal += taxable;
+
+    const sId = String(entry.salesLedgerId || salesLedgerId || "");
+    salesMap.set(
+      sId || "__sales__",
+      roundMoney((salesMap.get(sId || "__sales__") || 0) + taxable)
+    );
+
+    const cgst = Number(entry.cgstRate || 0);
+    const sgst = Number(entry.sgstRate || 0);
+    const igst = Number(entry.igstRate || 0);
+    const cgstAmt = roundMoney((taxable * cgst) / 100);
+    const sgstAmt = roundMoney((taxable * sgst) / 100);
+    const igstAmt = roundMoney((taxable * igst) / 100);
+
+    if (cgstAmt > 0) {
+      const matched = findTaxLedger("cgst", cgst, ledgers);
+      const id = String(entry.cgstLedgerId || matched?.id || "");
+      if (id) cgstMap.set(id, roundMoney((cgstMap.get(id) || 0) + cgstAmt));
+    }
+    if (sgstAmt > 0) {
+      const matched = findTaxLedger("sgst", sgst, ledgers);
+      const id = String(entry.sgstLedgerId || matched?.id || "");
+      if (id) sgstMap.set(id, roundMoney((sgstMap.get(id) || 0) + sgstAmt));
+    }
+    if (igstAmt > 0) {
+      const matched = findTaxLedger("igst", igst, ledgers);
+      const id = String(
+        entry.gstLedgerId || entry.igstLedgerId || matched?.id || ""
+      );
+      if (id) igstMap.set(id, roundMoney((igstMap.get(id) || 0) + igstAmt));
+    }
+
+    if (lineDiscount > 0) {
+      if (entry.discountLedgerId) {
+        const dId = String(entry.discountLedgerId);
+        discountMap.set(dId, roundMoney((discountMap.get(dId) || 0) + lineDiscount));
+      } else {
+        discountMap.set(
+          "__discount__",
+          roundMoney((discountMap.get("__discount__") || 0) + lineDiscount)
+        );
+      }
+    }
+  }
+
+  const overallDiscountPercent = Number(discountPercent || 0);
+  let overallDiscount = 0;
+  if (overallDiscountPercent !== 0 && !isNaN(overallDiscountPercent)) {
+    overallDiscount = roundMoney((taxableTotal * overallDiscountPercent) / 100);
+  } else {
+    const rawAmt = discountAmount;
+    if (rawAmt !== "" && rawAmt !== null && rawAmt !== undefined && rawAmt !== "-") {
+      overallDiscount = isNaN(Number(rawAmt)) ? 0 : roundMoney(Number(rawAmt));
+    }
+  }
+
+  if (overallDiscount > 0 && discountLedgerId) {
+    const dId = String(discountLedgerId);
+    discountMap.set(dId, roundMoney((discountMap.get(dId) || 0) + overallDiscount));
+  } else if (overallDiscount > 0) {
+    discountMap.set(
+      "__discount__",
+      roundMoney((discountMap.get("__discount__") || 0) + overallDiscount)
+    );
+  }
+
+  const accountingEntries: VoucherEntryLine[] = [];
+  let row = 1;
+  const pushRow = (ledgerId: string, amount: number, type: "debit" | "credit") => {
+    const amt = roundMoney(amount);
+    if (amt <= 0) return;
+    accountingEntries.push({
+      id: `e${row++}`,
+      itemId: "",
+      ledgerId:
+        ledgerId === "__sales__" || ledgerId === "__discount__"
+          ? ""
+          : String(ledgerId || ""),
+      quantity: 0,
+      rate: 0,
+      amount: amt,
+      type,
+      cgstRate: 0,
+      sgstRate: 0,
+      igstRate: 0,
+      godownId: "",
+      discount: 0,
+      narration: "",
+    });
+  };
+
+  if (partyId) {
+    const gstTotal =
+      Array.from(cgstMap.values()).reduce((s, n) => s + n, 0) +
+      Array.from(sgstMap.values()).reduce((s, n) => s + n, 0) +
+      Array.from(igstMap.values()).reduce((s, n) => s + n, 0);
+    const discountTotal = Array.from(discountMap.values()).reduce((s, n) => s + n, 0);
+    const partyAmount = roundMoney(taxableTotal + gstTotal - discountTotal);
+    pushRow(String(partyId), partyAmount, "debit");
+  }
+
+  for (const [id, amt] of salesMap) pushRow(id, amt, "credit");
+  for (const [id, amt] of cgstMap) pushRow(id, amt, "credit");
+  for (const [id, amt] of sgstMap) pushRow(id, amt, "credit");
+  for (const [id, amt] of igstMap) pushRow(id, amt, "credit");
+  for (const [id, amt] of discountMap) pushRow(id, amt, "debit");
+
+  if (accountingEntries.length === 0) {
+    return [blankAccountingEntry()];
+  }
+  return accountingEntries;
+};
+
 const SalesVoucher: React.FC = () => {
   const {
     theme,
@@ -106,6 +313,7 @@ const SalesVoucher: React.FC = () => {
     updateVoucher,
   } = useAppContext();
   const navigate = useNavigate();
+  const itemEntriesSnapshotRef = useRef<VoucherEntryLine[] | null>(null);
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
   const copyId = location.state?.copyId;
@@ -1364,8 +1572,49 @@ const SalesVoucher: React.FC = () => {
           [field]: value,
         },
       }));
+    } else if (name === "mode") {
+      setFormData((prev) => {
+        const nextMode = value as "item-invoice" | "accounting-invoice";
+        if (nextMode === prev.mode) return prev;
+
+        if (nextMode === "accounting-invoice") {
+          itemEntriesSnapshotRef.current = prev.entries;
+          return {
+            ...prev,
+            mode: nextMode,
+            entries: convertItemInvoiceToSalesAccountingEntries({
+              entries: prev.entries,
+              partyId: prev.partyId,
+              salesLedgerId: prev.salesLedgerId,
+              discountAmount: prev.discountAmount,
+              discountPercent: (prev as any).discountPercent,
+              discountLedgerId: prev.discountLedgerId,
+              ledgers: safeLedgers,
+            }),
+          };
+        }
+
+        const restored = itemEntriesSnapshotRef.current;
+        itemEntriesSnapshotRef.current = null;
+        return {
+          ...prev,
+          mode: nextMode,
+          entries: restored && restored.length > 0 ? restored : [blankItemEntry()],
+        };
+      });
     } else {
-      setFormData((prev) => ({ ...prev, [name]: value }));
+      setFormData((prev) => ({
+        ...prev,
+        [name]: value,
+        entries:
+          name === "partyId" && prev.mode === "accounting-invoice"
+            ? prev.entries.map((e) =>
+                e.type === "debit" && String(e.ledgerId) === String(prev.partyId)
+                  ? { ...e, ledgerId: value }
+                  : e
+              )
+            : prev.entries,
+      }));
 
       // When party is selected, store the party's state
       if (name === "partyId" && value) {
@@ -1454,29 +1703,6 @@ const SalesVoucher: React.FC = () => {
             };
           });
         }
-      }
-
-      if (name === "mode") {
-        setFormData((prev) => ({
-          ...prev,
-          entries: [
-            {
-              id: "e1",
-              itemId: "",
-              ledgerId: "",
-              quantity: 0,
-              rate: 0,
-              amount: 0,
-              type: value === "accounting-invoice" ? "credit" : "debit",
-              cgstRate: 0,
-              sgstRate: 0,
-              igstRate: 0,
-              godownId: "",
-              discount: 0,
-              narration: "",
-            },
-          ],
-        }));
       }
     }
     setErrors((prev) => ({ ...prev, [name]: "" }));
@@ -3288,8 +3514,7 @@ const SalesVoucher: React.FC = () => {
                   )}
                 </div>
 
-                {formData.mode !== "accounting-invoice" && (
-                  <div ref={partyComboboxRef} className="relative md:col-span-1">
+                <div ref={partyComboboxRef} className="relative md:col-span-1">
                     <label
                       className="block text-sm font-semibold mb-1.5 opacity-80"
                       htmlFor="partyId"
@@ -3469,7 +3694,6 @@ const SalesVoucher: React.FC = () => {
                       </p>
                     )}
                   </div>
-                )}
 
                 <div>
                   <label
