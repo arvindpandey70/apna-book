@@ -163,9 +163,13 @@ app.use("/api/daybookTable", daybookTable);
 const daybookTable2 = require("./routes/daybookTable2");
 app.use("/api/daybookTable2", daybookTable2);
 const gstr1Routes = require("./routes/gstr1");
+const gstr2aRoutes = require("./routes/gstr2a");
+const gstr2bRoutes = require("./routes/gstr2b");
 const gstRoutes = require("./routes/gst");
 app.use("/api/gst", gstRoutes);
 app.use("/api/gstr1", gstr1Routes);
+app.use("/api/gstr2a", gstr2aRoutes);
+app.use("/api/gstr2b", gstr2bRoutes);
 
 const gstr3bRoutes = require("./routes/gstr3b");
 app.use("/api/gstr3b", gstr3bRoutes);
@@ -219,10 +223,12 @@ app.use(movementAnalysisRouter);
 
 const ageingAnalysisRouter = require("./routes/ageingAnalysis");
 const deadStockRouter = require("./routes/deadStock");
+const booksMatchingRouter = require("./routes/booksMatching");
 const booksVsAts168Router = require("./routes/booksVsAts168");
 const booksVsAisRouter = require("./routes/booksVsAis");
 app.use(ageingAnalysisRouter);
 app.use(deadStockRouter);
+app.use(booksMatchingRouter);
 app.use(booksVsAts168Router);
 app.use(booksVsAisRouter);
 
