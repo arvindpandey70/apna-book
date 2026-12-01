@@ -229,6 +229,16 @@ const OpeningBalance: React.FC = () => {
     return groupLedgers.reduce((sum, l) => sum + getLedgerOpeningAmount(l), 0);
   };
 
+  const getLedgerBalanceType = (l: Ledger): "debit" | "credit" | "" => {
+    const raw = (l.balanceType ?? (l as Ledger & { balance_type?: string }).balance_type ?? "")
+      .toString()
+      .trim()
+      .toLowerCase();
+    if (raw === "debit" || raw === "dr") return "debit";
+    if (raw === "credit" || raw === "cr") return "credit";
+    return "";
+  };
+
   const formatINR = (amount: number): string => {
     return Number(amount || 0).toLocaleString("en-IN", {
       minimumFractionDigits: 2,
@@ -633,7 +643,12 @@ const OpeningBalance: React.FC = () => {
             const displayLedgers = selectedSubGroupFilter === "all"
               ? getLedgersForGroup(selectedGroup.id)
               : (buckets.find(b => b.groupId.toString() === selectedSubGroupFilter)?.ledgers || []);
-            const currentTotal = getGroupTotalAmount(displayLedgers);
+            const debitLedgers = displayLedgers.filter((l) => getLedgerBalanceType(l) === "debit");
+            const creditLedgers = displayLedgers.filter((l) => getLedgerBalanceType(l) === "credit");
+            const totalDebit = getGroupTotalAmount(debitLedgers);
+            const totalCredit = getGroupTotalAmount(creditLedgers);
+            const netDifference = Math.abs(totalDebit - totalCredit);
+            const netType = totalDebit > totalCredit ? "DEBIT" : totalCredit > totalDebit ? "CREDIT" : "BALANCED";
 
             return (
               <>
@@ -642,7 +657,10 @@ const OpeningBalance: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-3">
                       <h2 className="text-xl font-bold">Ledgers in {selectedGroup.name}</h2>
                       <span className="text-xs font-semibold px-2.5 py-1 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-800 dark:text-blue-300 font-mono">
-                        Total: ₹{formatINR(currentTotal)}
+                        Dr: ₹{formatINR(totalDebit)}
+                      </span>
+                      <span className="text-xs font-semibold px-2.5 py-1 rounded bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 font-mono">
+                        Cr: ₹{formatINR(totalCredit)}
                       </span>
                     </div>
                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
@@ -748,7 +766,7 @@ const OpeningBalance: React.FC = () => {
                             </td>
                             <td className="py-3 px-4 text-center">
                               <select
-                                value={ledger.balanceType || ""}
+                                value={getLedgerBalanceType(ledger)}
                                 onChange={(e) => handleLedgerChange(ledger.id, "balanceType", e.target.value)}
                                 className={`w-28 px-2 py-1.5 text-sm border rounded outline-none transition-colors ${
                                   theme === "dark"
@@ -780,15 +798,57 @@ const OpeningBalance: React.FC = () => {
                     </tbody>
                     {displayLedgers.length > 0 && (
                       <tfoot>
-                        <tr className="border-t-2 border-gray-400 dark:border-gray-600 font-bold bg-gray-50 dark:bg-gray-700/50">
+                        <tr className="border-t-2 border-gray-400 dark:border-gray-600 font-semibold bg-gray-50/80 dark:bg-gray-700/30">
+                          <td className="py-2.5 px-4 text-sm text-blue-700 dark:text-blue-300">
+                            Total Debit ({debitLedgers.length} {debitLedgers.length === 1 ? "Ledger" : "Ledgers"})
+                          </td>
+                          <td className="py-2.5 px-4"></td>
+                          <td className="py-2.5 px-4 text-right font-mono font-bold text-sm text-blue-600 dark:text-blue-400">
+                            ₹{formatINR(totalDebit)}
+                          </td>
+                          <td className="py-2.5 px-4 text-center">
+                            <span className="text-xs font-semibold px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300">
+                              DEBIT
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-4"></td>
+                        </tr>
+                        <tr className="border-t border-gray-200 dark:border-gray-700 font-semibold bg-gray-50/80 dark:bg-gray-700/30">
+                          <td className="py-2.5 px-4 text-sm text-emerald-700 dark:text-emerald-300">
+                            Total Credit ({creditLedgers.length} {creditLedgers.length === 1 ? "Ledger" : "Ledgers"})
+                          </td>
+                          <td className="py-2.5 px-4"></td>
+                          <td className="py-2.5 px-4 text-right font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400">
+                            ₹{formatINR(totalCredit)}
+                          </td>
+                          <td className="py-2.5 px-4 text-center">
+                            <span className="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300">
+                              CREDIT
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-4"></td>
+                        </tr>
+                        <tr className="border-t-2 border-gray-400 dark:border-gray-600 font-bold bg-gray-100 dark:bg-gray-700/60">
                           <td className="py-3 px-4 font-bold text-sm">
-                            Total ({displayLedgers.length} {displayLedgers.length === 1 ? "Ledger" : "Ledgers"})
+                            Total ({displayLedgers.length} {displayLedgers.length === 1 ? "Ledger" : "Ledgers"}) — Net Balance
                           </td>
                           <td className="py-3 px-4"></td>
-                          <td className="py-3 px-4 text-right font-mono font-bold text-base text-blue-600 dark:text-blue-400">
-                            ₹{formatINR(currentTotal)}
+                          <td className="py-3 px-4 text-right font-mono font-bold text-base text-gray-900 dark:text-gray-100">
+                            ₹{formatINR(netDifference)}
                           </td>
-                          <td className="py-3 px-4"></td>
+                          <td className="py-3 px-4 text-center">
+                            <span
+                              className={`text-xs font-bold px-2 py-0.5 rounded ${
+                                netType === "DEBIT"
+                                  ? "bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300"
+                                  : netType === "CREDIT"
+                                  ? "bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300"
+                                  : "bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-200"
+                              }`}
+                            >
+                              {netType}
+                            </span>
+                          </td>
                           <td className="py-3 px-4"></td>
                         </tr>
                       </tfoot>
