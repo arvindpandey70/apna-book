@@ -87,7 +87,7 @@ const ReportsIndex: React.FC = () => {
         { icon: <BarChart2 size={20} />, name: 'Godown Summary', path: '/app/reports/godown-summary' },
         { icon: <FileText size={20} />, name: 'Attribute summary', path: '/app/reports/attribute-summary' },
         { icon: <FileText size={20} />, name: 'Quantity Correction', path: '/app/reports/quantity-correction' },
-        { icon: <FileText size={20} />, name: 'Books Matching Report', path: '/app/reports/books-matching', isPending: true }
+        { icon: <FileText size={20} />, name: 'Books Matching Report', path: '/app/reports/books-matching', isPending: false }
       ]
     },
     {
@@ -103,7 +103,7 @@ const ReportsIndex: React.FC = () => {
         { icon: <BookOpen size={20} />, name: 'All HSN', path: '/app/reports/allhsn' },
         { icon: <FileText size={20} />, name: 'Books vs GSTR1', path: '/app/reports/books-vs-gstr1' },
         { icon: <FileText size={20} />, name: 'Books vs GSTR3B', path: '/app/reports/books-vs-gstr3b', isPending: false },
-        { icon: <FileText size={20} />, name: 'GSTR1 vs GSTR3B', path: '/app/reports/gstr1-vs-gstr3b', isPending: true }
+        { icon: <FileText size={20} />, name: 'GSTR1 vs GSTR3B', path: '/app/reports/gstr1-vs-gstr3b', isPending: false }
       ]
     },
     {
@@ -119,7 +119,7 @@ const ReportsIndex: React.FC = () => {
         { icon: <BookOpen size={20} />, name: 'All HSN', path: '/app/reports/allhsnpurchase' },
         { icon: <FileText size={20} />, name: 'Books vs GSTR2A', path: '/app/reports/books-vs-2a', isPending: false },
         { icon: <FileText size={20} />, name: 'Books vs GSTR2B', path: '/app/reports/books-vs-2b' },
-        { icon: <FileText size={20} />, name: 'GSTR2A vs GSTR2B', path: '/app/reports/gstr2a-vs-gstr2b', isPending: true },
+        { icon: <FileText size={20} />, name: 'GSTR2A vs GSTR2B', path: '/app/reports/gstr2a-vs-gstr2b', isPending: false },
         { icon: <FileText size={20} />, name: 'RCM Report', path: '/app/reports/rcm-report' }
       ]
     }

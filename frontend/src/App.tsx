@@ -125,6 +125,7 @@ import StockVouchers from "./components/reports/StockVouchers";
 import AgeingAnalysis from "./components/reports/AgeingAnalysis";
 import GodownSummary from "./components/reports/GodownSummary";
 import DeadStockReport from "./components/reports/DeadStockReport";
+import BooksMatchingReport from "./components/reports/BooksMatchingReport";
 import GSTAnalysis from "./components/reports/GSTAnalysis";
 import OutstandingReports from "./components/reports/outstanding/OutstandingReports";
 import SalesReport from "./components/reports/SalesReport";
@@ -1694,7 +1695,7 @@ function App() {
                   path="reports/books-matching"
                   element={
                     <RequireCompany>
-                      <ReportComingSoon title="Books Matching Report" category="Inventory Reports" />
+                      <BooksMatchingReport />
                     </RequireCompany>
                   }
                 />

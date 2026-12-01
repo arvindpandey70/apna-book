@@ -57,6 +57,98 @@ function getFinancialYearFromPeriod(period) {
   return null;
 }
 
+let gstr2bTablesEnsured = false;
+async function ensureGstr2bTables() {
+  if (gstr2bTablesEnsured) return;
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS gstr2b_imports (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      company_id INT NOT NULL,
+      owner_type VARCHAR(50) DEFAULT 'company',
+      owner_id INT NULL,
+      gstin VARCHAR(32) NULL,
+      return_period VARCHAR(32) NOT NULL DEFAULT 'UNKNOWN',
+      financial_year VARCHAR(16) NULL,
+      gen_dt DATE NULL,
+      version VARCHAR(32) DEFAULT '1.0',
+      chksum VARCHAR(255) NULL,
+      file_name VARCHAR(255) NOT NULL,
+      file_size_bytes INT DEFAULT 0,
+      total_b2b_taxable DECIMAL(16,2) DEFAULT 0.00,
+      total_b2b_tax DECIMAL(16,2) DEFAULT 0.00,
+      total_b2b_val DECIMAL(16,2) DEFAULT 0.00,
+      total_cdnr_taxable DECIMAL(16,2) DEFAULT 0.00,
+      total_cdnr_tax DECIMAL(16,2) DEFAULT 0.00,
+      total_cdnr_val DECIMAL(16,2) DEFAULT 0.00,
+      b2b_count INT DEFAULT 0,
+      cdnr_count INT DEFAULT 0,
+      itc_available_tax DECIMAL(16,2) DEFAULT 0.00,
+      raw_json LONGTEXT NULL,
+      imported_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_gstr2b_company_period (company_id, return_period)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  `);
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS gstr2b_b2b_invoices (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      import_id INT NOT NULL,
+      company_id INT NOT NULL,
+      sno INT DEFAULT 1,
+      ctin VARCHAR(32) NULL,
+      trdnm VARCHAR(255) NULL,
+      inum VARCHAR(100) NULL,
+      idt VARCHAR(32) NULL,
+      idt_norm DATE NULL,
+      inv_typ VARCHAR(16) DEFAULT 'R',
+      pos VARCHAR(16) NULL,
+      rev VARCHAR(8) DEFAULT 'N',
+      itcavl VARCHAR(8) DEFAULT 'Y',
+      rsn VARCHAR(255) NULL,
+      ims_status VARCHAR(32) DEFAULT 'N',
+      txval DECIMAL(14,2) DEFAULT 0.00,
+      camt DECIMAL(14,2) DEFAULT 0.00,
+      samt DECIMAL(14,2) DEFAULT 0.00,
+      iamt DECIMAL(14,2) DEFAULT 0.00,
+      csamt DECIMAL(14,2) DEFAULT 0.00,
+      val DECIMAL(14,2) NULL,
+      supprd VARCHAR(32) NULL,
+      supfildt VARCHAR(32) NULL,
+      INDEX idx_gstr2b_b2b_imp (import_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  `);
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS gstr2b_cdnr_notes (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      import_id INT NOT NULL,
+      company_id INT NOT NULL,
+      sno INT DEFAULT 1,
+      ctin VARCHAR(32) NULL,
+      trdnm VARCHAR(255) NULL,
+      ntnum VARCHAR(100) NULL,
+      dt VARCHAR(32) NULL,
+      dt_norm DATE NULL,
+      typ VARCHAR(16) DEFAULT 'C',
+      suptyp VARCHAR(16) DEFAULT 'R',
+      pos VARCHAR(16) NULL,
+      rev VARCHAR(8) DEFAULT 'N',
+      itcavl VARCHAR(8) DEFAULT 'Y',
+      rsn VARCHAR(255) NULL,
+      ims_status VARCHAR(32) DEFAULT 'N',
+      txval DECIMAL(14,2) DEFAULT 0.00,
+      camt DECIMAL(14,2) DEFAULT 0.00,
+      samt DECIMAL(14,2) DEFAULT 0.00,
+      iamt DECIMAL(14,2) DEFAULT 0.00,
+      csamt DECIMAL(14,2) DEFAULT 0.00,
+      val DECIMAL(14,2) NULL,
+      supprd VARCHAR(32) NULL,
+      supfildt VARCHAR(32) NULL,
+      INDEX idx_gstr2b_cdnr_imp (import_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+  `);
+  gstr2bTablesEnsured = true;
+}
+
 /**
  * POST /api/gstr2b/import
  * Saves complete GSTR-2B JSON data (metadata, B2B invoices, CDNR notes) to MySQL database.
@@ -64,6 +156,7 @@ function getFinancialYearFromPeriod(period) {
 router.post('/import', async (req, res) => {
   let conn;
   try {
+    await ensureGstr2bTables();
     const {
       company_id,
       companyId,
@@ -340,6 +433,7 @@ router.post('/import', async (req, res) => {
  */
 router.get('/latest', async (req, res) => {
   try {
+    await ensureGstr2bTables();
     const { company_id, companyId, return_period } = req.query;
     const targetCompanyId = company_id || companyId;
 
@@ -486,6 +580,7 @@ router.get('/latest', async (req, res) => {
  */
 router.get('/list', async (req, res) => {
   try {
+    await ensureGstr2bTables();
     const { company_id, companyId } = req.query;
     const targetCompanyId = company_id || companyId;
 

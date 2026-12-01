@@ -3,7 +3,7 @@ import { useReactToPrint } from "react-to-print";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { allSystemGroups as baseGroups } from "../../../constants/ledgerGroups";
 import { useAppContext } from "../../../context/AppContext";
-import type { LedgerWithGroup, VoucherEntry } from "../../../types";
+import type { LedgerWithGroup, VoucherEntry, VoucherEntryLine } from "../../../types";
 import { Save, Plus, Trash2, ArrowLeft, Printer, Settings, Upload, ChevronDown, X } from "lucide-react";
 import Swal from "sweetalert2";
 import type { StockItem } from "../../../types";
@@ -302,6 +302,197 @@ const resolveEntryGstRate = (
   return 0;
 };
 
+const roundMoney = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+
+const blankAccountingEntry = (): VoucherEntryLine => ({
+  id: "e1",
+  itemId: "",
+  ledgerId: "",
+  quantity: 0,
+  rate: 0,
+  amount: 0,
+  type: "credit",
+  cgstRate: 0,
+  sgstRate: 0,
+  igstRate: 0,
+  godownId: "",
+});
+
+const blankItemEntry = (): VoucherEntryLine => ({
+  id: "e1",
+  itemId: "",
+  ledgerId: "",
+  quantity: 0,
+  rate: 0,
+  amount: 0,
+  type: "debit",
+  cgstRate: 0,
+  sgstRate: 0,
+  igstRate: 0,
+  godownId: "",
+});
+
+const convertItemInvoiceToAccountingEntries = ({
+  entries,
+  partyId,
+  purchaseLedgerId,
+  discountAmount,
+  discountLedgerId,
+  tdsLedgerId,
+  tdsAsCredit,
+  ledgers,
+  stockItems,
+  companyState,
+  supplierState,
+}: {
+  entries: VoucherEntryLine[];
+  partyId?: string;
+  purchaseLedgerId?: string;
+  discountAmount?: number;
+  discountLedgerId?: string;
+  tdsLedgerId?: string;
+  tdsAsCredit?: boolean;
+  ledgers: LedgerWithGroup[];
+  stockItems: StockItem[];
+  companyState: string;
+  supplierState: string;
+}): VoucherEntryLine[] => {
+  const isIntraState =
+    !cleanState(companyState) ||
+    !cleanState(supplierState) ||
+    cleanState(companyState) === cleanState(supplierState);
+
+  const purchaseMap = new Map<string, number>();
+  const cgstMap = new Map<string, number>();
+  const sgstMap = new Map<string, number>();
+  const igstMap = new Map<string, number>();
+
+  let taxableTotal = 0;
+  let tdsBase = 0;
+
+  for (const entry of entries) {
+    const qty = Number(entry.quantity || 0);
+    const rate = Number(entry.rate || 0);
+    const taxable = roundMoney(qty * rate);
+    if (taxable <= 0) continue;
+
+    taxableTotal += taxable;
+    tdsBase += taxable;
+
+    const pId = String(entry.purchaseLedgerId || purchaseLedgerId || "");
+    if (pId) {
+      purchaseMap.set(pId, roundMoney((purchaseMap.get(pId) || 0) + taxable));
+    } else {
+      purchaseMap.set("__purchase__", roundMoney((purchaseMap.get("__purchase__") || 0) + taxable));
+    }
+
+    const entryGstRate = resolveEntryGstRate(entry, ledgers, stockItems);
+    let sgst = Number(entry.sgstRate || 0);
+    let cgst = Number(entry.cgstRate || 0);
+    let igst = Number(entry.igstRate || 0);
+
+    if (isIntraState) {
+      if (sgst > 14 && (cgst === sgst || cgst === 0)) {
+        sgst = sgst / 2;
+        cgst = sgst;
+      } else if (cgst > 14 && sgst === 0) {
+        cgst = cgst / 2;
+        sgst = cgst;
+      }
+      if (sgst === 0 && cgst === 0 && entryGstRate > 0) {
+        sgst = entryGstRate / 2;
+        cgst = entryGstRate / 2;
+      }
+      igst = 0;
+    } else {
+      if (igst === 0 && entryGstRate > 0) igst = entryGstRate;
+      sgst = 0;
+      cgst = 0;
+    }
+
+    if (isIntraState && sgst === 0) {
+      sgst = extractGstPercent(getLedgerNameById(entry.sgstLedgerId, ledgers));
+    }
+    if (isIntraState && cgst === 0) {
+      cgst = extractGstPercent(getLedgerNameById(entry.cgstLedgerId, ledgers));
+    }
+    if (!isIntraState && igst === 0) {
+      igst = extractGstPercent(getLedgerNameById(entry.gstLedgerId || entry.igstLedgerId, ledgers));
+    }
+
+    const cgstAmt = isIntraState ? roundMoney((taxable * cgst) / 100) : 0;
+    const sgstAmt = isIntraState ? roundMoney((taxable * sgst) / 100) : 0;
+    const igstAmt = !isIntraState ? roundMoney((taxable * igst) / 100) : 0;
+
+    if (cgstAmt > 0) {
+      const matched = findTaxLedger("cgst", cgst, ledgers);
+      const id = String(entry.cgstLedgerId || matched?.id || "");
+      if (id) cgstMap.set(id, roundMoney((cgstMap.get(id) || 0) + cgstAmt));
+    }
+    if (sgstAmt > 0) {
+      const matched = findTaxLedger("sgst", sgst, ledgers);
+      const id = String(entry.sgstLedgerId || matched?.id || "");
+      if (id) sgstMap.set(id, roundMoney((sgstMap.get(id) || 0) + sgstAmt));
+    }
+    if (igstAmt > 0) {
+      const matched = findTaxLedger("igst", igst, ledgers);
+      const id = String(entry.gstLedgerId || entry.igstLedgerId || matched?.id || "");
+      if (id) igstMap.set(id, roundMoney((igstMap.get(id) || 0) + igstAmt));
+    }
+  }
+
+  const tdsRatePercent = extractGstPercent(getLedgerNameById(tdsLedgerId, ledgers));
+  const tdsAmount = roundMoney((tdsBase * tdsRatePercent) / 100);
+  const discount = roundMoney(discountAmount || 0);
+
+  const accountingEntries: VoucherEntryLine[] = [];
+  let row = 1;
+  const pushRow = (ledgerId: string, amount: number, type: "debit" | "credit") => {
+    const amt = roundMoney(amount);
+    if (amt <= 0) return;
+    accountingEntries.push({
+      id: `e${row++}`,
+      itemId: "",
+      ledgerId: ledgerId === "__purchase__" ? "" : String(ledgerId || ""),
+      quantity: 0,
+      rate: 0,
+      amount: amt,
+      type,
+      cgstRate: 0,
+      sgstRate: 0,
+      igstRate: 0,
+      godownId: "",
+    });
+  };
+
+  for (const [id, amt] of purchaseMap) pushRow(id, amt, "debit");
+  for (const [id, amt] of cgstMap) pushRow(id, amt, "debit");
+  for (const [id, amt] of sgstMap) pushRow(id, amt, "debit");
+  for (const [id, amt] of igstMap) pushRow(id, amt, "debit");
+
+  if (discount > 0 && discountLedgerId) pushRow(String(discountLedgerId), discount, "credit");
+  if (tdsAmount > 0 && tdsLedgerId) {
+    pushRow(String(tdsLedgerId), tdsAmount, tdsAsCredit ? "credit" : "debit");
+  }
+
+  const debitSum = accountingEntries
+    .filter((e) => e.type === "debit")
+    .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const creditSum = accountingEntries
+    .filter((e) => e.type === "credit")
+    .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const partyAmount = roundMoney(debitSum - creditSum);
+
+  if (partyId && partyAmount > 0) {
+    pushRow(String(partyId), partyAmount, "credit");
+  }
+
+  if (accountingEntries.length === 0) {
+    return [blankAccountingEntry()];
+  }
+  return accountingEntries;
+};
+
 const PurchaseVoucher: React.FC = () => {
   const { theme, companyInfo } = useAppContext();
 
@@ -315,6 +506,7 @@ const PurchaseVoucher: React.FC = () => {
 
   const navigate = useNavigate();
   const printRef = useRef<HTMLDivElement>(null);
+  const itemEntriesSnapshotRef = useRef<VoucherEntryLine[] | null>(null);
   // Prefer `userType` (set at login) but fall back to legacy `supplier` key
   const companyId = localStorage.getItem("company_id");
   const ownerType = localStorage.getItem("supplier");
@@ -1908,28 +2100,55 @@ const PurchaseVoucher: React.FC = () => {
           [field]: value,
         },
       }));
+    } else if (name === "mode") {
+      setFormData((prev) => {
+        const nextMode = value as "item-invoice" | "accounting-invoice";
+        if (nextMode === prev.mode) return prev;
+
+        if (nextMode === "accounting-invoice") {
+          itemEntriesSnapshotRef.current = prev.entries;
+          return {
+            ...prev,
+            mode: nextMode,
+            entries: convertItemInvoiceToAccountingEntries({
+              entries: prev.entries,
+              partyId: prev.partyId,
+              purchaseLedgerId: prev.purchaseLedgerId,
+              discountAmount: Number(prev.discountAmount || 0),
+              discountLedgerId: prev.discountLedgerId,
+              tdsLedgerId: prev.tdsLedgerId,
+              tdsAsCredit: !!visibleColumns.enableTdsCredit,
+              ledgers: safeLedgers,
+              stockItems: safeStockItems,
+              companyState: companyState || "",
+              supplierState,
+            }),
+          };
+        }
+
+        const restored = itemEntriesSnapshotRef.current;
+        itemEntriesSnapshotRef.current = null;
+        return {
+          ...prev,
+          mode: nextMode,
+          entries: restored && restored.length > 0 ? restored : [blankItemEntry()],
+        };
+      });
+    } else if (name === "partyId") {
+      setFormData((prev) => ({
+        ...prev,
+        partyId: value,
+        entries:
+          prev.mode === "accounting-invoice"
+            ? prev.entries.map((e) =>
+                e.type === "credit" && String(e.ledgerId) === String(prev.partyId)
+                  ? { ...e, ledgerId: value }
+                  : e
+              )
+            : prev.entries,
+      }));
     } else {
       setFormData((prev) => ({ ...prev, [name]: value }));
-      if (name === "mode") {
-        setFormData((prev) => ({
-          ...prev,
-          entries: [
-            {
-              id: "e1",
-              itemId: "",
-              ledgerId: "",
-              quantity: 0,
-              rate: 0,
-              amount: 0,
-              type: value === "accounting-invoice" ? "credit" : "debit",
-              cgstRate: 0,
-              sgstRate: 0,
-              igstRate: 0,
-              godownId: "",
-            },
-          ],
-        }));
-      }
     }
     setErrors((prev) => ({ ...prev, [name]: "" }));
   };
@@ -3719,8 +3938,7 @@ const PurchaseVoucher: React.FC = () => {
 
             {/* Row 2: Party & Selection */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-              {formData.mode !== "accounting-invoice" && (
-                <div ref={partyComboboxRef} className="relative md:col-span-2">
+              <div ref={partyComboboxRef} className="relative md:col-span-2">
                   <label className="block text-[11px] font-bold uppercase tracking-wider mb-1 opacity-60" htmlFor="partyId">
                     Party / Supplier Name
                   </label>
@@ -3885,7 +4103,6 @@ const PurchaseVoucher: React.FC = () => {
                   })()}
                   {errors.partyId && <p className="text-red-500 text-xs mt-1">{errors.partyId}</p>}
                 </div>
-              )}
 
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider mb-1 opacity-60">
