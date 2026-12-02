@@ -87,7 +87,7 @@ const ReportsIndex: React.FC = () => {
         { icon: <BarChart2 size={20} />, name: 'Godown Summary', path: '/app/reports/godown-summary' },
         { icon: <FileText size={20} />, name: 'Attribute summary', path: '/app/reports/attribute-summary' },
         { icon: <FileText size={20} />, name: 'Quantity Correction', path: '/app/reports/quantity-correction' },
-        { icon: <FileText size={20} />, name: 'Books Matching Report', path: '/app/reports/books-matching', isPending: false }
+        { icon: <FileText size={20} />, name: 'Stock Matching Report', path: '/app/reports/books-matching', isPending: false }
       ]
     },
     {
