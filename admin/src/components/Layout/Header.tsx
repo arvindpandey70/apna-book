@@ -1,7 +1,7 @@
 import React from 'react';
 import { useAdmin } from '../../hooks/useAdmin';
 import { useTheme } from '../../context/ThemeContext';
-import { Menu, Bell, Search, User, LogOut } from 'lucide-react';
+import { Menu, Bell, Search, LogOut } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 import api from '../../services/api';
@@ -10,8 +10,7 @@ const Header: React.FC = () => {
   const { sidebarOpen, setSidebarOpen, logout, adminData } = useAdmin();
   const { theme } = useTheme();
   const navigate = useNavigate();
-
-  console.log('admindata', adminData)
+  const isDark = theme === 'dark';
 
   const handleLogout = async () => {
     try {
@@ -23,59 +22,75 @@ const Header: React.FC = () => {
     navigate('/');
   };
 
-
+  const initial = (adminData?.email || 'A').charAt(0).toUpperCase();
 
   return (
-    <header className={`${theme === 'dark' ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}  shadow-sm border-b`}>
-      <div className="flex items-center justify-between px-6 py-4">
-        {/* Left side */}
-        <div className="flex items-center space-x-4">
+    <header
+      className={`sticky top-0 z-30 border-b backdrop-blur-xl ${
+        isDark ? 'border-white/8 bg-[#11192b]/80' : 'border-[#e4e9f4] bg-white/75'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
           <button
-            title='Toggle Sidebar'
+            title="Toggle Sidebar"
             onClick={() => setSidebarOpen(!sidebarOpen)}
-            className={`p-2 rounded-lg ${theme === 'dark' ? 'hover:bg-gray-700' : 'hover:bg-gray-100'} transition-colors`}
+            className={`rounded-xl p-2 transition-colors ${
+              isDark ? 'text-white hover:bg-white/8' : 'text-[#10182c] hover:bg-[#eef1f8]'
+            }`}
           >
-            <Menu className={`w-5 h-5 ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`} />
+            <Menu className="h-5 w-5" />
           </button>
 
           <div className="relative hidden sm:block">
-            <Search className={`w-5 h-5 absolute left-3 top-1/2 transform -translate-y-1/2 ${theme === 'dark' ? 'text-gray-400' : 'text-gray-400'}`} />
+            <Search className={`pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 ${isDark ? 'text-gray-500' : 'text-gray-400'}`} />
             <input
               type="text"
-              placeholder="Search..."
-              className={`pl-10 pr-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary focus:border-primary w-64 lg:w-80 ${theme === 'dark'
-                ? 'border-gray-600 bg-gray-700 text-white placeholder-gray-400'
-                : 'border-gray-300 bg-white text-gray-900 placeholder-gray-500'
-                }`}
+              placeholder="Search anything..."
+              className={`h-10 w-64 rounded-full border pl-10 pr-4 text-sm outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/10 lg:w-80 ${
+                isDark
+                  ? 'border-white/10 bg-white/5 text-white placeholder:text-gray-500'
+                  : 'border-[#e4e9f4] bg-[#f6f8fc] text-gray-900 placeholder:text-gray-400'
+              }`}
             />
           </div>
         </div>
 
-        {/* Right side */}
-        <div className="flex items-center space-x-4">
+        <div className="flex items-center gap-2 sm:gap-3">
           <button
-            title='Notifications'
-            className={`p-2 rounded-lg ${theme === 'dark' ? 'hover:bg-gray-700' : 'hover:bg-gray-100'} relative transition-colors`}>
-            <Bell className={`w-5 h-5 ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`} />
-            <span className="absolute top-0 right-0 w-2 h-2 bg-red-500 rounded-full"></span>
+            title="Notifications"
+            className={`relative rounded-xl p-2 transition-colors ${
+              isDark ? 'text-white hover:bg-white/8' : 'text-[#10182c] hover:bg-[#eef1f8]'
+            }`}
+          >
+            <Bell className="h-5 w-5" />
+            <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#ef4d6a] ring-2 ring-white dark:ring-[#11192b]" />
           </button>
 
-          <div className="flex items-center space-x-3">
-            <div className="w-8 h-8 bg-primary rounded-full flex items-center justify-center">
-              <User className="w-4 h-4 text-white" />
+          <div className={`hidden h-8 w-px md:block ${isDark ? 'bg-white/10' : 'bg-[#e4e9f4]'}`} />
+
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#6d7bff] to-[#3f4fe0] text-sm font-semibold text-white">
+              {initial}
             </div>
-            <div className="text-sm hidden md:block">
-              <div className={`font-medium ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>{adminData?.email}</div>
-              <div className={`${theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}`}>{adminData?.role}</div>
+            <div className="hidden min-w-0 md:block">
+              <div className={`truncate text-sm font-semibold ${isDark ? 'text-white' : 'text-[#10182c]'}`}>
+                {adminData?.email || 'Admin'}
+              </div>
+              <div className={`text-xs capitalize ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
+                {adminData?.role || 'Administrator'}
+              </div>
             </div>
           </div>
 
           <button
-            title='Logout'
+            title="Logout"
             onClick={handleLogout}
-            className={`p-2 rounded-lg ${theme === 'dark' ? 'hover:bg-gray-700 text-red-500' : 'hover:bg-red-50 text-red-600'} transition-colors ml-2`}
+            className={`rounded-xl p-2 transition-colors ${
+              isDark ? 'text-rose-300 hover:bg-rose-500/15' : 'text-rose-600 hover:bg-rose-50'
+            }`}
           >
-            <LogOut className="w-5 h-5" />
+            <LogOut className="h-5 w-5" />
           </button>
         </div>
       </div>

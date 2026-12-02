@@ -45,24 +45,24 @@ const StatsCard: React.FC<StatsCardProps> = ({ title, value, change, changeType,
   return (
     <div
       ref={cardRef}
-      className={`rounded-xl shadow-sm border p-4 sm:p-6 hover:shadow-md transition-shadow ${
-        theme === 'dark' 
-          ? 'bg-gray-800 border-gray-700' 
-          : 'bg-white border-gray-200'
+      className={`relative overflow-hidden rounded-2xl border p-5 transition-shadow hover:shadow-md ${
+        theme === 'dark'
+          ? 'border-white/8 bg-gray-800'
+          : 'border-[#e6ebf5] bg-white'
       }`}
     >
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex-1">
-          <p className={`text-sm font-medium ${theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}`}>{title}</p>
-          <div ref={valueRef} className="text-lg sm:text-xl lg:text-2xl font-bold text-gray-900 dark:text-white mt-1">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className={`text-[13px] font-medium ${theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}`}>{title}</p>
+          <div ref={valueRef} className={`mt-2 text-2xl font-semibold tracking-tight ${theme === 'dark' ? 'text-white' : 'text-[#10182c]'}`}>
             {value}
           </div>
-          <p className={`text-xs lg:text-sm mt-1 ${getChangeColor()}`}>
+          <p className={`mt-2 text-xs font-medium ${getChangeColor()}`}>
             {change}
           </p>
         </div>
-        <div className={`p-2 sm:p-3 rounded-lg ${color} flex-shrink-0`}>
-          <Icon className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
+        <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${color}`}>
+          <Icon className="h-5 w-5 text-white" />
         </div>
       </div>
     </div>

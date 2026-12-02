@@ -36,7 +36,7 @@ const PageContent: React.FC = () => {
   }, [location.pathname]);
 
   return (
-    <main className="flex-1 overflow-auto p-3 sm:p-4 lg:p-6">
+    <main className="flex-1 overflow-auto px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-7">
       <div ref={contentRef}>
         <Routes>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
@@ -64,7 +64,7 @@ const MainContent: React.FC = () => {
 
   if (!isAuthenticated) {
     return (
-      <div className={`min-h-screen ${theme === 'dark' ? 'bg-gray-900 text-gray-200' : 'bg-gray-50 text-gray-900'}`}>
+      <div className={`admin-shell min-h-screen ${theme === 'dark' ? 'text-gray-200' : 'text-gray-900'}`}>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -76,7 +76,7 @@ const MainContent: React.FC = () => {
   }
 
   return (
-    <div className={`flex h-screen overflow-hidden ${theme === 'dark' ? 'bg-gray-900 text-gray-200' : 'bg-gray-50 text-gray-900'}`}>
+    <div className={`admin-shell flex h-screen overflow-hidden ${theme === 'dark' ? 'text-gray-200' : 'text-gray-900'}`}>
       <Sidebar />
 
       <div className="flex-1 flex flex-col min-w-0">

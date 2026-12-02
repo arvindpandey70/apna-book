@@ -265,15 +265,12 @@ const CAManagement: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 p-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+    <div className="space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className={`text-2xl font-bold ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>
-            CA Management
-          </h1>
-          <p className={`mt-1 text-sm ${theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}`}>
-            Manage your CA accounts and permissions
+          <h1 className={theme === 'dark' ? 'text-white' : 'text-[#10182c]'}>CA Management</h1>
+          <p className={theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}>
+            Manage CA accounts, firms, and permissions.
           </p>
         </div>
         <button
@@ -281,9 +278,9 @@ const CAManagement: React.FC = () => {
             resetForm();
             setShowAddForm(true);
           }}
-          className="flex items-center px-4 py-2 bg-primary text-white rounded-xl hover:bg-primaryDark transition-all active:scale-95 shadow-lg shadow-primary/30"
+          className="inline-flex h-11 items-center rounded-xl bg-primary px-4 text-white hover:bg-primaryDark"
         >
-          <Plus className="w-5 h-5 mr-2" />
+          <Plus className="mr-2 h-4 w-4" />
           Add CA
         </button>
       </div>
@@ -574,7 +571,7 @@ const CAManagement: React.FC = () => {
 
       {/* Main Content Area - Table */}
       {!showAddForm && (
-        <div className={`rounded-xl shadow-xl border overflow-hidden ${theme === 'dark' ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`}>
+        <div className={`overflow-hidden rounded-2xl border ${theme === 'dark' ? 'border-white/8 bg-gray-800' : 'border-[#e6ebf5] bg-white'}`}>
           {isLoading ? (
             <div className="flex items-center justify-center min-h-[400px]">
               <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
@@ -582,21 +579,21 @@ const CAManagement: React.FC = () => {
           ) : caList.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className={`${theme === 'dark' ? 'bg-gray-800/80 text-gray-400 border-gray-700' : 'bg-gray-50/80 text-gray-500 border-gray-200'} border-b backdrop-blur-sm sticky top-0 z-10`}>
+                <thead className={theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}>
                   <tr>
-                    <th className="px-2 py-3 text-left text-xs font-bold uppercase tracking-wider">ID</th>
-                    <th className="px-2 py-3 text-left text-xs font-bold uppercase tracking-wider">Name</th>
-                    <th className="px-2 py-3 text-left text-xs font-bold uppercase tracking-wider">Designation</th>
-                    <th className="px-2 py-3 text-left text-xs font-bold uppercase tracking-wider">Email</th>
-                    <th className="px-2 py-3 text-left text-xs font-bold uppercase tracking-wider">Phone</th>
-                    <th className="px-2 py-3 text-left text-xs font-bold uppercase tracking-wider">Firm Name</th>
-                    <th className="px-2 py-3 text-left text-xs font-bold uppercase tracking-wider">Firm Reg. No.</th>
-                    <th className="px-2 py-3 text-left text-xs font-bold uppercase tracking-wider">Membership No.</th>
-                    <th className="px-2 py-3 text-left text-xs font-bold uppercase tracking-wider">PAN</th>
-                    <th className="px-2 py-3 text-left text-xs font-bold uppercase tracking-wider">UDIN</th>
-                    <th className="px-2 py-3 text-left text-xs font-bold uppercase tracking-wider">Stamp</th>
-                    <th className="px-2 py-3 text-left text-xs font-bold uppercase tracking-wider">Status</th>
-                    <th className="px-2 py-3 text-right text-xs font-bold uppercase tracking-wider">Actions</th>
+                    <th className="px-3 py-3 text-left">ID</th>
+                    <th className="px-3 py-3 text-left">Name</th>
+                    <th className="px-3 py-3 text-left">Designation</th>
+                    <th className="px-3 py-3 text-left">Email</th>
+                    <th className="px-3 py-3 text-left">Phone</th>
+                    <th className="px-3 py-3 text-left">Firm Name</th>
+                    <th className="px-3 py-3 text-left">Firm Reg. No.</th>
+                    <th className="px-3 py-3 text-left">Membership No.</th>
+                    <th className="px-3 py-3 text-left">PAN</th>
+                    <th className="px-3 py-3 text-left">UDIN</th>
+                    <th className="px-3 py-3 text-left">Stamp</th>
+                    <th className="px-3 py-3 text-left">Status</th>
+                    <th className="px-3 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className={`divide-y ${theme === 'dark' ? 'divide-gray-700/50' : 'divide-gray-100'}`}>
@@ -662,14 +659,14 @@ const CAManagement: React.FC = () => {
                           <button
                             title="Edit CA"
                             onClick={() => handleEditClick(ca)}
-                            className="p-1.5 bg-blue-100 text-blue-600 rounded hover:bg-blue-600 hover:text-white transition-all transform hover:scale-105 shadow-sm"
+                            className="rounded-xl bg-indigo-50 p-2 text-indigo-600 transition hover:bg-indigo-600 hover:text-white"
                           >
                             <Edit className="w-3.5 h-3.5" />
                           </button>
                           <button
                             title="Delete CA"
                             onClick={() => ca.id && handleDelete(ca.id)}
-                            className="p-1.5 bg-red-100 text-red-600 rounded hover:bg-red-600 hover:text-white transition-all transform hover:scale-105 shadow-sm"
+                            className="rounded-xl bg-rose-50 p-2 text-rose-600 transition hover:bg-rose-600 hover:text-white"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

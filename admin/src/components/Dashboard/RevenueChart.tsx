@@ -48,10 +48,10 @@ const RevenueChart: React.FC<RevenueChartProps> = ({ data, type, title }) => {
               <Line 
                 type="monotone" 
                 dataKey="revenue" 
-                stroke="#7A34D6" 
-                strokeWidth={3}
-                dot={{ fill: '#7A34D6', strokeWidth: 2, r: 4 }}
-                activeDot={{ r: 6, fill: '#5C1DB1' }}
+                stroke="#3f4fe0"
+                strokeWidth={2.5}
+                dot={{ fill: '#3f4fe0', strokeWidth: 2, r: 3.5 }}
+                activeDot={{ r: 6, fill: '#303db8' }}
               />
             </LineChart>
           ) : (
@@ -68,7 +68,7 @@ const RevenueChart: React.FC<RevenueChartProps> = ({ data, type, title }) => {
                   color: theme === 'dark' ? '#F9FAFB' : '#1F2937'
                 }}
               />
-              <Bar dataKey="revenue" fill="#7A34D6" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="revenue" fill="#3f4fe0" radius={[8, 8, 0, 0]} />
             </BarChart>
           )}
         </ResponsiveContainer>

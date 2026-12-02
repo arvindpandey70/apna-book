@@ -236,36 +236,32 @@ const Settings: React.FC = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className={`text-2xl font-bold mb-2 ${
-          theme === 'dark' ? 'text-white' : 'text-gray-900'
-        }`}>Settings</h1>
-        <p className={`${
-          theme === 'dark' ? 'text-gray-400' : 'text-gray-500'
-        }`}>Configure your admin panel settings</p>
+        <h1 className={theme === 'dark' ? 'text-white' : 'text-[#10182c]'}>Settings</h1>
+        <p className={theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}>Configure your admin panel settings</p>
       </div>
 
       <div className="flex flex-col lg:flex-row gap-6">
         {/* Sidebar */}
-        <div className={`lg:w-64 rounded-xl shadow-sm border p-4 ${
-          theme === 'dark' 
-            ? 'bg-gray-800 border-gray-700' 
-            : 'bg-white border-gray-200'
+        <div className={`rounded-2xl border p-3 lg:w-64 ${
+          theme === 'dark'
+            ? 'border-white/8 bg-gray-800'
+            : 'border-[#e6ebf5] bg-white'
         }`}>
-          <nav className="space-y-2">
+          <nav className="space-y-1">
             {tabs.map((tab) => {
               const Icon = tab.icon;
               return (
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`w-full flex items-center px-3 py-2 rounded-lg text-left transition-colors ${
+                  className={`flex w-full items-center rounded-xl px-3 py-2.5 text-left transition-colors ${
                     activeTab === tab.id
                       ? theme === 'dark'
-                        ? 'bg-blue-900 text-blue-100'
-                        : 'bg-blue-100 text-blue-700'
+                        ? 'bg-white text-[#10182c]'
+                        : 'bg-[#10182c] text-white'
                       : theme === 'dark'
-                        ? 'text-gray-300 hover:bg-gray-700'
-                        : 'text-gray-700 hover:bg-gray-100'
+                        ? 'text-gray-300 hover:bg-white/5'
+                        : 'text-[#45526c] hover:bg-[#f4f6fb]'
                   }`}
                 >
                   <Icon className="w-5 h-5 mr-3" />
@@ -290,7 +286,7 @@ const Settings: React.FC = () => {
               theme === 'dark' ? 'border-gray-700' : 'border-gray-200'
             }`}>
               <div className="flex justify-end">
-                <button className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
+                <button className="inline-flex h-11 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primaryDark">
                   <Save className="w-4 h-4 mr-2" />
                   Save Changes
                 </button>
