@@ -2110,6 +2110,16 @@ function App() {
                   }
                 />
                 <Route
+                  path="reports/books-status"
+                  element={
+                    <RequireCompany>
+                      <RequireSubscription>
+                        <ReportComingSoon title="Books Status" category="Accounting Reports" />
+                      </RequireSubscription>
+                    </RequireCompany>
+                  }
+                />
+                <Route
                   path="reports/financial-analysis"
                   element={
                     <RequireCompany>

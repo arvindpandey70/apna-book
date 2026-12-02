@@ -56,6 +56,7 @@ const ReportsIndex: React.FC = () => {
         { icon: <FileText size={20} />, name: 'Account Summary', path: '/app/reports/account-summary' },
         { icon: <ShieldCheck size={20} />, name: 'Books vs ATS 168', path: '/app/reports/books-vs-ats-168', isPending: false },
         { icon: <FileText size={20} />, name: 'Books vs AIS', path: '/app/reports/books-vs-ais', isPending: false },
+        { icon: <BookCopy size={20} />, name: 'Books Status', path: '/app/reports/books-status', isPending: true },
         { icon: <FileText size={20} />, name: 'Income and Expenditure', path: '/app/reports/income-expenditure', isPending: false },
         { icon: <FileText size={20} />, name: 'Capital Account', path: '/app/reports/capital-account' },
         { icon: <BarChart2 size={20} />, name: 'GST Assessment', path: '/app/reports/gst-analysis' },
