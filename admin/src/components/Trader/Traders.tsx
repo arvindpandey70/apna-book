@@ -1,14 +1,22 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-    Search, Edit, Trash2, Building2, ShieldCheck,
-    UserCheck, Mail, Map, Smartphone, Hash,
-    ArrowUpRight, Clock, MoreVertical, LayoutGrid
+    Search, Edit, Trash2, Building2, Mail, Smartphone,
+    Eye, ChevronDown, ChevronRight, Users, AlertCircle, Filter
 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { format } from 'date-fns';
 import api from '../../services/api';
 import Swal from 'sweetalert2';
+import CompanyUsageModal from './CompanyUsageModal';
+
+interface CompanyPreview {
+    id: number;
+    name: string;
+    gst_number?: string | null;
+    financial_year?: string | null;
+    state?: string | null;
+}
 
 interface Trader {
     id: number;
@@ -20,25 +28,48 @@ interface Trader {
     userLimit: number;
     created_at: string;
     company_count: number;
+    companies?: CompanyPreview[];
 }
+
+type CompanyFilter = 'all' | 'with' | 'without' | 'full';
+type SortKey = 'newest' | 'name' | 'companies';
+
+const formatJoined = (value?: string) => {
+    if (!value) return '—';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '—';
+    return format(date, 'dd MMM yyyy');
+};
+
+const initialsOf = (first?: string, last?: string) => {
+    const a = (first || '').trim().charAt(0);
+    const b = (last || '').trim().charAt(0);
+    return (a + b).toUpperCase() || 'T';
+};
 
 const Traders: React.FC = () => {
     const { theme } = useTheme();
+    const isDark = theme === 'dark';
     const navigate = useNavigate();
     const [traders, setTraders] = useState<Trader[]>([]);
     const [searchTerm, setSearchTerm] = useState('');
+    const [companyFilter, setCompanyFilter] = useState<CompanyFilter>('all');
+    const [sortKey, setSortKey] = useState<SortKey>('newest');
     const [loading, setLoading] = useState(true);
+    const [openIds, setOpenIds] = useState<number[]>([]);
+    const [viewCompany, setViewCompany] = useState<CompanyPreview | null>(null);
 
     const fetchTraders = async () => {
         try {
             setLoading(true);
             const res = await api.get('/api/traders');
-            setTraders(res.data);
+            const rows = Array.isArray(res.data) ? res.data : res.data?.data || [];
+            setTraders(rows);
         } catch (err: any) {
             console.error(err);
             Swal.fire({
                 icon: 'error',
-                title: 'Fetch Failed',
+                title: 'Could not load traders',
                 text: err.response?.data?.error || err.message,
             });
         } finally {
@@ -53,258 +84,355 @@ const Traders: React.FC = () => {
     const stats = useMemo(() => {
         const total = traders.length;
         const totalCompanies = traders.reduce((acc, t) => acc + (t.company_count || 0), 0);
-        const avgLimit = total > 0 ? (traders.reduce((acc, t) => acc + (t.userLimit || 0), 0) / total).toFixed(1) : 0;
-
-        return [
-            { label: 'Active Traders', value: total, icon: UserCheck, color: 'from-blue-500 to-indigo-600', trend: '+12%' },
-            { label: 'Total Companies', value: totalCompanies, icon: Building2, color: 'from-emerald-500 to-teal-600', trend: '+5.4%' },
-        ];
+        const atLimit = traders.filter((t) => (t.company_count || 0) >= (t.userLimit || 0) && (t.userLimit || 0) > 0).length;
+        const without = traders.filter((t) => (t.company_count || 0) === 0).length;
+        return { total, totalCompanies, atLimit, without };
     }, [traders]);
 
     const handleUpdateLimit = async (id: number, currentLimit: number) => {
         const { value: newLimit } = await Swal.fire({
-            title: 'Update Purchase Limit',
+            title: 'Company limit',
             input: 'number',
-            inputLabel: 'Set maximum companies this trader can create',
+            inputLabel: 'Maximum companies this trader can create',
             inputValue: currentLimit,
             showCancelButton: true,
-            confirmButtonColor: '#6366f1',
+            confirmButtonColor: '#4f46e5',
             inputValidator: (value) => {
-                if (!value || parseInt(value) < 1) {
-                    return 'Please enter a valid limit (min 1)';
+                if (!value || parseInt(value, 10) < 1) {
+                    return 'Enter a limit of at least 1';
                 }
             }
         });
 
         if (newLimit) {
             try {
-                await api.patch(`/api/traders/${id}/limit`, { userLimit: parseInt(newLimit) });
-                setTraders(prev => prev.map(t => t.id === id ? { ...t, userLimit: parseInt(newLimit) } : t));
+                await api.patch(`/api/traders/${id}/limit`, { userLimit: parseInt(newLimit, 10) });
+                setTraders(prev => prev.map(t => t.id === id ? { ...t, userLimit: parseInt(newLimit, 10) } : t));
                 Swal.fire({
                     icon: 'success',
-                    title: 'Updated!',
-                    text: 'Trader purchase limit updated successfully.',
-                    timer: 2000,
+                    title: 'Limit updated',
+                    timer: 1600,
                     showConfirmButton: false
                 });
             } catch (err: any) {
                 Swal.fire({
                     icon: 'error',
-                    title: 'Update Failed',
+                    title: 'Update failed',
                     text: err.response?.data?.error || err.message,
                 });
             }
         }
     };
 
-    const handleDeleteTrader = async (id: number) => {
+    const handleDeleteTrader = async (trader: Trader) => {
         const result = await Swal.fire({
-            title: 'Are you sure?',
-            text: "This will delete the trader account permanently!",
+            title: `Delete ${trader.firstName || 'trader'}?`,
+            text: 'The trader login is removed. Companies already created stay in the books.',
             icon: 'warning',
             showCancelButton: true,
-            confirmButtonColor: '#d33',
-            cancelButtonColor: '#3085d6',
-            confirmButtonText: 'Yes, delete it!'
+            confirmButtonColor: '#dc2626',
+            cancelButtonColor: '#64748b',
+            confirmButtonText: 'Delete trader'
         });
 
         if (result.isConfirmed) {
             try {
-                await api.delete(`/api/traders/${id}`);
-                setTraders(prev => prev.filter(t => t.id !== id));
-                Swal.fire('Deleted!', 'Trader has been removed.', 'success');
+                await api.delete(`/api/traders/${trader.id}`);
+                setTraders(prev => prev.filter(t => t.id !== trader.id));
+                Swal.fire({ icon: 'success', title: 'Trader deleted', timer: 1400, showConfirmButton: false });
             } catch (err: any) {
                 Swal.fire({
                     icon: 'error',
-                    title: 'Delete Failed',
+                    title: 'Delete failed',
                     text: err.response?.data?.error || err.message,
                 });
             }
         }
     };
 
-    const filteredTraders = traders.filter(
-        (t) =>
-            (t.firstName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-            (t.lastName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-            (t.email || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-            (t.pan || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-            (t.phone || '').toLowerCase().includes(searchTerm.toLowerCase())
-    );
+    const filteredTraders = useMemo(() => {
+        const query = searchTerm.trim().toLowerCase();
+        const rows = traders.filter((trader) => {
+            const companyText = (trader.companies || [])
+                .map((company) => `${company.name || ''} ${company.gst_number || ''} ${company.state || ''}`)
+                .join(' ')
+                .toLowerCase();
+            const matchesSearch = !query || [
+                trader.firstName,
+                trader.lastName,
+                trader.email,
+                trader.pan,
+                trader.phone,
+                companyText,
+            ].some((value) => String(value || '').toLowerCase().includes(query));
 
-    const handleViewDetails = (id: number) => {
-        navigate(`/trader/${id}`);
+            const count = trader.company_count || 0;
+            const limit = trader.userLimit || 0;
+            const matchesFilter =
+                companyFilter === 'all' ||
+                (companyFilter === 'with' && count > 0) ||
+                (companyFilter === 'without' && count === 0) ||
+                (companyFilter === 'full' && limit > 0 && count >= limit);
+
+            return matchesSearch && matchesFilter;
+        });
+
+        rows.sort((a, b) => {
+            if (sortKey === 'name') {
+                return `${a.firstName || ''} ${a.lastName || ''}`.localeCompare(`${b.firstName || ''} ${b.lastName || ''}`);
+            }
+            if (sortKey === 'companies') {
+                return (b.company_count || 0) - (a.company_count || 0);
+            }
+            return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+        });
+        return rows;
+    }, [traders, searchTerm, companyFilter, sortKey]);
+
+    const toggleOpen = (id: number) => {
+        setOpenIds((prev) => prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]);
     };
 
+    const card = isDark ? 'bg-slate-900 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-900';
+    const muted = isDark ? 'text-slate-400' : 'text-slate-500';
+    const inputClass = `h-11 w-full rounded-xl border px-3 text-sm outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 ${isDark ? 'border-slate-700 bg-slate-950 text-white' : 'border-slate-200 bg-white text-slate-900'}`;
+
+    const filterButtons: { id: CompanyFilter; label: string; count: number }[] = [
+        { id: 'all', label: 'All traders', count: stats.total },
+        { id: 'with', label: 'With companies', count: stats.total - stats.without },
+        { id: 'without', label: 'No company', count: stats.without },
+        { id: 'full', label: 'Limit reached', count: stats.atLimit },
+    ];
+
     return (
-        <div className="space-y-8 animate-in fade-in duration-500">
-            {/* ... rest of the component remains the same ... */}
-            {/* Header & Stats Row */}
-            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-6">
+        <div className="space-y-5">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                 <div>
-                    <h1 className={`${theme === 'dark' ? 'text-white' : 'text-gray-900'} text-3xl font-black tracking-tight flex items-center gap-3`}>
-                        <LayoutGrid className="w-8 h-8 text-indigo-600" />
-                        Trader Management
+                    <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600">Admin</p>
+                    <h1 className={`mt-1 text-2xl font-semibold tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                        Trader management
                     </h1>
-                    <p className={`${theme === 'dark' ? 'text-gray-400' : 'text-gray-500'} mt-1 font-medium`}>
-                        Overseeing your network of business owners.
+                    <p className={`mt-1 text-sm ${muted}`}>
+                        Traders, the companies they own, and how many more they can create.
                     </p>
                 </div>
-
-                {/* Compact Stats Grid */}
-                <div className="flex flex-wrap items-center gap-3">
-                    {stats.map((stat, idx) => (
-                        <div key={idx} className={`relative overflow-hidden rounded-2xl p-3 px-5 transition-all duration-300 hover:translate-y-[-2px] group ${theme === 'dark' ? 'bg-gray-800/40 border-gray-700/50' : 'bg-white border-gray-100 shadow-sm'} border min-w-[180px]`}>
-                            <div className="flex items-center gap-3">
-                                <div className={`p-2 rounded-xl bg-gradient-to-br ${stat.color} shadow-lg shadow-indigo-500/10`}>
-                                    <stat.icon className="w-4 h-4 text-white" />
-                                </div>
-                                <div>
-                                    <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider leading-none">{stat.label}</p>
-                                    <h3 className={`text-xl font-black mt-1 ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>{stat.value}</h3>
-                                </div>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {[
+                        { label: 'Traders', value: stats.total, icon: Users },
+                        { label: 'Companies', value: stats.totalCompanies, icon: Building2 },
+                        { label: 'No company', value: stats.without, icon: AlertCircle },
+                        { label: 'At limit', value: stats.atLimit, icon: Filter },
+                    ].map((item) => (
+                        <div key={item.label} className={`rounded-2xl border px-4 py-3 ${card}`}>
+                            <div className="flex items-center justify-between">
+                                <p className={`text-xs font-medium ${muted}`}>{item.label}</p>
+                                <item.icon className="h-4 w-4 text-indigo-500" />
                             </div>
+                            <p className="mt-2 text-2xl font-semibold">{item.value}</p>
                         </div>
                     ))}
                 </div>
             </div>
 
-            {/* Search Bar - Full Width */}
-            <div className={`rounded-2xl p-3 flex items-center gap-3 border backdrop-blur-md ${theme === 'dark' ? 'bg-gray-800/20 border-gray-700/30' : 'bg-white/80 border-gray-100 shadow-xl shadow-indigo-500/5'}`}>
-                <div className="relative flex-1 group">
-                    <Search className="w-5 h-5 absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400 group-focus-within:text-indigo-500 transition-colors" />
-                    <input
-                        type="text"
-                        placeholder="Search by name, email, PAN..."
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        className={`w-full pl-11 pr-4 py-3 border-2 rounded-xl focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 transition-all outline-none text-sm ${theme === 'dark' ? 'border-gray-700/50 bg-gray-900/40 text-white' : 'border-gray-100 bg-gray-50/50 text-gray-900'}`}
-                    />
+            <div className={`rounded-2xl border p-4 ${card}`}>
+                <div className="grid gap-3 lg:grid-cols-[1fr_220px]">
+                    <div className="relative">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input
+                            type="search"
+                            placeholder="Search trader, email, phone, PAN, company or GST"
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            className={`${inputClass} pl-10`}
+                        />
+                    </div>
+                    <select
+                        value={sortKey}
+                        onChange={(e) => setSortKey(e.target.value as SortKey)}
+                        className={inputClass}
+                        aria-label="Sort traders"
+                    >
+                        <option value="newest">Newest first</option>
+                        <option value="name">Name A to Z</option>
+                        <option value="companies">Most companies</option>
+                    </select>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                    {filterButtons.map((button) => {
+                        const active = companyFilter === button.id;
+                        return (
+                            <button
+                                key={button.id}
+                                type="button"
+                                onClick={() => setCompanyFilter(button.id)}
+                                className={`rounded-full border px-3 py-1.5 text-sm font-medium transition ${active
+                                    ? 'border-indigo-600 bg-indigo-600 text-white'
+                                    : isDark
+                                        ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
+                                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                                    }`}
+                            >
+                                {button.label}
+                                <span className={`ml-2 ${active ? 'text-indigo-100' : muted}`}>{button.count}</span>
+                            </button>
+                        );
+                    })}
                 </div>
             </div>
 
-            {/* Traders Table Container */}
-            <div className={`rounded-[2rem] border overflow-hidden shadow-2xl transition-all ${theme === 'dark' ? 'bg-gray-800/40 border-gray-700/50 shadow-black/20' : 'bg-white border-gray-100 shadow-indigo-500/5'
-                }`}>
+            <div className={`overflow-hidden rounded-2xl border ${card}`}>
                 <div className="overflow-x-auto">
-                    <table className="w-full">
-                        <thead>
-                            <tr className={`${theme === 'dark' ? 'bg-gray-900/50' : 'bg-gray-50/50'} text-[11px] font-black uppercase tracking-[0.2em]`}>
-                                <th className="px-8 py-6 text-left text-gray-400">Master Intelligence</th>
-                                <th className="px-6 py-6 text-left text-gray-400">Secure Access</th>
-                                <th className="px-6 py-6 text-left text-gray-400">Pan</th>
-                                <th className="px-6 py-6 text-center text-gray-400">Architecture</th>
-                                <th className="px-6 py-6 text-center text-gray-400">Capacity</th>
-                                <th className="px-8 py-6 text-right text-gray-400">Management</th>
+                    <table className="w-full min-w-[920px] text-left text-sm">
+                        <thead className={isDark ? 'bg-slate-950 text-slate-400' : 'bg-slate-50 text-slate-500'}>
+                            <tr>
+                                <th className="px-4 py-3 font-medium">Trader</th>
+                                <th className="px-4 py-3 font-medium">Contact</th>
+                                <th className="px-4 py-3 font-medium">PAN</th>
+                                <th className="px-4 py-3 font-medium">Companies</th>
+                                <th className="px-4 py-3 font-medium">Limit</th>
+                                <th className="px-4 py-3 font-medium">Joined</th>
+                                <th className="px-4 py-3 text-right font-medium">Actions</th>
                             </tr>
                         </thead>
-                        <tbody className={`divide-y ${theme === 'dark' ? 'divide-gray-700/50' : 'divide-gray-100'}`}>
-                            {!loading && filteredTraders.length > 0 ? filteredTraders.map((trader) => (
-                                <tr key={trader.id} className="group hover:bg-indigo-500/[0.02] transition-colors duration-300">
-                                    <td className="px-8 py-7 whitespace-nowrap">
-                                        <div className="flex items-center gap-4">
-                                            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center text-white text-lg font-black shadow-lg shadow-indigo-500/20 group-hover:scale-110 transition-transform">
-                                                {trader.firstName ? trader.firstName[0] : 'U'}
-                                            </div>
-                                            <div className="flex flex-col">
-                                                <span className={`${theme === 'dark' ? 'text-white' : 'text-gray-900'} font-bold text-lg leading-tight`}>
-                                                    {trader.firstName} {trader.lastName}
-                                                </span>
-                                                <div className="flex items-center gap-1.5 mt-1 text-gray-400 text-xs font-semibold uppercase tracking-wider">
-                                                    <Clock className="w-3 h-3 text-emerald-500" />
-                                                    {format(new Date(trader.created_at), 'dd MMM, yyyy')}
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-7 whitespace-nowrap">
-                                        <div className="flex flex-col gap-1">
-                                            <div className="flex items-center text-sm font-bold text-gray-500 group-hover:text-indigo-400 transition-colors">
-                                                <Mail className="w-4 h-4 mr-2 opacity-50" /> {trader.email}
-                                            </div>
-                                            <div className="flex items-center text-xs font-medium text-gray-400 italic">
-                                                <Smartphone className="w-3 h-3 mr-2 opacity-30" /> {trader.phone || 'No phone'}
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-7 whitespace-nowrap">
-                                        <div className="inline-flex items-center px-4 py-2 bg-indigo-500/5 border border-indigo-500/10 rounded-xl">
-                                            <Hash className="w-4 h-4 mr-2 text-indigo-500/50" />
-                                            <span className={`${theme === 'dark' ? 'text-indigo-300' : 'text-indigo-600'} font-black uppercase text-xs tracking-widest`}>
-                                                {trader.pan || 'TAX-VOID'}
-                                            </span>
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-7 text-center whitespace-nowrap">
-                                        <div className="flex flex-col items-center group/count">
-                                            <span className={`text-2xl font-black mb-0.5 ${trader.company_count >= trader.userLimit ? 'text-red-500' : 'text-emerald-500'}`}>
-                                                {trader.company_count}
-                                            </span>
-                                            <span className="text-[9px] font-black uppercase text-gray-400 tracking-tighter group-hover/count:text-indigo-500 transition-colors">Companies</span>
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-7 text-center whitespace-nowrap text-inherit">
-                                        <div className="inline-flex items-center justify-center min-w-[3rem] px-3 py-1.5 bg-gray-100 dark:bg-gray-900 rounded-xl font-black text-indigo-500 ring-1 ring-indigo-500/20">
-                                            {trader.userLimit}
-                                        </div>
-                                    </td>
-                                    <td className="px-8 py-7 whitespace-nowrap">
-                                        <div className="flex items-center justify-end gap-3 transition-all duration-300">
-                                            <button
-                                                title="Upgrade Privilege (Disabled)"
-                                                disabled
-                                                className="p-3 bg-blue-500/50 text-white rounded-xl cursor-not-allowed transition-all shadow-lg"
-                                            >
-                                                <Edit className="w-4 h-4" />
-                                            </button>
-                                            <button
-                                                title="Revoke Node Access (Disabled)"
-                                                disabled
-                                                className="p-3 bg-red-500/50 text-white rounded-xl cursor-not-allowed transition-all shadow-lg"
-                                            >
-                                                <Trash2 className="w-4 h-4" />
-                                            </button>
-                                            <button
-                                                onClick={() => handleViewDetails(trader.id)}
-                                                className={`p-3 rounded-xl hover:bg-indigo-500 hover:text-white transition-all ${theme === 'dark' ? 'bg-gray-800 text-gray-500' : 'bg-gray-100 text-gray-500'}`}>
-                                                <MoreVertical className="w-4 h-4" />
-                                            </button>
-                                        </div>
-                                    </td>
-                                </tr>
-                            )) : (
+                        <tbody className={isDark ? 'divide-y divide-slate-800' : 'divide-y divide-slate-100'}>
+                            {loading ? (
                                 <tr>
-                                    <td colSpan={6} className="px-6 py-24 text-center">
-                                        {loading ? (
-                                            <div className="flex flex-col items-center gap-4">
-                                                <div className="w-12 h-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
-                                                <p className="text-gray-400 font-black uppercase tracking-widest text-xs animate-pulse">Initializing Platform Assets...</p>
-                                            </div>
-                                        ) : (
-                                            <div className="flex flex-col items-center gap-4 opacity-40">
-                                                <Search className="w-16 h-16 text-gray-400" />
-                                                <p className="text-gray-500 font-bold">No intelligence matches the criteria.</p>
-                                            </div>
-                                        )}
+                                    <td colSpan={7} className="px-4 py-16 text-center text-slate-500">Loading traders...</td>
+                                </tr>
+                            ) : filteredTraders.length === 0 ? (
+                                <tr>
+                                    <td colSpan={7} className="px-4 py-16 text-center text-slate-500">
+                                        No trader matches these filters.
                                     </td>
                                 </tr>
-                            )}
+                            ) : filteredTraders.map((trader) => {
+                                const companies = trader.companies || [];
+                                const open = openIds.includes(trader.id);
+                                const atLimit = (trader.userLimit || 0) > 0 && (trader.company_count || 0) >= trader.userLimit;
+                                return (
+                                    <React.Fragment key={trader.id}>
+                                        <tr className={isDark ? 'hover:bg-slate-800/60' : 'hover:bg-slate-50'}>
+                                            <td className="px-4 py-4">
+                                                <div className="flex items-center gap-3">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => toggleOpen(trader.id)}
+                                                        className={`rounded-lg p-1 ${isDark ? 'text-slate-400 hover:bg-slate-800' : 'text-slate-500 hover:bg-slate-100'}`}
+                                                        aria-label={open ? 'Hide companies' : 'Show companies'}
+                                                    >
+                                                        {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                                                    </button>
+                                                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white">
+                                                        {initialsOf(trader.firstName, trader.lastName)}
+                                                    </div>
+                                                    <div>
+                                                        <p className="font-medium">{trader.firstName || '—'} {trader.lastName || ''}</p>
+                                                        <p className={`text-xs ${muted}`}>ID {trader.id}</p>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td className="px-4 py-4">
+                                                <p className="flex items-center gap-2"><Mail className="h-3.5 w-3.5 text-slate-400" />{trader.email || 'No email'}</p>
+                                                <p className={`mt-1 flex items-center gap-2 text-xs ${muted}`}><Smartphone className="h-3.5 w-3.5" />{trader.phone || 'No phone'}</p>
+                                            </td>
+                                            <td className="px-4 py-4 font-medium tracking-wide">{trader.pan || '—'}</td>
+                                            <td className="px-4 py-4">
+                                                <button type="button" onClick={() => toggleOpen(trader.id)} className="text-left">
+                                                    <span className={`font-semibold ${atLimit ? 'text-red-500' : 'text-emerald-600'}`}>{trader.company_count || 0}</span>
+                                                    <span className={`ml-2 text-xs ${muted}`}>
+                                                        {companies[0]?.name || 'No company yet'}
+                                                        {companies.length > 1 ? ` +${companies.length - 1}` : ''}
+                                                    </span>
+                                                </button>
+                                            </td>
+                                            <td className="px-4 py-4">
+                                                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${atLimit ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-700'}`}>
+                                                    {trader.company_count || 0} / {trader.userLimit || 0}
+                                                </span>
+                                            </td>
+                                            <td className={`px-4 py-4 ${muted}`}>{formatJoined(trader.created_at)}</td>
+                                            <td className="px-4 py-4">
+                                                <div className="flex justify-end gap-1">
+                                                    <button
+                                                        type="button"
+                                                        title="Open trader"
+                                                        onClick={() => navigate(`/trader/${trader.id}`)}
+                                                        className="rounded-lg p-2 text-indigo-600 hover:bg-indigo-50"
+                                                    >
+                                                        <Eye className="h-4 w-4" />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        title="Change company limit"
+                                                        onClick={() => handleUpdateLimit(trader.id, trader.userLimit)}
+                                                        className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"
+                                                    >
+                                                        <Edit className="h-4 w-4" />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        title="Delete trader"
+                                                        onClick={() => handleDeleteTrader(trader)}
+                                                        className="rounded-lg p-2 text-red-600 hover:bg-red-50"
+                                                    >
+                                                        <Trash2 className="h-4 w-4" />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                        {open && (
+                                            <tr className={isDark ? 'bg-slate-950' : 'bg-slate-50'}>
+                                                <td colSpan={7} className="px-6 py-4">
+                                                    {companies.length === 0 ? (
+                                                        <p className={`text-sm ${muted}`}>This trader has no company yet.</p>
+                                                    ) : (
+                                                        <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                                                            {companies.map((company) => (
+                                                                <div
+                                                                    key={company.id}
+                                                                    className={`rounded-xl border p-3 ${isDark ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-white'}`}
+                                                                >
+                                                                    <p className="font-medium">{company.name || 'Unnamed company'}</p>
+                                                                    <p className={`mt-1 text-xs ${muted}`}>
+                                                                        GST {company.gst_number || 'not set'} · FY {company.financial_year || '—'}
+                                                                    </p>
+                                                                    <p className={`text-xs ${muted}`}>{company.state || 'State not set'}</p>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setViewCompany(company)}
+                                                                        className="mt-3 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm font-medium text-indigo-600 hover:bg-indigo-50"
+                                                                    >
+                                                                        <Eye className="h-4 w-4" />
+                                                                        View books
+                                                                    </button>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        )}
+                                    </React.Fragment>
+                                );
+                            })}
                         </tbody>
                     </table>
                 </div>
-
-                {/* Footer Info Hub */}
-                <div className={`px-8 py-6 flex items-center justify-end border-t ${theme === 'dark' ? 'border-gray-700/50 bg-gray-900/20' : 'bg-gray-50/50 border-gray-100'
-                    }`}>
-                    <div className="flex items-center gap-4 text-xs font-black text-indigo-500 uppercase tracking-widest">
-                        Total {filteredTraders.length} Traders Detected
-                    </div>
+                <div className={`flex items-center justify-between border-t px-4 py-3 text-sm ${isDark ? 'border-slate-800 text-slate-400' : 'border-slate-100 text-slate-500'}`}>
+                    <span>Showing {filteredTraders.length} of {traders.length}</span>
+                    <span>Open a row to see every company</span>
                 </div>
             </div>
 
+            {viewCompany && (
+                <CompanyUsageModal
+                    companyId={viewCompany.id}
+                    companyName={viewCompany.name}
+                    onClose={() => setViewCompany(null)}
+                />
+            )}
         </div>
     );
 };
-
 
 export default Traders;
