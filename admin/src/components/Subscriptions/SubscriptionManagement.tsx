@@ -261,10 +261,10 @@ const SubscriptionManagement: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className={`text-2xl font-bold ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>Subscription Plans</h1>
-          <p className={`${theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}`}>Manage subscription plans and pricing</p>
+          <h1 className={theme === 'dark' ? 'text-white' : 'text-[#10182c]'}>Subscription Plans</h1>
+          <p className={theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}>Manage subscription plans and pricing</p>
         </div>
         <button
           onClick={() => {
@@ -272,7 +272,7 @@ const SubscriptionManagement: React.FC = () => {
             setNewPlan({ name: '', price: 0, duration: 'monthly', features: [''], isActive: true });
             setShowAddForm(true);
           }}
-          className="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primaryDark transition-colors flex items-center gap-2"
+          className="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-4 text-white hover:bg-primaryDark"
         >
           <Plus className="w-4 h-4" />
           Add New Plan

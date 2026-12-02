@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronRight, Trash2, X } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import api from '../../services/api';
@@ -108,6 +109,22 @@ const CompanyUsageModal: React.FC<{ companyId: number; companyName?: string; onC
         loadUsage();
     }, [companyId]);
 
+    const onCloseRef = useRef(onClose);
+    onCloseRef.current = onClose;
+
+    useEffect(() => {
+        const previous = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') onCloseRef.current();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => {
+            document.body.style.overflow = previous;
+            window.removeEventListener('keydown', onKey);
+        };
+    }, []);
+
     const removeEntries = async (payload: { source: string; id?: number; all?: boolean; voucherType?: string }, label: string) => {
         const result = await Swal.fire({
             title: `Delete ${label}?`,
@@ -134,21 +151,31 @@ const CompanyUsageModal: React.FC<{ companyId: number; companyName?: string; onC
     const muted = isDark ? 'text-slate-400' : 'text-slate-500';
     const tile = isDark ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-slate-50';
 
-    return (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/50 p-4">
-            <div className={`my-6 w-full max-w-4xl rounded-2xl border shadow-xl ${card}`}>
-                <div className="flex items-start justify-between border-b border-inherit px-5 py-4">
-                    <div>
-                        <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600">Company books</p>
-                        <h3 className="text-lg font-semibold">{data?.company?.name || companyName || 'Company'}</h3>
-                        <p className={`text-sm ${muted}`}>Company ID {companyId}. All companies share one database and are separated by this id.</p>
+    return createPortal(
+        <div
+            className="fixed inset-0 z-[80] flex items-center justify-center bg-[#080d18]/60 p-3 backdrop-blur-[3px] sm:p-6"
+            onClick={(event) => {
+                if (event.target === event.currentTarget) onClose();
+            }}
+        >
+            <div className={`flex max-h-[min(860px,calc(100vh-32px))] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border shadow-2xl ${card}`} role="dialog" aria-modal="true">
+                <div className={`flex shrink-0 items-start justify-between gap-4 border-b px-5 py-4 sm:px-6 ${isDark ? 'border-white/10' : 'border-[#e7ecf6]'}`}>
+                    <div className="min-w-0">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#3f4fe0]">Company books</p>
+                        <h3 className="mt-1 truncate text-xl font-semibold tracking-tight">{data?.company?.name || companyName || 'Company'}</h3>
+                        <p className={`mt-1 text-sm ${muted}`}>Company ID {companyId}</p>
                     </div>
-                    <button type="button" onClick={onClose} aria-label="Close" className={muted}>
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="Close"
+                        className={`rounded-xl p-2 ${isDark ? 'text-slate-300 hover:bg-white/10' : 'text-slate-500 hover:bg-[#f3f5fb]'}`}
+                    >
                         <X className="h-5 w-5" />
                     </button>
                 </div>
 
-                <div className="space-y-5 px-5 py-5">
+                <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5 sm:px-6">
                     {loading && <p className={`text-sm ${muted}`}>Loading company data...</p>}
                     {error && <p className="text-sm text-red-600">{error}</p>}
                     {data && (
@@ -277,7 +304,8 @@ const CompanyUsageModal: React.FC<{ companyId: number; companyName?: string; onC
                     )}
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 };
 

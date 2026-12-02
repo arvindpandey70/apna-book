@@ -101,10 +101,10 @@ const PaymentHistory: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className={`text-2xl font-bold ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>Payment History</h1>
-          <p className={`${theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}`}>Track all payments and transactions</p>
+          <h1 className={theme === 'dark' ? 'text-white' : 'text-[#10182c]'}>Payment History</h1>
+          <p className={theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}>Track all payments and transactions</p>
         </div>
         <div className="flex items-center gap-3">
           <button className={`px-4 py-2 border rounded-lg transition-colors flex items-center gap-2 ${

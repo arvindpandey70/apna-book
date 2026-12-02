@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from '../../context/ThemeContext';
 import api from '../../services/api';
-import { Plus, X, Edit, Trash2, Layers } from 'lucide-react';
+import { Plus, X, Edit, Trash2, Layers, Search } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { allSystemGroups, type SystemGroup } from '../../constants/ledgerGroups';
 
@@ -237,52 +237,53 @@ const Groups: React.FC = () => {
 
   return (
     <div className="space-y-6 relative">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className={`text-2xl font-bold ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>Groups</h1>
-          <p className={`${theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}`}>
+          <h1 className={theme === 'dark' ? 'text-white' : 'text-[#10182c]'}>Groups</h1>
+          <p className={theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}>
             View and manage global groups across companies.
           </p>
         </div>
-        <div className="flex items-center space-x-3 w-full sm:w-auto">
+        <div className="flex w-full items-center gap-2 sm:w-auto">
           <button
             onClick={openCreateModal}
-            className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors font-bold flex items-center"
+            className="inline-flex h-11 items-center rounded-xl bg-primary px-4 text-white hover:bg-primaryDark"
           >
-            <Plus className="w-5 h-5 mr-2" />
-            Create Global Group
+            <Plus className="mr-2 h-4 w-4" />
+            Create group
           </button>
           <button
             onClick={() => {
               fetchGroups();
               fetchParentGroups();
             }}
-            className="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primaryDark transition-colors font-bold"
+            className={`inline-flex h-11 items-center rounded-xl border px-4 text-sm font-semibold ${theme === 'dark' ? 'border-white/10 text-gray-200 hover:bg-white/5' : 'border-[#e4e9f4] bg-white text-[#10182c] hover:bg-[#f6f8fc]'}`}
           >
-            Refresh Data
+            Refresh
           </button>
         </div>
       </div>
 
       <div
-        className={`rounded-xl shadow-sm border p-6 ${
-          theme === 'dark' ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'
+        className={`rounded-2xl border p-5 sm:p-6 ${
+          theme === 'dark' ? 'border-white/8 bg-gray-800' : 'border-[#e6ebf5] bg-white'
         }`}
       >
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-6">
-          <h3 className={`text-lg font-bold ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>
-            Global Admin Groups
+        <div className="mb-5 flex flex-col items-center justify-between gap-4 sm:flex-row">
+          <h3 className={`text-base font-semibold ${theme === 'dark' ? 'text-white' : 'text-[#10182c]'}`}>
+            Global admin groups
           </h3>
-          <div className="relative w-full sm:w-64">
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
             <input
               type="text"
-              placeholder="Search global groups..."
+              placeholder="Search groups"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className={`w-full pl-4 pr-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none ${
+              className={`w-full border py-2 pl-10 pr-4 text-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/10 ${
                 theme === 'dark'
-                  ? 'bg-gray-700 border-gray-600 text-white'
-                  : 'bg-gray-50 border-gray-200 text-gray-900'
+                  ? 'border-white/10 bg-white/5 text-white'
+                  : 'border-[#e4e9f4] bg-[#f7f8fc] text-[#10182c]'
               }`}
             />
           </div>
@@ -333,7 +334,7 @@ const Groups: React.FC = () => {
                         }`}
                       >
                         <div className="text-sm font-medium">
-                          <span className="text-purple-500 font-bold px-2 py-1 bg-purple-500/10 rounded">
+                          <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700">
                             {getParentName(group.parent)}
                           </span>
                         </div>
@@ -365,17 +366,17 @@ const Groups: React.FC = () => {
                       >
                         <button
                           onClick={() => handleEditClick(group)}
-                          className="text-blue-500 hover:text-blue-700 transition-colors mr-3"
+                          className="mr-2 inline-flex rounded-xl bg-indigo-50 p-2 text-indigo-600 transition hover:bg-indigo-600 hover:text-white"
                           title="Edit"
                         >
-                          <Edit className="w-5 h-5 inline" />
+                          <Edit className="h-4 w-4" />
                         </button>
                         <button
                           onClick={() => handleDeleteClick(group.id)}
-                          className="text-red-500 hover:text-red-700 transition-colors"
+                          className="inline-flex rounded-xl bg-rose-50 p-2 text-rose-600 transition hover:bg-rose-600 hover:text-white"
                           title="Delete"
                         >
-                          <Trash2 className="w-5 h-5 inline" />
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       </td>
                     </tr>

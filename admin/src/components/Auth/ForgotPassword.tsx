@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
+import AuthFrame from './AuthFrame';
 
 const ForgotPassword: React.FC = () => {
   const [email, setEmail] = useState('');
@@ -70,79 +71,70 @@ const ForgotPassword: React.FC = () => {
     }
   };
 
+  const fieldClass =
+    'h-12 w-full rounded-xl border border-[#e1e6f2] bg-[#f7f8fc] px-4 text-sm text-[#10182c] outline-none transition placeholder:text-[#8b97b0] focus:border-[#3f4fe0] focus:bg-white focus:ring-4 focus:ring-[#3f4fe0]/10';
+
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-gradient-to-br from-blue-500/80 via-purple-600/80 to-purple-800/80 bg-[url('/src/assets/bg-1.svg')] bg-cover bg-center bg-no-repeat bg-blend-overlay p-4 xl:p-8">
-      <div className="w-full max-w-md p-8 bg-white/10 backdrop-blur-lg rounded-2xl border border-white/20">
-        <h2 className="text-2xl font-bold text-white mb-4 text-center">Forgot Password</h2>
-        {message ? (
-          <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded mb-4">{message}</div>
-        ) : null}
-        {error ? (
-          <div className="bg-red-50 border border-red-200 text-red-600 px-4 py-3 rounded mb-4">{error}</div>
-        ) : null}
+    <AuthFrame
+      title="Forgot password"
+      subtitle={step === 1 ? 'We will email you a 4-digit code.' : 'Enter the code from your email.'}
+    >
+      {message ? (
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{message}</div>
+      ) : null}
+      {error ? (
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">{error}</div>
+      ) : null}
 
-        {step === 1 ? (
-          <form onSubmit={handleSendEmail} className="space-y-4">
-            <div>
-              <input
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                type="email"
-                placeholder="Enter your email"
-                className="w-full px-4 py-3 rounded-xl bg-white/10 text-white placeholder-white/70 border border-white/20 outline-none focus:border-white/50"
-              />
-            </div>
-
-            <div>
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3 rounded-xl bg-[#6D30D4] text-white font-semibold disabled:opacity-50 hover:bg-[#5b28b3] transition-colors"
-              >
-                {loading ? 'Sending...' : 'Send OTP'}
-              </button>
-            </div>
-
-            <div className="text-sm text-white/80 text-center mt-4">
-              <Link to="/login" className="underline hover:text-white transition-colors">Back to login</Link>
-            </div>
-          </form>
-        ) : (
-          <form onSubmit={handleVerifyOtp} className="space-y-4">
-            <div>
-              <input
-                value={otp}
-                onChange={(e) => setOtp(e.target.value)}
-                type="text"
-                maxLength={4}
-                placeholder="Enter 4-digit OTP"
-                className="w-full px-4 py-3 text-center tracking-widest text-xl rounded-xl bg-white/10 text-white placeholder-white/70 border border-white/20 outline-none focus:border-white/50"
-              />
-            </div>
-
-            <div>
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3 rounded-xl bg-[#6D30D4] text-white font-semibold disabled:opacity-50 hover:bg-[#5b28b3] transition-colors"
-              >
-                {loading ? 'Verifying...' : 'Verify OTP'}
-              </button>
-            </div>
-
-            <div className="text-sm text-white/80 text-center mt-4">
-              <button 
-                type="button" 
-                onClick={() => { setStep(1); setOtp(''); setMessage(''); setError(''); }} 
-                className="underline hover:text-white transition-colors"
-              >
-                Change Email / Resend
-              </button>
-            </div>
-          </form>
-        )}
-      </div>
-    </div>
+      {step === 1 ? (
+        <form onSubmit={handleSendEmail} className="space-y-4">
+          <input
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            type="email"
+            placeholder="Email address"
+            className={fieldClass}
+          />
+          <button
+            type="submit"
+            disabled={loading}
+            className="flex h-12 w-full items-center justify-center rounded-xl bg-[#3f4fe0] text-sm font-semibold text-white hover:bg-[#303db8] disabled:opacity-60"
+          >
+            {loading ? 'Sending...' : 'Send OTP'}
+          </button>
+          <div className="text-center text-sm">
+            <Link to="/login" className="font-medium text-[#3f4fe0] hover:text-[#303db8]">Back to login</Link>
+          </div>
+        </form>
+      ) : (
+        <form onSubmit={handleVerifyOtp} className="space-y-4">
+          <input
+            value={otp}
+            onChange={(e) => setOtp(e.target.value)}
+            type="text"
+            maxLength={4}
+            placeholder="4-digit OTP"
+            className={`${fieldClass} text-center text-lg tracking-[0.4em]`}
+          />
+          <button
+            type="submit"
+            disabled={loading}
+            className="flex h-12 w-full items-center justify-center rounded-xl bg-[#3f4fe0] text-sm font-semibold text-white hover:bg-[#303db8] disabled:opacity-60"
+          >
+            {loading ? 'Verifying...' : 'Verify OTP'}
+          </button>
+          <div className="text-center text-sm">
+            <button
+              type="button"
+              onClick={() => { setStep(1); setOtp(''); setMessage(''); setError(''); }}
+              className="font-medium text-[#3f4fe0] hover:text-[#303db8]"
+            >
+              Change email / resend
+            </button>
+          </div>
+        </form>
+      )}
+    </AuthFrame>
   );
 };
 

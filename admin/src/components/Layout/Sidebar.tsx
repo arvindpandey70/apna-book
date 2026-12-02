@@ -1,8 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAdmin } from '../../hooks/useAdmin';
 import { useTheme } from '../../context/ThemeContext';
-import { gsap } from 'gsap';
 import {
   LayoutDashboard,
   BookOpen,
@@ -22,20 +21,9 @@ import api from '../../services/api';
 
 const Sidebar: React.FC = () => {
   const { sidebarOpen, setSidebarOpen, logout } = useAdmin();
-  const { theme, isDark, toggleTheme } = useTheme();
+  const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
-  const sidebarRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (sidebarRef.current) {
-      gsap.to(sidebarRef.current, {
-        x: sidebarOpen ? 0 : -280,
-        duration: 0.05,
-        ease: 'power4.out'
-      });
-    }
-  }, [sidebarOpen]);
 
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
@@ -66,102 +54,88 @@ const Sidebar: React.FC = () => {
     navigate('/');
   };
 
+  const isActive = (path: string) =>
+    location.pathname === path || location.pathname.startsWith(`${path}/`);
+
   return (
     <>
-      {/* Mobile overlay */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 bg-black bg-opacity-50 z-40 lg:hidden transition-opacity duration-50"
+          className="fixed inset-0 z-40 bg-[#080d18]/55 backdrop-blur-[2px] lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
-      {/* Sidebar */}
-      <div
-        ref={sidebarRef}
-        className={`fixed left-0 top-0 h-full shadow-xl z-50 lg:relative flex flex-col transition-all duration-50 ${theme === 'dark' ? 'bg-gray-800 text-gray-200' : 'bg-white text-gray-900'
-          } ${sidebarOpen
-            ? 'w-70 translate-x-0'
-            : 'w-0 -translate-x-full lg:w-0 lg:translate-x-0 overflow-hidden'
-          }`}
+      <aside
+        className={`fixed left-0 top-0 z-50 flex h-full shrink-0 flex-col overflow-hidden bg-[#10182c] text-white transition-[width] duration-300 ease-out lg:relative ${
+          sidebarOpen ? 'w-[272px]' : 'w-0'
+        }`}
       >
-        {/* Header */}
-        <div className={`flex items-center justify-between p-6 border-b ${theme === 'dark' ? 'border-gray-700' : 'border-gray-200'}`}>
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 bg-violet-600 rounded-lg flex items-center justify-center">
-              <LayoutDashboard className="w-6 h-6 text-white" />
+        <div className="flex h-full w-[272px] flex-col">
+          <div className="flex items-center justify-between px-5 pb-4 pt-5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#6d7bff] to-[#3f4fe0] shadow-lg shadow-[#3f4fe0]/30">
+                <LayoutDashboard className="h-5 w-5 text-white" />
+              </div>
+              <div>
+                <h1 className="text-[15px] font-semibold tracking-tight text-white">ApnaBook</h1>
+                <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-white/45">Admin</p>
+              </div>
             </div>
-            <div>
-              <h1 className={`text-lg font-bold ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>ApnaBook Admin</h1>
-              <p className={`text-xs ${theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}`}>Subscription Manager</p>
-            </div>
+            <button
+              title="Close Sidebar"
+              onClick={() => setSidebarOpen(false)}
+              className="rounded-xl p-2 text-white/70 hover:bg-white/10 lg:hidden"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <button
-            title='Close Sidebar'
-            onClick={() => setSidebarOpen(false)}
-            className={`lg:hidden p-2 rounded-lg ${theme === 'dark' ? 'hover:bg-gray-700' : 'hover:bg-gray-100'}`}
-          >
-            <X className={`w-5 h-5 ${theme === 'dark' ? 'text-gray-300' : 'text-gray-600'}`} />
-          </button>
-        </div>
 
-        {/* Navigation */}
-        <nav className="flex-1 px-4 py-6">
-          <ul className="space-y-2">
-            {menuItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <li key={item.id}>
-                  <button
-                    onClick={() => handleMenuClick(item.path)}
-                    className={`w-full flex items-center px-4 py-3 rounded-lg transition-colors ${location.pathname === item.path
-                      ? theme === 'dark'
-                        ? 'bg-violet-900 text-violet-100'
-                        : 'bg-violet-100 text-violet-700'
-                      : theme === 'dark'
-                        ? 'text-gray-300 hover:bg-gray-700'
-                        : 'text-gray-700 hover:bg-gray-100'
+          <nav className="flex-1 overflow-y-auto px-3 pb-4">
+            <p className="px-3 pb-2 pt-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-white/35">
+              Menu
+            </p>
+            <ul className="space-y-1">
+              {menuItems.map((item) => {
+                const Icon = item.icon;
+                const active = isActive(item.path);
+                return (
+                  <li key={item.id}>
+                    <button
+                      onClick={() => handleMenuClick(item.path)}
+                      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13.5px] font-medium transition-colors ${
+                        active
+                          ? 'bg-white text-[#1a2460] shadow-sm'
+                          : 'text-white/72 hover:bg-white/8 hover:text-white'
                       }`}
-                  >
-                    <Icon className="w-5 h-5 mr-3" />
-                    <span className="text-sm font-medium">{item.label}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
+                    >
+                      <Icon className={`h-[18px] w-[18px] shrink-0 ${active ? 'text-[#3f4fe0]' : 'text-white/55'}`} />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
 
-        {/* Footer */}
-        <div className={`p-4 border-t ${theme === 'dark' ? 'border-gray-700' : 'border-gray-200'}`}>
-          <button
-            onClick={handleLogout}
-            className={`w-full flex items-center px-4 py-3 rounded-lg transition-colors mb-2 ${theme === 'dark'
-              ? 'text-gray-300 hover:bg-gray-700'
-              : 'text-gray-700 hover:bg-gray-100'
-              }`}
-          >
-            <LogOut className="w-5 h-5 mr-3" />
-            <span className="text-sm font-medium">Logout</span>
-          </button>
-          <button
-            onClick={toggleTheme}
-            className={`w-full flex items-center px-4 py-3 rounded-lg transition-colors ${theme === 'dark'
-              ? 'text-gray-300 hover:bg-gray-700'
-              : 'text-gray-700 hover:bg-gray-100'
-              }`}
-          >
-            {isDark ? (
-              <Sun className="w-5 h-5 mr-3" />
-            ) : (
-              <Moon className="w-5 h-5 mr-3" />
-            )}
-            <span className="text-sm font-medium">
-              {isDark ? 'Light Mode' : 'Dark Mode'}
-            </span>
-          </button>
+          <div className="space-y-1 border-t border-white/10 p-3">
+            <button
+              onClick={toggleTheme}
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-medium text-white/72 hover:bg-white/8 hover:text-white"
+            >
+              {isDark ? <Sun className="h-[18px] w-[18px] text-white/55" /> : <Moon className="h-[18px] w-[18px] text-white/55" />}
+              {isDark ? 'Light mode' : 'Dark mode'}
+            </button>
+            <button
+              onClick={handleLogout}
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-medium text-rose-200 hover:bg-rose-500/15"
+            >
+              <LogOut className="h-[18px] w-[18px]" />
+              Logout
+            </button>
+          </div>
         </div>
-      </div>
+      </aside>
     </>
   );
 };

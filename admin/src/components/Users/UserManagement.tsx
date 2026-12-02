@@ -457,19 +457,19 @@ const UserManagement: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className={`${theme === 'dark' ? 'text-white' : 'text-gray-900'} text-2xl font-bold`}>Accountant Management</h1>
-          <p className={`${theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}`}>Manage accountants, free trial access, company permissions, and credentials</p>
+          <h1 className={theme === 'dark' ? 'text-white' : 'text-[#10182c]'}>Accountant Management</h1>
+          <p className={theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}>Manage accountants, trials, companies, and credentials.</p>
         </div>
         <button
           onClick={() => {
             resetForm();
             setShowAddForm(true);
           }}
-          className="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primaryDark transition-all active:scale-95 shadow-lg shadow-primary/20"
+          className="inline-flex h-11 items-center rounded-xl bg-primary px-4 text-white hover:bg-primaryDark"
         >
-          + Add New Accountant
+          Add accountant
         </button>
       </div>
 
@@ -543,7 +543,7 @@ const UserManagement: React.FC = () => {
       )}
 
       {/* Filter and Search Bar */}
-      <div className={`p-4 rounded-xl border flex flex-col md:flex-row gap-4 items-center justify-between ${theme === 'dark' ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'} shadow-sm`}>
+      <div className={`flex flex-col items-center justify-between gap-4 rounded-2xl border p-4 md:flex-row ${theme === 'dark' ? 'border-white/8 bg-gray-800' : 'border-[#e6ebf5] bg-white'}`}>
         <div className="relative w-full md:w-96">
           <Search className="w-5 h-5 absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
           <input
@@ -579,7 +579,7 @@ const UserManagement: React.FC = () => {
       </div>
 
       {/* Accountants Table */}
-      <div className={`rounded-xl border overflow-hidden shadow-sm ${theme === 'dark' ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`}>
+      <div className={`overflow-hidden rounded-2xl border ${theme === 'dark' ? 'border-white/8 bg-gray-800' : 'border-[#e6ebf5] bg-white'}`}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className={`border-b ${theme === 'dark' ? 'bg-gray-700/50 border-gray-700' : 'bg-gray-50 border-gray-200'}`}>

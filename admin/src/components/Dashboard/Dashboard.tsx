@@ -85,13 +85,13 @@ const Dashboard: React.FC = () => {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className={`text-2xl font-bold ${theme === 'dark' ? 'text-white' : 'text-gray-900'}`}>Dashboard</h1>
-          <p className={`${theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}`}>Welcome back! Here's what's happening today.</p>
+          <h1 className={`text-[28px] font-semibold tracking-tight ${theme === 'dark' ? 'text-white' : 'text-[#10182c]'}`}>Dashboard</h1>
+          <p className={`mt-1 text-sm ${theme === 'dark' ? 'text-gray-400' : 'text-gray-500'}`}>Welcome back. Here is what is happening today.</p>
         </div>
         <div className="flex items-center space-x-3 w-full sm:w-auto">
           <button
             onClick={fetchDashboardData}
-            className="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primaryDark transition-colors font-bold"
+            className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primaryDark"
           >
             Refresh Data
           </button>
