@@ -20,13 +20,47 @@ router.get('/', authMiddleware, async (req, res) => {
         e.phoneNumber as phone, 
         e.pan, 
         e.userLimit, 
-        e.created_at,
-        (SELECT COUNT(*) FROM tbcompanies WHERE employee_id = e.id OR (employee_id IS NULL AND LOWER(TRIM(email)) = LOWER(TRIM(e.email)))) as company_count
+        e.created_at
       FROM tbemployees e
       ORDER BY e.created_at DESC
     `);
 
-        res.json(traders);
+        const [companies] = await db.query(`
+      SELECT
+        c.id,
+        c.name,
+        c.gst_number,
+        c.financial_year,
+        c.state,
+        c.employee_id,
+        c.email
+      FROM tbcompanies c
+      ORDER BY c.name ASC
+    `);
+
+        const withCompanies = traders.map((trader) => {
+            const owned = companies.filter((company) => {
+                if (Number(company.employee_id) === Number(trader.id)) return true;
+                const unassigned = company.employee_id == null || Number(company.employee_id) === 0;
+                const traderEmail = String(trader.email || '').trim().toLowerCase();
+                const companyEmail = String(company.email || '').trim().toLowerCase();
+                return unassigned && traderEmail && traderEmail === companyEmail;
+            });
+
+            return {
+                ...trader,
+                company_count: owned.length,
+                companies: owned.map((company) => ({
+                    id: company.id,
+                    name: company.name,
+                    gst_number: company.gst_number,
+                    financial_year: company.financial_year,
+                    state: company.state,
+                })),
+            };
+        });
+
+        res.json(withCompanies);
     } catch (err) {
         console.error('Error fetching traders:', err);
         res.status(500).json({ error: err.message });
@@ -78,21 +112,37 @@ router.get('/:id', authMiddleware, async (req, res) => {
         const [trader] = await db.query('SELECT firstName, lastName, email, phoneNumber, pan FROM tbemployees WHERE id = ?', [id]);
         if (trader.length === 0) return res.status(404).json({ error: 'Trader not found' });
 
-        // Get companies and their user accounts
+        // One user and the latest subscription per company, so a company is not repeated.
         const [companies] = await db.query(`
             SELECT 
-                c.id, c.name, c.financial_year, c.address, c.gst_number,
-                u.username, u.password as hasPassword,
+                c.id, c.name, c.financial_year, c.address, c.gst_number, c.state,
+                c.pan_number, c.phone_number, c.email, c.pin, c.company_type, c.created_at,
+                u.username,
                 s.start_date as purchaseDate,
                 s.is_trial,
+                s.status as subscription_status,
                 s.end_date,
                 DATEDIFF(s.end_date, NOW()) as daysRemaining
             FROM tbcompanies c
-            LEFT JOIN tbusers u ON c.id = u.company_id
-            LEFT JOIN company_subscriptions s ON c.id = s.company_id
+            LEFT JOIN tbusers u ON u.id = (
+                SELECT MIN(u2.id) FROM tbusers u2 WHERE u2.company_id = c.id
+            )
+            LEFT JOIN company_subscriptions s ON s.id = (
+                SELECT MAX(s2.id) FROM company_subscriptions s2 WHERE s2.company_id = c.id
+            )
             WHERE c.employee_id = ?
-            ORDER BY c.created_at DESC
-        `, [id]);
+               OR (
+                    (c.employee_id IS NULL OR c.employee_id = 0)
+                    AND EXISTS (
+                        SELECT 1 FROM tbemployees e
+                        WHERE e.id = ?
+                          AND e.email IS NOT NULL
+                          AND TRIM(e.email) <> ''
+                          AND LOWER(TRIM(c.email)) = LOWER(TRIM(e.email))
+                    )
+               )
+            ORDER BY c.name ASC
+        `, [id, id]);
 
         res.json({
             info: trader[0],
@@ -101,6 +151,379 @@ router.get('/:id', authMiddleware, async (req, res) => {
     } catch (err) {
         console.error('Error fetching trader details:', err);
         res.status(500).json({ error: err.message });
+    }
+});
+
+const safeRows = async (sql, params) => {
+    try {
+        const [rows] = await db.query(sql, params);
+        return rows;
+    } catch (err) {
+        console.warn('Company usage query skipped:', err.message);
+        return [];
+    }
+};
+
+const firstNumber = (rows, key) => Number(rows[0]?.[key] || 0);
+
+// Company books: which records this company uses, and how many vouchers are saved
+router.get('/company/:companyId/usage', authMiddleware, async (req, res) => {
+    const { companyId } = req.params;
+    try {
+        if (req.user.role !== 'super_admin') {
+            return res.status(403).json({ error: 'Unauthorized.' });
+        }
+
+        const companies = await safeRows(
+            `SELECT id, name, gst_number, pan_number, state, financial_year, books_beginning_year, created_at
+             FROM tbcompanies WHERE id = ?`,
+            [companyId]
+        );
+        if (!companies.length) return res.status(404).json({ error: 'Company not found' });
+
+        const [databaseRow] = await safeRows('SELECT DATABASE() AS name');
+        const sales = await safeRows(
+            `SELECT COUNT(*) AS total, COALESCE(SUM(total), 0) AS amount,
+                    SUM(CASE WHEN mode = 'accounting-invoice' THEN 1 ELSE 0 END) AS accounting_count,
+                    SUM(CASE WHEN mode IS NULL OR mode <> 'accounting-invoice' THEN 1 ELSE 0 END) AS item_count,
+                    MAX(date) AS last_date
+             FROM sales_vouchers WHERE company_id = ?`,
+            [companyId]
+        );
+        const purchases = await safeRows(
+            `SELECT COUNT(*) AS total, COALESCE(SUM(total), 0) AS amount,
+                    SUM(CASE WHEN mode = 'accounting-invoice' THEN 1 ELSE 0 END) AS accounting_count,
+                    SUM(CASE WHEN mode IS NULL OR mode <> 'accounting-invoice' THEN 1 ELSE 0 END) AS item_count,
+                    MAX(date) AS last_date
+             FROM purchase_vouchers WHERE company_id = ?`,
+            [companyId]
+        );
+        const voucherTypes = await safeRows(
+            `SELECT COALESCE(NULLIF(TRIM(voucher_type), ''), 'other') AS type,
+                    COUNT(*) AS total, MAX(date) AS last_date
+             FROM voucher_main WHERE company_id = ?
+             GROUP BY type ORDER BY total DESC`,
+            [companyId]
+        );
+
+        const masterTables = [
+            ['Ledgers', 'ledgers'],
+            ['Ledger groups', 'ledger_groups'],
+            ['Stock items', 'stock_items'],
+            ['Godowns', 'godowns'],
+        ];
+        const voucherTables = [
+            ['Debit notes', 'debit_note_vouchers'],
+            ['Credit notes', 'credit_vouchers'],
+            ['Stock journal', 'stock_journal_vouchers'],
+            ['Sales orders', 'sales_orders'],
+            ['Purchase orders', 'purchase_orders'],
+        ];
+
+        const masters = [];
+        for (const [label, table] of masterTables) {
+            const rows = await safeRows(`SELECT COUNT(*) AS total FROM \`${table}\` WHERE company_id = ?`, [companyId]);
+            masters.push({ label, count: firstNumber(rows, 'total') });
+        }
+
+        const extraVouchers = [];
+        for (const [label, table] of voucherTables) {
+            const rows = await safeRows(`SELECT COUNT(*) AS total FROM \`${table}\` WHERE company_id = ?`, [companyId]);
+            extraVouchers.push({ label, count: firstNumber(rows, 'total') });
+        }
+
+        const logins = await safeRows(
+            `SELECT id, username, email, status, last_login FROM tbusers WHERE company_id = ? ORDER BY id`,
+            [companyId]
+        );
+
+        const salesEntries = await safeRows(
+            `SELECT id, number, date, total AS amount, mode
+             FROM sales_vouchers WHERE company_id = ? ORDER BY date DESC, id DESC LIMIT 300`,
+            [companyId]
+        );
+        const purchaseEntries = await safeRows(
+            `SELECT id, number, date, total AS amount, mode
+             FROM purchase_vouchers WHERE company_id = ? ORDER BY date DESC, id DESC LIMIT 300`,
+            [companyId]
+        );
+        const voucherEntries = await safeRows(
+            `SELECT id, voucher_number AS number, date, voucher_type AS mode
+             FROM voucher_main WHERE company_id = ? ORDER BY date DESC, id DESC LIMIT 300`,
+            [companyId]
+        );
+        const debitEntries = await safeRows(
+            `SELECT id, number, date FROM debit_note_vouchers WHERE company_id = ? ORDER BY date DESC, id DESC LIMIT 300`,
+            [companyId]
+        );
+        const creditEntries = await safeRows(
+            `SELECT id, number, date FROM credit_vouchers WHERE company_id = ? ORDER BY date DESC, id DESC LIMIT 300`,
+            [companyId]
+        );
+        const stockEntries = await safeRows(
+            `SELECT id, number, date FROM stock_journal_vouchers WHERE company_id = ? ORDER BY date DESC, id DESC LIMIT 300`,
+            [companyId]
+        );
+        const salesOrderEntries = await safeRows(
+            `SELECT id, number, date FROM sales_orders WHERE company_id = ? ORDER BY date DESC, id DESC LIMIT 300`,
+            [companyId]
+        );
+        const purchaseOrderEntries = await safeRows(
+            `SELECT id, number, date FROM purchase_orders WHERE company_id = ? ORDER BY date DESC, id DESC LIMIT 300`,
+            [companyId]
+        );
+
+        const asEntry = (source, row) => ({
+            source,
+            id: row.id,
+            number: row.number || row.voucher_number || '',
+            date: row.date || null,
+            amount: row.amount != null ? Number(row.amount) : null,
+            detail: row.mode || null,
+        });
+
+        const salesRow = sales[0] || {};
+        const purchaseRow = purchases[0] || {};
+        const otherCount = voucherTypes.reduce((sum, row) => sum + Number(row.total || 0), 0)
+            + extraVouchers.reduce((sum, row) => sum + row.count, 0);
+
+        res.json({
+            company: companies[0],
+            database: databaseRow?.name || null,
+            masters,
+            sales: {
+                count: Number(salesRow.total || 0),
+                amount: Number(salesRow.amount || 0),
+                itemCount: Number(salesRow.item_count || 0),
+                accountingCount: Number(salesRow.accounting_count || 0),
+                lastDate: salesRow.last_date || null,
+            },
+            purchase: {
+                count: Number(purchaseRow.total || 0),
+                amount: Number(purchaseRow.amount || 0),
+                itemCount: Number(purchaseRow.item_count || 0),
+                accountingCount: Number(purchaseRow.accounting_count || 0),
+                lastDate: purchaseRow.last_date || null,
+            },
+            otherVouchers: voucherTypes.map((row) => ({
+                label: row.type,
+                count: Number(row.total || 0),
+                lastDate: row.last_date || null,
+            })),
+            extraVouchers,
+            logins,
+            entries: [
+                ...salesEntries.map((row) => asEntry('sales', row)),
+                ...purchaseEntries.map((row) => asEntry('purchase', row)),
+                ...voucherEntries.map((row) => asEntry('voucher', row)),
+                ...debitEntries.map((row) => asEntry('debit_note', row)),
+                ...creditEntries.map((row) => asEntry('credit_note', row)),
+                ...stockEntries.map((row) => asEntry('stock_journal', row)),
+                ...salesOrderEntries.map((row) => asEntry('sales_order', row)),
+                ...purchaseOrderEntries.map((row) => asEntry('purchase_order', row)),
+            ],
+            totals: {
+                vouchers: Number(salesRow.total || 0) + Number(purchaseRow.total || 0) + otherCount,
+                masters: masters.reduce((sum, row) => sum + row.count, 0),
+            },
+        });
+    } catch (err) {
+        console.error('Error fetching company usage:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+const requireAdmin = (req, res) => {
+    if (req.user.role !== 'super_admin') {
+        res.status(403).json({ error: 'Unauthorized.' });
+        return false;
+    }
+    return true;
+};
+
+const deleteOwnedEntries = async (conn, companyId, source, ids) => {
+    if (!ids.length) return 0;
+
+    if (source === 'sales') {
+        const [rows] = await conn.query(
+            `SELECT id, number, mode FROM sales_vouchers WHERE company_id = ? AND id IN (?)`,
+            [companyId, ids]
+        );
+        const found = rows.map((row) => row.id);
+        if (!found.length) return 0;
+        const numbers = rows.map((row) => row.number).filter(Boolean);
+        const accountingIds = rows.filter((row) => row.mode === 'accounting-invoice').map((row) => row.id);
+        await conn.query(`DELETE FROM sales_voucher_items WHERE voucherId IN (?)`, [found]);
+        if (numbers.length) await conn.query(`DELETE FROM sale_history WHERE voucherNumber IN (?)`, [numbers]);
+        if (accountingIds.length) {
+            await conn.query(
+                `DELETE FROM voucher_entries
+                 WHERE voucher_id IN (?)
+                   AND voucher_id NOT IN (SELECT id FROM voucher_main)
+                   AND voucher_id NOT IN (SELECT id FROM purchase_vouchers)`,
+                [accountingIds]
+            );
+        }
+        await conn.query(`DELETE FROM sales_vouchers WHERE company_id = ? AND id IN (?)`, [companyId, found]);
+        return found.length;
+    }
+
+    if (source === 'purchase') {
+        const [rows] = await conn.query(
+            `SELECT id, number, mode FROM purchase_vouchers WHERE company_id = ? AND id IN (?)`,
+            [companyId, ids]
+        );
+        const found = rows.map((row) => row.id);
+        if (!found.length) return 0;
+        const numbers = rows.map((row) => row.number).filter(Boolean);
+        const accountingIds = rows.filter((row) => row.mode === 'accounting-invoice').map((row) => row.id);
+        await conn.query(`DELETE FROM purchase_voucher_items WHERE voucherId IN (?)`, [found]);
+        if (numbers.length) {
+            await conn.query(`DELETE FROM purchase_history WHERE companyId = ? AND voucherNumber IN (?)`, [String(companyId), numbers]);
+        }
+        if (accountingIds.length) {
+            await conn.query(
+                `DELETE FROM voucher_entries
+                 WHERE voucher_id IN (?)
+                   AND voucher_id NOT IN (SELECT id FROM voucher_main)
+                   AND voucher_id NOT IN (SELECT id FROM sales_vouchers)`,
+                [accountingIds]
+            );
+        }
+        await conn.query(`DELETE FROM purchase_vouchers WHERE company_id = ? AND id IN (?)`, [companyId, found]);
+        return found.length;
+    }
+
+    if (source === 'voucher') {
+        const [rows] = await conn.query(
+            `SELECT id FROM voucher_main WHERE company_id = ? AND id IN (?)`,
+            [companyId, ids]
+        );
+        const found = rows.map((row) => row.id);
+        if (!found.length) return 0;
+        await conn.query(
+            `DELETE FROM voucher_entries
+             WHERE voucher_id IN (?)
+               AND voucher_id NOT IN (SELECT id FROM sales_vouchers)
+               AND voucher_id NOT IN (SELECT id FROM purchase_vouchers)`,
+            [found]
+        );
+        await conn.query(`DELETE FROM voucher_main WHERE company_id = ? AND id IN (?)`, [companyId, found]);
+        return found.length;
+    }
+
+    if (source === 'debit_note') {
+        const [rows] = await conn.query(
+            `SELECT id FROM debit_note_vouchers WHERE company_id = ? AND id IN (?)`,
+            [companyId, ids]
+        );
+        const found = rows.map((row) => row.id);
+        if (!found.length) return 0;
+        await conn.query(`DELETE FROM debit_note_entries WHERE voucher_id IN (?)`, [found]);
+        await conn.query(`DELETE FROM debit_note_vouchers WHERE company_id = ? AND id IN (?)`, [companyId, found]);
+        return found.length;
+    }
+
+    if (source === 'credit_note') {
+        const [rows] = await conn.query(
+            `SELECT id FROM credit_vouchers WHERE company_id = ? AND id IN (?)`,
+            [companyId, ids]
+        );
+        const found = rows.map((row) => row.id);
+        if (!found.length) return 0;
+        await conn.query(`DELETE FROM credit_voucher_items WHERE voucher_id IN (?)`, [found]);
+        await conn.query(`DELETE FROM credit_voucher_accounts WHERE voucher_id IN (?)`, [found]);
+        await conn.query(`DELETE FROM credit_voucher_double_entry WHERE voucher_id IN (?)`, [found]);
+        await conn.query(`DELETE FROM credit_vouchers WHERE company_id = ? AND id IN (?)`, [companyId, found]);
+        return found.length;
+    }
+
+    if (source === 'stock_journal') {
+        const [rows] = await conn.query(
+            `SELECT id FROM stock_journal_vouchers WHERE company_id = ? AND id IN (?)`,
+            [companyId, ids]
+        );
+        const found = rows.map((row) => row.id);
+        if (!found.length) return 0;
+        await conn.query(`DELETE FROM stock_journal_entries WHERE voucher_id IN (?)`, [found]);
+        await conn.query(`DELETE FROM stock_journal_vouchers WHERE company_id = ? AND id IN (?)`, [companyId, found]);
+        return found.length;
+    }
+
+    if (source === 'sales_order') {
+        const [rows] = await conn.query(
+            `SELECT id FROM sales_orders WHERE company_id = ? AND id IN (?)`,
+            [companyId, ids]
+        );
+        const found = rows.map((row) => row.id);
+        if (!found.length) return 0;
+        await conn.query(`DELETE FROM sales_order_items WHERE salesOrderId IN (?)`, [found]);
+        await conn.query(`DELETE FROM sales_orders WHERE company_id = ? AND id IN (?)`, [companyId, found]);
+        return found.length;
+    }
+
+    if (source === 'purchase_order') {
+        const [rows] = await conn.query(
+            `SELECT id FROM purchase_orders WHERE company_id = ? AND id IN (?)`,
+            [companyId, ids]
+        );
+        const found = rows.map((row) => row.id);
+        if (!found.length) return 0;
+        await conn.query(`DELETE FROM purchase_order_items WHERE purchase_order_id IN (?)`, [found]);
+        await conn.query(`DELETE FROM purchase_orders WHERE company_id = ? AND id IN (?)`, [companyId, found]);
+        return found.length;
+    }
+
+    return 0;
+};
+
+router.delete('/company/:companyId/entries', authMiddleware, async (req, res) => {
+    const { companyId } = req.params;
+    const source = String(req.body?.source || '');
+    const allowed = ['sales', 'purchase', 'voucher', 'debit_note', 'credit_note', 'stock_journal', 'sales_order', 'purchase_order'];
+    if (!requireAdmin(req, res)) return;
+    if (!allowed.includes(source)) {
+        return res.status(400).json({ error: 'Unknown entry type' });
+    }
+
+    let conn;
+    try {
+        let ids = [];
+        if (req.body?.all) {
+            const tableBySource = {
+                sales: ['sales_vouchers', ''],
+                purchase: ['purchase_vouchers', ''],
+                voucher: ['voucher_main', req.body.voucherType ? 'AND voucher_type = ?' : ''],
+                debit_note: ['debit_note_vouchers', ''],
+                credit_note: ['credit_vouchers', ''],
+                stock_journal: ['stock_journal_vouchers', ''],
+                sales_order: ['sales_orders', ''],
+                purchase_order: ['purchase_orders', ''],
+            };
+            const [table, extra] = tableBySource[source];
+            const params = [companyId];
+            if (source === 'voucher' && req.body.voucherType) params.push(String(req.body.voucherType));
+            const [rows] = await db.query(`SELECT id FROM \`${table}\` WHERE company_id = ? ${extra}`, params);
+            ids = rows.map((row) => row.id);
+        } else {
+            const id = Number(req.body?.id);
+            if (!id) return res.status(400).json({ error: 'Entry id is required' });
+            ids = [id];
+        }
+
+        if (!ids.length) return res.json({ success: true, deleted: 0 });
+
+        conn = await db.getConnection();
+        await conn.beginTransaction();
+        const deleted = await deleteOwnedEntries(conn, companyId, source, ids);
+        await conn.commit();
+        res.json({ success: true, deleted });
+    } catch (err) {
+        if (conn) await conn.rollback();
+        console.error('Error deleting company entries:', err);
+        res.status(500).json({ error: err.message });
+    } finally {
+        if (conn) conn.release();
     }
 });
 

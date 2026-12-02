@@ -674,7 +674,7 @@ const BooksMatchingReport: React.FC = () => {
 
     const ws = XLSX.utils.json_to_sheet(exportRows);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Books Matching Report');
+    XLSX.utils.book_append_sheet(wb, ws, 'Stock Matching Report');
     XLSX.writeFile(wb, `Books_Matching_Report_${asOnDate}.xlsx`);
   };
 
@@ -890,7 +890,7 @@ const BooksMatchingReport: React.FC = () => {
           </button>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight">Books Matching Report</h1>
+              <h1 className="text-2xl font-bold tracking-tight">Stock Matching Report</h1>
               <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-300">
                 Book Stock vs Physical Stock
               </span>
@@ -1188,7 +1188,7 @@ const BooksMatchingReport: React.FC = () => {
 
           {/* Print Header */}
           <div className="hidden print:block mb-4">
-            <h2 className="text-xl font-bold">Books Matching Report (Book vs Physical Stock)</h2>
+            <h2 className="text-xl font-bold">Stock Matching Report (Book vs Physical Stock)</h2>
             <p className="text-xs text-gray-600">
               Company: {companyInfo?.name || 'N/A'} | As On Date: {fmtDate(asOnDate)}
             </p>
