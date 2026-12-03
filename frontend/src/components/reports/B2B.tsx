@@ -5,6 +5,7 @@ import { formatSingleQuantity, formatAggregatedQuantities } from "../../utils/fo
 import { ArrowLeft, Download, Filter, Building2, ListFilter, User } from "lucide-react";
 import * as XLSX from "xlsx";
 import "./reports.css";
+import PeriodFilter from "../common/PeriodFilter";
 interface B2BTransactionLine {
   totalAmount: any;
   taxAmount: any;
@@ -118,10 +119,9 @@ const B2B: React.FC = () => {
         String(transaction.businessGSTIN).trim() !== "";
 
       const transactionDate = new Date(transaction.date);
-      const fromDate = new Date(filters.fromDate);
-      const toDate = new Date(filters.toDate);
-      const dateInRange =
-        transactionDate >= fromDate && transactionDate <= toDate;
+      const fromOk = !filters.fromDate || transactionDate >= new Date(filters.fromDate);
+      const toOk = !filters.toDate || transactionDate <= new Date(filters.toDate);
+      const dateInRange = fromOk && toOk;
       const businessMatch =
         !filters.businessFilter ||
         transaction.businessName
@@ -357,17 +357,24 @@ const B2B: React.FC = () => {
 
   const matchedSales = useMemo(() => {
     return rawMatchedSales.filter((s: any) => {
+      if (!filters.fromDate && !filters.toDate) return true;
       if (!s.date) return false;
       const saleDate = new Date(s.date);
       saleDate.setHours(0, 0, 0, 0);
 
-      const from = new Date(filters.fromDate);
-      from.setHours(0, 0, 0, 0);
+      if (filters.fromDate) {
+        const from = new Date(filters.fromDate);
+        from.setHours(0, 0, 0, 0);
+        if (saleDate < from) return false;
+      }
 
-      const to = new Date(filters.toDate);
-      to.setHours(23, 59, 59, 999);
+      if (filters.toDate) {
+        const to = new Date(filters.toDate);
+        to.setHours(23, 59, 59, 999);
+        if (saleDate > to) return false;
+      }
 
-      return saleDate >= from && saleDate <= to;
+      return true;
     });
   }, [rawMatchedSales, filters.fromDate, filters.toDate]);
 
@@ -916,64 +923,23 @@ const B2B: React.FC = () => {
       {/* Filter Panel */}
       {showFilterPanel && (
         <div
-          className={`p-4 rounded-lg mb-6 ${theme === "dark" ? "bg-gray-800" : "bg-gray-50"
-            }`}
+          className={`p-4 rounded-xl border mb-6 ${
+            theme === "dark" ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200 shadow-sm"
+          }`}
         >
-          <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                Date Range
-              </label>
-              <select
-                value={filters.dateRange}
-                onChange={(e) => handleDateRangeChange(e.target.value)}
-                title="Select date range"
-                className={`w-full p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-700 border-gray-600 text-white"
-                  : "bg-white border-gray-300 text-black"
-                  } outline-none`}
-              >
-                <option value="today">Today</option>
-                <option value="this-week">This Week</option>
-                <option value="this-month">This Month</option>
-                <option value="this-quarter">This Quarter</option>
-                <option value="this-year">This Year</option>
-                <option value="custom">Custom Range</option>
-              </select>
-            </div>
-            {filters.dateRange === "custom" && (
-              <>
-                <div>
-                  <label className="block text-sm font-medium mb-1">
-                    From Date
-                  </label>
-                  <input
-                    type="date"
-                    value={filters.fromDate}
-                    onChange={(e) => handleFilterChange("fromDate", e.target.value)}
-                    className={`w-full p-2 rounded border ${theme === "dark"
-                      ? "bg-gray-700 border-gray-600 text-white"
-                      : "bg-white border-gray-300 text-black"
-                      } outline-none`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1">
-                    To Date
-                  </label>
-                  <input
-                    type="date"
-                    value={filters.toDate}
-                    onChange={(e) => handleFilterChange("toDate", e.target.value)}
-                    className={`w-full p-2 rounded border ${theme === "dark"
-                      ? "bg-gray-700 border-gray-600 text-white"
-                      : "bg-white border-gray-300 text-black"
-                      } outline-none`}
-                  />
-                </div>
-              </>
-            )}
-          </div>
+          <PeriodFilter
+            theme={theme}
+            fromDate={filters.fromDate}
+            toDate={filters.toDate}
+            onDateChange={(f, t) =>
+              setFilters((prev) => ({
+                ...prev,
+                fromDate: f,
+                toDate: t,
+                dateRange: !f && !t ? "all" : "custom",
+              }))
+            }
+          />
         </div>
       )}
 

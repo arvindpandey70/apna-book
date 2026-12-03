@@ -17,6 +17,7 @@ import {
   ChevronDown
 } from "lucide-react";
 import * as XLSX from "xlsx";
+import PeriodFilter from "../common/PeriodFilter";
 
 interface ItemDetail {
   itemName: string;
@@ -153,10 +154,8 @@ const AccountSummary: React.FC = () => {
   const fyStartDate = `${fyStartYear}-04-01`;
   const fyEndDate = `${fyStartYear + 1}-03-31`;
 
-  const [selectedDateRange, setSelectedDateRange] = useState("current-year");
-  const [selectedQuarter, setSelectedQuarter] = useState<string>(() => getCurrentQuarterKey());
-  const [fromDate, setFromDate] = useState(fyStartDate);
-  const [toDate, setToDate] = useState(fyEndDate);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
 
   // Ledger & Filter States
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
@@ -244,73 +243,6 @@ const AccountSummary: React.FC = () => {
       currency: "INR",
       minimumFractionDigits: 2,
     }).format(validAmt);
-  };
-
-  // Helper to extract financial year start year
-  const getBaseFyYear = () => {
-    if (fromDate) {
-      const parts = fromDate.split("-");
-      if (parts.length === 3) {
-        const y = parseInt(parts[0], 10);
-        const m = parseInt(parts[1], 10) - 1;
-        if (!isNaN(y) && !isNaN(m)) {
-          return m >= 3 ? y : y - 1;
-        }
-      }
-    }
-    const today = new Date();
-    return today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
-  };
-
-  // Handle Date Range Presets
-  const handleDateRangeChange = (range: string) => {
-    setSelectedDateRange(range);
-    const today = new Date();
-    const cYear = today.getFullYear();
-
-    switch (range) {
-      case "current-month": {
-        const start = `${cYear}-${String(today.getMonth() + 1).padStart(2, "0")}-01`;
-        setFromDate(start);
-        setToDate(today.toISOString().split("T")[0]);
-        break;
-      }
-      case "previous-month": {
-        const prevMonth = today.getMonth() === 0 ? 11 : today.getMonth() - 1;
-        const prevYear = today.getMonth() === 0 ? cYear - 1 : cYear;
-        const start = `${prevYear}-${String(prevMonth + 1).padStart(2, "0")}-01`;
-        const lastDay = new Date(prevYear, prevMonth + 1, 0).getDate();
-        const end = `${prevYear}-${String(prevMonth + 1).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
-        setFromDate(start);
-        setToDate(end);
-        break;
-      }
-      case "current-year": {
-        const startYear = today.getMonth() >= 3 ? cYear : cYear - 1;
-        setFromDate(`${startYear}-04-01`);
-        setToDate(`${startYear + 1}-03-31`);
-        break;
-      }
-      case "quarter": {
-        const baseYear = getBaseFyYear();
-        const qKey = selectedQuarter || getCurrentQuarterKey();
-        const { fromDate: qFrom, toDate: qTo } = getQuarterDateRange(qKey, baseYear);
-        setFromDate(qFrom);
-        setToDate(qTo);
-        break;
-      }
-      default:
-        break;
-    }
-  };
-
-  // Handle Quarter Change
-  const handleQuarterChange = (qKey: string) => {
-    setSelectedQuarter(qKey);
-    const baseYear = getBaseFyYear();
-    const { fromDate: qFrom, toDate: qTo } = getQuarterDateRange(qKey, baseYear);
-    setFromDate(qFrom);
-    setToDate(qTo);
   };
 
   // Filtered Ledgers based on search term
@@ -609,120 +541,25 @@ const AccountSummary: React.FC = () => {
             : "bg-white border-slate-200 shadow-sm"
         } space-y-4`}
       >
-        <div className={`grid grid-cols-1 ${selectedDateRange === "quarter" ? "md:grid-cols-3" : "md:grid-cols-4"} gap-4`}>
-          {/* Preset Date Selector */}
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-              Date Period
-            </label>
-            <div className="relative">
-              <select
-                value={selectedDateRange}
-                onChange={(e) => handleDateRangeChange(e.target.value)}
-                className={`w-full p-2.5 rounded-lg border text-sm appearance-none ${
-                  theme === "dark"
-                    ? "bg-slate-900 border-slate-700 text-slate-100"
-                    : "bg-slate-50 border-slate-300 text-slate-900"
-                }`}
-              >
-                <option value="current-year">Current Financial Year</option>
-                <option value="current-month">Current Month</option>
-                <option value="previous-month">Previous Month</option>
-                <option value="quarter">Quarter</option>
-                <option value="custom">Custom Date Range</option>
-              </select>
-              <ChevronDown className="w-4 h-4 absolute right-3 top-3 pointer-events-none opacity-50" />
-            </div>
-          </div>
-
-          {/* Quarter Dropdown Selector */}
-          {selectedDateRange === "quarter" && (
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Select Quarter
-              </label>
-              <div className="relative">
-                <select
-                  value={selectedQuarter}
-                  onChange={(e) => handleQuarterChange(e.target.value)}
-                  className={`w-full p-2.5 rounded-lg border text-sm appearance-none font-medium ${
-                    theme === "dark"
-                      ? "bg-slate-900 border-slate-700 text-slate-100 focus:border-indigo-500"
-                      : "bg-slate-50 border-slate-300 text-slate-900 focus:border-indigo-500"
-                  }`}
-                >
-                  {QUARTERS.map((q) => (
-                    <option key={q.key} value={q.key}>
-                      {q.label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-4 h-4 absolute right-3 top-3 pointer-events-none opacity-50" />
-              </div>
-            </div>
-          )}
-
-          {/* From Date & To Date (Hidden when Quarter is selected) */}
-          {selectedDateRange !== "quarter" && (
-            <>
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                  From Date
-                </label>
-                <input
-                  type="date"
-                  value={fromDate}
-                  onChange={(e) => {
-                    setFromDate(e.target.value);
-                    setSelectedDateRange("custom");
-                  }}
-                  className={`w-full p-2.5 rounded-lg border text-sm ${
-                    theme === "dark"
-                      ? "bg-slate-900 border-slate-700 text-slate-100"
-                      : "bg-slate-50 border-slate-300 text-slate-900"
-                  }`}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                  To Date
-                </label>
-                <input
-                  type="date"
-                  value={toDate}
-                  onChange={(e) => {
-                    setToDate(e.target.value);
-                    setSelectedDateRange("custom");
-                  }}
-                  className={`w-full p-2.5 rounded-lg border text-sm ${
-                    theme === "dark"
-                      ? "bg-slate-900 border-slate-700 text-slate-100"
-                      : "bg-slate-50 border-slate-300 text-slate-900"
-                  }`}
-                />
-              </div>
-            </>
-          )}
-
+        <div className="flex flex-wrap items-end justify-between gap-4">
           {/* Select Ledger Dropdown / Searchable Select */}
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+          <div className="w-full sm:w-72">
+            <label className="block text-xs font-medium mb-1.5 text-slate-600 dark:text-slate-300">
               Select Ledger *
             </label>
             {loadingLedgers ? (
-              <div className="p-2.5 rounded-lg border text-sm bg-slate-100 dark:bg-slate-800 text-slate-400">
+              <div className="px-3 py-2 rounded-lg border text-xs bg-slate-100 dark:bg-slate-800 text-slate-400">
                 Loading ledgers...
               </div>
             ) : (
               <select
                 value={selectedLedgerId}
                 onChange={(e) => setSelectedLedgerId(e.target.value)}
-                className={`w-full p-2.5 rounded-lg border text-sm font-medium ${
+                className={`w-full px-3 py-2 rounded-lg border text-xs font-medium ${
                   theme === "dark"
-                    ? "bg-slate-900 border-slate-700 text-slate-100 focus:border-indigo-500"
-                    : "bg-slate-50 border-slate-300 text-slate-900 focus:border-indigo-500"
-                }`}
+                    ? "bg-slate-900 border-slate-700 text-slate-100 focus:border-blue-500"
+                    : "bg-white border-gray-300 text-slate-900 focus:border-blue-500"
+                } focus:outline-none`}
               >
                 <option value="">-- Choose a Ledger --</option>
                 {filteredLedgers.map((l) => (
@@ -733,6 +570,17 @@ const AccountSummary: React.FC = () => {
               </select>
             )}
           </div>
+
+          <PeriodFilter
+            theme={theme}
+            fromDate={fromDate}
+            toDate={toDate}
+            dropdownAlign="responsive-right"
+            onDateChange={(f, t) => {
+              setFromDate(f);
+              setToDate(t);
+            }}
+          />
         </div>
 
         {/* Selected Ledger Info Banner */}

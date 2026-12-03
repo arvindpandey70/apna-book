@@ -5,6 +5,7 @@ import { useNavigate, Link } from "react-router-dom";
 import { ArrowLeft, Printer, Download, Filter, Settings, Loader2 } from "lucide-react";
 import domtoimage from "dom-to-image-more";
 import jsPDF from "jspdf";
+import PeriodFilter from "../common/PeriodFilter";
 import {
   buildAllGroups,
   isDescendant,
@@ -20,6 +21,8 @@ const ProfitLoss: React.FC<ProfitLossProps> = ({ showHeader = true }) => {
   const { theme, ledgers, ledgerGroups } = useAppContext();
   const navigate = useNavigate();
   const [showFilterPanel, setShowFilterPanel] = useState(false);
+  const [filterFromDate, setFilterFromDate] = useState("");
+  const [filterToDate, setFilterToDate] = useState("");
   const [showFullData, setShowFullData] = useState(false);
   const [showInventoryBreakup, setShowInventoryBreakup] = useState(
     localStorage.getItem("PL_SHOW_INVENTORY") === "true"
@@ -1042,28 +1045,19 @@ const ProfitLoss: React.FC<ProfitLossProps> = ({ showHeader = true }) => {
 
       {showFilterPanel && (
         <div
-          className={`p-4 mb-6 rounded-lg print:hidden ${theme === "dark" ? "bg-gray-800" : "bg-white shadow"
-            }`}
+          className={`p-4 mb-6 rounded-xl border print:hidden ${
+            theme === "dark" ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200 shadow-sm"
+          }`}
         >
-          <h3 className="font-semibold mb-4">Filters</h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-sm font-medium mb-1">Period</label>
-              <select
-                title="Select Period"
-                className={`w-full p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-700 border-gray-600"
-                  : "bg-white border-gray-300"
-                  }`}
-              >
-                <option value="current-month">Current Month</option>
-                <option value="current-quarter">Current Quarter</option>
-                <option value="current-year">Current Financial Year</option>
-                <option value="previous-year">Previous Financial Year</option>
-                <option value="custom">Custom Period</option>
-              </select>
-            </div>
-          </div>
+          <PeriodFilter
+            theme={theme}
+            fromDate={filterFromDate}
+            toDate={filterToDate}
+            onDateChange={(f, t) => {
+              setFilterFromDate(f);
+              setFilterToDate(t);
+            }}
+          />
         </div>
       )}
 

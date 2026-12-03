@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Printer, Download, Filter, Settings } from "lucide-react";
 import { allSystemGroups as baseGroups } from "../../constants/ledgerGroups";
+import PeriodFilter from "../common/PeriodFilter";
 import {
   buildAllGroups,
   getFinancialYearRange,
@@ -603,76 +604,21 @@ const GroupSummary: React.FC = () => {
 
       {showFilterPanel && (
         <div
-          className={`p-4 mb-6 rounded-lg ${theme === "dark" ? "bg-gray-800" : "bg-white shadow"
-            }`}
+          className={`p-4 mb-6 rounded-xl border ${
+            theme === "dark" ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200 shadow-sm"
+          }`}
         >
-          <h3 className="font-semibold mb-4">Filters</h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                As on Date
-              </label>
-              <input
-                title="Select Date"
-                type="date"
-                value={asOnDate}
-                onChange={(e) => {
-                  setAsOnDate(e.target.value);
-                  if (period === "current-year") {
-                    // keep period; toDate uses asOnDate
-                  }
-                }}
-                className={`w-full p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-700 border-gray-600"
-                  : "bg-white border-gray-300"
-                  }`}
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">Period</label>
-              <select
-                title="Select Period"
-                value={period}
-                onChange={(e) => {
-                  const v = e.target.value as "current-year" | "previous-year" | "custom";
-                  setPeriod(v);
-                  if (v === "previous-year") {
-                    const prev = getPreviousFinancialYearRange();
-                    setCustomFromDate(prev.fromDate);
-                    setCustomToDate(prev.toDate);
-                    setAsOnDate(prev.toDate);
-                  } else if (v === "current-year") {
-                    const cur = getFinancialYearRange();
-                    setCustomFromDate(cur.fromDate);
-                    setCustomToDate(cur.toDate);
-                    setAsOnDate(new Date().toISOString().split("T")[0]);
-                  }
-                }}
-                className={`w-full p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-700 border-gray-600"
-                  : "bg-white border-gray-300"
-                  }`}
-              >
-                <option value="current-year">Current Financial Year</option>
-                <option value="previous-year">Previous Financial Year</option>
-                <option value="custom">Custom Period</option>
-              </select>
-            </div>
-            {period === "custom" && (
-              <div>
-                <label className="block text-sm font-medium mb-1">From Date</label>
-                <input
-                  type="date"
-                  value={customFromDate}
-                  onChange={(e) => setCustomFromDate(e.target.value)}
-                  className={`w-full p-2 rounded border ${theme === "dark"
-                    ? "bg-gray-700 border-gray-600"
-                    : "bg-white border-gray-300"
-                    }`}
-                />
-              </div>
-            )}
-          </div>
+          <PeriodFilter
+            theme={theme}
+            fromDate={period === "custom" ? customFromDate : dateRange.fromDate}
+            toDate={period === "custom" ? customToDate : dateRange.toDate}
+            onDateChange={(f, t) => {
+              setPeriod("custom");
+              setCustomFromDate(f);
+              setCustomToDate(t);
+              setAsOnDate(t || new Date().toISOString().split("T")[0]);
+            }}
+          />
           <p className="text-xs mt-3 opacity-70">
             Showing {dateRange.fromDate} to {dateRange.toDate}
           </p>

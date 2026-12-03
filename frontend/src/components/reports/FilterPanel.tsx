@@ -1,5 +1,6 @@
 import React from 'react';
 import type { StockGroup, StockItem, Godown } from '../../types';
+import PeriodFilter from '../common/PeriodFilter';
 
 interface FilterPanelProps {
   theme: 'light' | 'dark';
@@ -54,59 +55,17 @@ const FilterPanel: React.FC<FilterPanelProps> = ({
           Hide Filters
         </button>
       </div>
+      <div className="mb-4 pb-3 border-b border-gray-200 dark:border-gray-700">
+        <PeriodFilter
+          theme={theme}
+          fromDate={filters.fromDate}
+          toDate={filters.toDate}
+          onDateChange={(f, t) =>
+            onFilterChange({ ...filters, fromDate: f, toDate: t })
+          }
+        />
+      </div>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div>
-          <label htmlFor="fromDate" className={`block text-sm font-medium mb-1 ${theme === 'dark' ? 'text-gray-300' : 'text-gray-700'}`}>
-            From Date
-          </label>
-          <input
-            id="fromDate"
-            type="date"
-            name="fromDate"
-            value={filters.fromDate}
-            onChange={handleChange}
-            className={`w-full p-2 rounded border ${theme === 'dark' ? 'bg-gray-700 border-gray-600 text-gray-100' : 'bg-white border-gray-300 text-gray-900'}`}
-            aria-label="Select from date"
-            title="Select from date"
-          />
-        </div>
-        <div>
-          <label htmlFor="toDate" className={`block text-sm font-medium mb-1 ${theme === 'dark' ? 'text-gray-300' : 'text-gray-700'}`}>
-            To Date
-          </label>
-          <input
-            id="toDate"
-            type="date"
-            name="toDate"
-            value={filters.toDate}
-            onChange={handleChange}
-            className={`w-full p-2 rounded border ${theme === 'dark' ? 'bg-gray-700 border-gray-600 text-gray-100' : 'bg-white border-gray-300 text-gray-900'}`}
-            aria-label="Select to date"
-            title="Select to date"
-          />
-        </div>
-        <div>
-          <label htmlFor="period" className={`block text-sm font-medium mb-1 ${theme === 'dark' ? 'text-gray-300' : 'text-gray-700'}`}>
-            Period
-          </label>
-          <select
-            id="period"
-            name="period"
-            value={filters.period}
-            onChange={handleChange}
-            className={`w-full p-2 rounded border ${theme === 'dark' ? 'bg-gray-700 border-gray-600 text-gray-100' : 'bg-white border-gray-300 text-gray-900'}`}
-            aria-label="Select period"
-            title="Select period"
-          >
-            <option value="Daily">Daily</option>
-            <option value="Weekly">Weekly</option>
-            <option value="Fortnightly">Fortnightly</option>
-            <option value="Monthly">Monthly</option>
-            <option value="Quarterly">Quarterly</option>
-            <option value="Half-Yearly">Half-Yearly</option>
-            <option value="Yearly">Yearly</option>
-          </select>
-        </div>
         <div>
           <label htmlFor="stockGroupId" className={`block text-sm font-medium mb-1 ${theme === 'dark' ? 'text-gray-300' : 'text-gray-700'}`}>
             Stock Group

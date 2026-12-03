@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Printer, Download, Filter, TrendingUp, TrendingDown } from 'lucide-react';
+import PeriodFilter from '../common/PeriodFilter';
 
 interface MonthlyCashFlow {
   month: string;
@@ -119,64 +120,26 @@ useEffect(() => {
       </div>
       
       {showFilterPanel && (
-        <div className={`p-4 mb-6 rounded-lg ${
-          theme === 'dark' ? 'bg-gray-800' : 'bg-white shadow'
+        <div className={`p-4 mb-6 rounded-xl border ${
+          theme === 'dark' ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200 shadow-sm'
         }`}>
-          <h3 className="font-semibold mb-4">Filters</h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                Financial Year
-              </label>
-              <select
-                title='Select Financial Year'
-                value={selectedYear}
-                onChange={(e) => setSelectedYear(e.target.value)}
-                className={`w-full p-2 rounded border ${
-                  theme === 'dark' 
-                    ? 'bg-gray-700 border-gray-600' 
-                    : 'bg-white border-gray-300'
-                }`}
-              >
-                <option value="2024-25">2024-25</option>
-                <option value="2023-24">2023-24</option>
-                <option value="2022-23">2022-23</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                From Date
-              </label>
-              <input
-                type="date"
-                title='From Date'
-                value={startDate}
-                onChange={e => setStartDate(e.target.value)}
-                className={`w-full p-2 rounded border ${
-                  theme === 'dark' 
-                    ? 'bg-gray-700 border-gray-600' 
-                    : 'bg-white border-gray-300'
-                }`}
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                To Date
-              </label>
-              <input
-                type="date"
-                title='To Date'
-                value={endDate}
-                onChange={e => setEndDate(e.target.value)}
-
-                className={`w-full p-2 rounded border ${
-                  theme === 'dark' 
-                    ? 'bg-gray-700 border-gray-600' 
-                    : 'bg-white border-gray-300'
-                }`}
-              />
-            </div>
-          </div>
+          <PeriodFilter
+            theme={theme}
+            fromDate={startDate}
+            toDate={endDate}
+            onDateChange={(f, t) => {
+              setStartDate(f);
+              setEndDate(t);
+              if (f) {
+                const yr = parseInt(f.slice(0, 4), 10);
+                const mo = parseInt(f.slice(5, 7), 10);
+                if (!isNaN(yr) && !isNaN(mo)) {
+                  const fy = mo >= 4 ? yr : yr - 1;
+                  setSelectedYear(`${fy}-${String(fy + 1).slice(2)}`);
+                }
+              }
+            }}
+          />
         </div>
       )}
 

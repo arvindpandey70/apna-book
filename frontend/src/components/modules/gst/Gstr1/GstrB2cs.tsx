@@ -3,6 +3,7 @@ import { useAppContext } from "../../../../context/AppContext";
 import { useNavigate, useLocation } from "react-router-dom";
 import { ArrowLeft, Filter, Download, Printer, FileJson } from "lucide-react";
 import * as XLSX from "xlsx";
+import PeriodFilter from "../../../common/PeriodFilter";
 
 interface B2CSSupply {
   voucherId: number;
@@ -384,126 +385,51 @@ const GstrB2cs = () => {
             {getActivePeriodLabel()}
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setFilters({
-                fromDate: "2000-01-01",
-                toDate: "2099-12-31"
-              });
-            }}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-full transition-all cursor-pointer ${
-              filters.fromDate === "2000-01-01" && filters.toDate === "2099-12-31"
-                ? "bg-blue-600 text-white shadow-md shadow-blue-500/20"
-                : theme === "dark"
-                ? "bg-gray-700 hover:bg-gray-600 text-gray-200"
-                : "bg-gray-100 hover:bg-gray-200 text-gray-700"
-            }`}
-          >
-            All Months (Total)
-          </button>
-          
-          <div className="w-px h-5 bg-gray-300 dark:bg-gray-600 mx-1" />
-
-          {[
-            { label: "Jan", val: "01" },
-            { label: "Feb", val: "02" },
-            { label: "Mar", val: "03" },
-            { label: "Apr", val: "04" },
-            { label: "May", val: "05" },
-            { label: "Jun", val: "06" },
-            { label: "Jul", val: "07" },
-            { label: "Aug", val: "08" },
-            { label: "Sep", val: "09" },
-            { label: "Oct", val: "10" },
-            { label: "Nov", val: "11" },
-            { label: "Dec", val: "12" },
-          ].map((m) => {
-            const yearStr = getActiveYear();
-            const startStr = `${yearStr}-${m.val}-01`;
-            const lastDay = new Date(parseInt(yearStr, 10), parseInt(m.val, 10), 0).getDate();
-            const endStr = `${yearStr}-${m.val}-${String(lastDay).padStart(2, "0")}`;
-            const isActive = filters.fromDate === startStr && filters.toDate === endStr;
-
-            return (
-              <button
-                key={m.val}
-                type="button"
-                onClick={() => {
-                  setFilters({
-                    fromDate: startStr,
-                    toDate: endStr,
-                  });
-                }}
-                className={`px-3 py-1.5 text-xs font-medium rounded-full transition-all cursor-pointer ${
-                  isActive
-                    ? "bg-blue-600 text-white shadow-md shadow-blue-500/20"
-                    : theme === "dark"
-                    ? "bg-gray-700 hover:bg-gray-600 text-gray-200"
-                    : "bg-gray-100 hover:bg-gray-200 text-gray-700"
-                }`}
-              >
-                {m.label}
-              </button>
-            );
-          })}
-        </div>
+        <PeriodFilter
+          theme={theme}
+          fromDate={filters.fromDate === "2000-01-01" ? "" : filters.fromDate}
+          toDate={filters.toDate === "2099-12-31" ? "" : filters.toDate}
+          dropdownAlign="responsive-right"
+          onDateChange={(f, t) => {
+            if (!f && !t) {
+              setFilters({ fromDate: "2000-01-01", toDate: "2099-12-31" });
+            } else {
+              setFilters({ fromDate: f, toDate: t });
+            }
+          }}
+        />
       </div>
 
       {/* Filter Panel */}
       {showFilterPanel && (
         <div
-          className={`p-4 mb-6 rounded-lg no-print ${theme === "dark" ? "bg-gray-800" : "bg-white shadow"
-            }`}
+          className={`p-4 mb-6 rounded-xl border no-print ${
+            theme === "dark" ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200 shadow-sm"
+          }`}
         >
-          <h3 className="font-semibold mb-4">Date Range Filter</h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                From Date
-              </label>
-              <input
-                type="date"
-                value={filters.fromDate}
-                onChange={(e) =>
-                  setFilters({ ...filters, fromDate: e.target.value })
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <PeriodFilter
+              theme={theme}
+              fromDate={filters.fromDate === "2000-01-01" ? "" : filters.fromDate}
+              toDate={filters.toDate === "2099-12-31" ? "" : filters.toDate}
+              onDateChange={(f, t) => {
+                if (!f && !t) {
+                  setFilters({ fromDate: "2000-01-01", toDate: "2099-12-31" });
+                } else {
+                  setFilters({ fromDate: f, toDate: t });
                 }
-                className={`w-full p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-700 border-gray-600"
-                  : "bg-white border-gray-300"
-                  }`}
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">To Date</label>
-              <input
-                type="date"
-                value={filters.toDate}
-                onChange={(e) =>
-                  setFilters({ ...filters, toDate: e.target.value })
-                }
-                className={`w-full p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-700 border-gray-600"
-                  : "bg-white border-gray-300"
-                  }`}
-              />
-            </div>
-            <div className="flex items-end">
-              <button
-                type="button"
-                onClick={() => {
-                  fetchB2CSData();
-                  setShowFilterPanel(false);
-                }}
-                className={`px-4 py-2 rounded ${theme === "dark"
-                  ? "bg-blue-600 hover:bg-blue-700 text-white"
-                  : "bg-blue-600 hover:bg-blue-700 text-white"
-                  }`}
-              >
-                Apply Filter
-              </button>
-            </div>
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                fetchB2CSData();
+                setShowFilterPanel(false);
+              }}
+              className="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white"
+            >
+              Apply Filter
+            </button>
           </div>
         </div>
       )}

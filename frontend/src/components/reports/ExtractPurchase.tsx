@@ -8,6 +8,7 @@ import {
   BarChart3,
   FileText,
 } from "lucide-react";
+import PeriodFilter from "../common/PeriodFilter";
 
 const ExtractPurchase: React.FC = () => {
   const { theme } = useAppContext();
@@ -280,44 +281,19 @@ const ExtractPurchase: React.FC = () => {
               : "border-gray-200 bg-white"
           }`}
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                From Date
-              </label>
-              <input
-                type="date"
-                value={filters.fromDate}
-                onChange={(e) =>
-                  setFilters((prev) => ({ ...prev, fromDate: e.target.value }))
-                }
-                className={`w-full p-2 rounded border ${
-                  theme === "dark"
-                    ? "bg-gray-700 border-gray-600 focus:border-blue-500"
-                    : "bg-white border-gray-300 focus:border-blue-500"
-                } outline-none`}
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium mb-1">To Date</label>
-              <input
-                type="date"
-                value={filters.toDate}
-                onChange={(e) =>
-                  setFilters((prev) => ({ ...prev, toDate: e.target.value }))
-                }
-                className={`w-full p-2 rounded border ${
-                  theme === "dark"
-                    ? "bg-gray-700 border-gray-600 focus:border-blue-500"
-                    : "bg-white border-gray-300 focus:border-blue-500"
-                } outline-none`}
-              />
-            </div>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <PeriodFilter
+              theme={theme}
+              fromDate={filters.fromDate}
+              toDate={filters.toDate}
+              onDateChange={(f, t) =>
+                setFilters((prev) => ({ ...prev, fromDate: f, toDate: t }))
+              }
+            />
 
             {/* Apply to Extract Button */}
             {selectedView === "extract" && (
-              <div className="flex items-end">
+              <div>
                 <button
                   onClick={() =>
                     fetchExtractData(
@@ -327,11 +303,11 @@ const ExtractPurchase: React.FC = () => {
                       filters.toDate
                     )
                   }
-                  className={`w-full p-2 rounded border ${
+                  className={`px-4 py-2 text-xs font-medium rounded-lg ${
                     theme === "dark"
-                      ? "bg-blue-600 hover:bg-blue-500 border-blue-600 text-white"
-                      : "bg-blue-500 hover:bg-blue-600 border-blue-500 text-white"
-                  } transition-colors font-medium`}
+                      ? "bg-blue-600 hover:bg-blue-500 text-white"
+                      : "bg-blue-600 hover:bg-blue-700 text-white"
+                  } transition-colors`}
                 >
                   Apply to Extract
                 </button>

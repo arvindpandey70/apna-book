@@ -15,6 +15,7 @@ import {
 import domtoimage from "dom-to-image-more";
 import jsPDF from "jspdf";
 import { useFinancialYear, filterByFinancialYear } from "../../hooks/useFinancialYear";
+import PeriodFilter from "../common/PeriodFilter";
 
 interface DayBookEntry {
   id: string;
@@ -201,10 +202,10 @@ const DayBook: React.FC = () => {
     vouchersCount: 0,
     supplier_invoice_date: 0,
   });
-  const [showFilterPanel, setShowFilterPanel] = useState(false);
-  const [selectedDate, setSelectedDate] = useState("");
-  const [selectedDateRange, setSelectedDateRange] = useState("Daily");
-  const [selectedMonth, setSelectedMonth] = useState("Select Month");
+  const [showFilterPanel, setShowFilterPanel] = useState(true);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [periodLabel, setPeriodLabel] = useState("All Records");
   const [selectedVoucherType, setSelectedVoucherType] = useState("");
   const [viewMode, setViewMode] = useState<"detailed" | "grouped" | "monthly">("grouped");
   const [selectedVoucher, setSelectedVoucher] = useState<VoucherGroup | null>(
@@ -477,11 +478,6 @@ const DayBook: React.FC = () => {
   };
 
   useEffect(() => {
-    const months = [
-      "January", "February", "March", "April", "May", "June",
-      "July", "August", "September", "October", "November", "December"
-    ];
-
     let filteredGrouped = [...allGroupedVouchers];
     let filteredEntries = [...allProcessedEntries];
 
@@ -495,95 +491,21 @@ const DayBook: React.FC = () => {
       );
     }
 
-    // 2. Filter by Date Range or Specific Month
-    const referenceDate = selectedDate ? new Date(selectedDate) : new Date();
-    let startDate: Date | null = null;
-    let endDate: Date | null = null;
-
-    if (selectedMonth !== "Select Month") {
-      const year = referenceDate.getFullYear();
-      let monthIndex = -1;
-
-      if (selectedMonth === "Current") {
-        monthIndex = new Date().getMonth();
-      } else {
-        monthIndex = months.indexOf(selectedMonth);
-      }
-
-      if (monthIndex !== -1) {
-        startDate = new Date(year, monthIndex, 1);
-        endDate = new Date(year, monthIndex + 1, 0, 23, 59, 59, 999);
-      }
-    } else {
-      switch (selectedDateRange) {
-        case "Daily":
-          if (selectedDate) {
-            startDate = new Date(selectedDate);
-            startDate.setHours(0, 0, 0, 0);
-            endDate = new Date(selectedDate);
-            endDate.setHours(23, 59, 59, 999);
-          } else {
-            // If no date selected for Daily, maybe show all or just today
-            // For now, let's keep it as is (show all if no date)
-          }
-          break;
-        case "Weekly":
-          // Start of week (Sunday)
-          startDate = new Date(referenceDate);
-          startDate.setDate(referenceDate.getDate() - referenceDate.getDay());
-          startDate.setHours(0, 0, 0, 0);
-          endDate = new Date(startDate);
-          endDate.setDate(startDate.getDate() + 6);
-          endDate.setHours(23, 59, 59, 999);
-          break;
-        case "Fortnightly":
-          // 14 days starting from reference date
-          startDate = new Date(referenceDate);
-          startDate.setHours(0, 0, 0, 0);
-          endDate = new Date(startDate);
-          endDate.setDate(startDate.getDate() + 13);
-          endDate.setHours(23, 59, 59, 999);
-          break;
-        case "Monthly":
-          startDate = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), 1);
-          endDate = new Date(referenceDate.getFullYear(), referenceDate.getMonth() + 1, 0, 23, 59, 59, 999);
-          break;
-        case "Quarterly":
-          const quarter = Math.floor(referenceDate.getMonth() / 3);
-          startDate = new Date(referenceDate.getFullYear(), quarter * 3, 1);
-          endDate = new Date(referenceDate.getFullYear(), (quarter + 1) * 3, 0, 23, 59, 59, 999);
-          break;
-        case "Half-Yearly":
-          const half = referenceDate.getMonth() < 6 ? 0 : 6;
-          startDate = new Date(referenceDate.getFullYear(), half, 1);
-          endDate = new Date(referenceDate.getFullYear(), half + 6, 0, 23, 59, 59, 999);
-          break;
-        default:
-          break;
-      }
-    }
-
-    if (startDate && endDate) {
-      const startTime = startDate.getTime();
-      const endTime = endDate.getTime();
-
+    // 2. Filter by From Date / To Date
+    if (fromDate || toDate) {
       filteredGrouped = filteredGrouped.filter((v) => {
-        const d = new Date(v.date).getTime();
-        return d >= startTime && d <= endTime;
+        const dStr = getLocalDate(v.date);
+        if (fromDate && dStr < fromDate) return false;
+        if (toDate && dStr > toDate) return false;
+        return true;
       });
 
       filteredEntries = filteredEntries.filter((e) => {
-        const d = new Date(e.date).getTime();
-        return d >= startTime && d <= endTime;
+        const dStr = getLocalDate(e.date);
+        if (fromDate && dStr < fromDate) return false;
+        if (toDate && dStr > toDate) return false;
+        return true;
       });
-    } else if (selectedDate && selectedDateRange === "Daily") {
-       // Handled above, but if somehow fell through
-       filteredGrouped = filteredGrouped.filter(
-        (voucher) => getLocalDate(voucher.date) === selectedDate
-      );
-      filteredEntries = filteredEntries.filter(
-        (entry) => getLocalDate(entry.date) === selectedDate
-      );
     }
 
     setGroupedVouchers(filteredGrouped);
@@ -605,7 +527,7 @@ const DayBook: React.FC = () => {
       netDifference: totalDebit - totalCredit,
       vouchersCount: filteredGrouped.length,
     });
-  }, [selectedDate, selectedDateRange, selectedMonth, selectedVoucherType, allGroupedVouchers, allProcessedEntries]);
+  }, [fromDate, toDate, selectedVoucherType, allGroupedVouchers, allProcessedEntries]);
 
   const getGroupedAmounts = (voucher: VoucherGroup) => {
     const type = voucher.voucherType.toLowerCase();
@@ -669,10 +591,16 @@ const DayBook: React.FC = () => {
     setSelectedVoucher(voucher);
   };
 
-  const handleDateRangeChange = (range: string) => {
-    setSelectedDateRange(range);
-    setSelectedMonth("Select Month");
-  };
+  const periodSummaryText =
+    fromDate && toDate
+      ? fromDate === toDate
+        ? formatDate(fromDate)
+        : `${formatDate(fromDate)} to ${formatDate(toDate)}`
+      : fromDate
+      ? `From ${formatDate(fromDate)}`
+      : toDate
+      ? `Up to ${formatDate(toDate)}`
+      : periodLabel || "All Records";
 
   return (
     <div className="pt-[56px] px-4 ">
@@ -746,117 +674,78 @@ const DayBook: React.FC = () => {
 
       {showFilterPanel && (
         <div
-          className={`p-4 mb-6 rounded-lg print:hidden ${theme === "dark" ? "bg-gray-800" : "bg-white shadow"
-            }`}
+          className={`p-4 mb-6 rounded-xl border print:hidden ${
+            theme === "dark"
+              ? "bg-gray-800 border-gray-700"
+              : "bg-white border-gray-200 shadow-sm"
+          }`}
         >
-          <h3 className="font-semibold mb-4">Filters & Options</h3>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                Date Range
-              </label>
-              <select
-                title="Select Date Range"
-                value={selectedDateRange}
-                onChange={(e) => handleDateRangeChange(e.target.value)}
-                className={`w-full p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-700 border-gray-600"
-                  : "bg-white border-gray-300"
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <PeriodFilter
+              theme={theme}
+              fromDate={fromDate}
+              toDate={toDate}
+              onDateChange={(f, t) => {
+                setFromDate(f);
+                setToDate(t);
+              }}
+              onPresetChange={(_preset, label) => {
+                setPeriodLabel(label || "Custom");
+              }}
+            />
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <label
+                  className={`block text-xs font-medium mb-1.5 ${
+                    theme === "dark" ? "text-gray-300" : "text-gray-700"
                   }`}
-              >
-                <option value="Daily">Daily</option>
-                <option value="Weekly">Weekly</option>
-                <option value="Fortnightly">Fortnightly</option>
-                <option value="Monthly">Monthly</option>
-                <option value="Quarterly">Quarterly</option>
-                <option value="Half-Yearly">Half-Yearly</option>
-              </select>
+                >
+                  Voucher Type:
+                </label>
+                <select
+                  title="Select Voucher Type"
+                  value={selectedVoucherType}
+                  onChange={(e) => setSelectedVoucherType(e.target.value)}
+                  className={`px-2.5 py-1.5 text-xs rounded-lg border focus:outline-none ${
+                    theme === "dark"
+                      ? "bg-gray-700 border-gray-600 text-white focus:border-blue-500"
+                      : "bg-white border-gray-300 text-gray-800 focus:border-blue-500"
+                  }`}
+                >
+                  <option value="">All Types</option>
+                  <option value="payment">Payment</option>
+                  <option value="receipt">Receipt</option>
+                  <option value="journal">Journal</option>
+                  <option value="sales">Sales</option>
+                  <option value="purchase">Purchase</option>
+                </select>
+              </div>
+              <div>
+                <label
+                  className={`block text-xs font-medium mb-1.5 ${
+                    theme === "dark" ? "text-gray-300" : "text-gray-700"
+                  }`}
+                >
+                  View Mode:
+                </label>
+                <select
+                  title="Select View Mode"
+                  value={viewMode}
+                  onChange={(e) =>
+                    setViewMode(e.target.value as "detailed" | "grouped" | "monthly")
+                  }
+                  className={`px-2.5 py-1.5 text-xs rounded-lg border focus:outline-none ${
+                    theme === "dark"
+                      ? "bg-gray-700 border-gray-600 text-white focus:border-blue-500"
+                      : "bg-white border-gray-300 text-gray-800 focus:border-blue-500"
+                  }`}
+                >
+                  <option value="grouped">Grouped by Voucher</option>
+                  <option value="detailed">Detailed Entries</option>
+                  <option value="monthly">Month Wise</option>
+                </select>
+              </div>
             </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                Select Month
-              </label>
-              <select
-                title="Select Month"
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
-                className={`w-full p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-700 border-gray-600"
-                  : "bg-white border-gray-300"
-                  }`}
-              >
-                <option value="Select Month">Select Month</option>
-                <option value="Current">Current</option>
-                <option value="January">January</option>
-                <option value="February">February</option>
-                <option value="March">March</option>
-                <option value="April">April</option>
-                <option value="May">May</option>
-                <option value="June">June</option>
-                <option value="July">July</option>
-                <option value="August">August</option>
-                <option value="September">September</option>
-                <option value="October">October</option>
-                <option value="November">November</option>
-                <option value="December">December</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                Voucher Type
-              </label>
-              <select
-                title="Select Voucher Type"
-                value={selectedVoucherType}
-                onChange={(e) => setSelectedVoucherType(e.target.value)}
-                className={`w-full p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-700 border-gray-600"
-                  : "bg-white border-gray-300"
-                  }`}
-              >
-                <option value="">All Types</option>
-                <option value="payment">Payment</option>
-                <option value="receipt">Receipt</option>
-                <option value="journal">Journal</option>
-                <option value="sales">Sales</option>
-                <option value="purchase">Purchase</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                View Mode
-              </label>
-              <select
-                title="Select View Mode"
-                value={viewMode}
-                onChange={(e) =>
-                  setViewMode(e.target.value as "detailed" | "grouped" | "monthly")
-                }
-                className={`w-full p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-700 border-gray-600"
-                  : "bg-white border-gray-300"
-                  }`}
-              >
-                <option value="grouped">Grouped by Voucher</option>
-                <option value="detailed">Detailed Entries</option>
-                <option value="monthly">Month Wise</option>
-              </select>
-            </div>
-          </div>
-          <div className="mt-4">
-             <label className="block text-sm font-medium mb-1">
-                Select Date
-              </label>
-              <input
-                type="date"
-                title="Select Date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className={`w-full md:w-1/4 p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-700 border-gray-600"
-                  : "bg-white border-gray-300"
-                  }`}
-              />
           </div>
         </div>
       )}
@@ -894,11 +783,7 @@ const DayBook: React.FC = () => {
             Day Book
           </h2>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-            {selectedMonth !== "Select Month"
-              ? `Period: ${selectedMonth === "Current" ? "Current Month" : selectedMonth}`
-              : selectedDateRange === "Daily" && selectedDate
-                ? `Date: ${selectedDate}`
-                : `Period: ${selectedDateRange}`}
+            Period: {periodSummaryText}
           </p>
         </div>
 
@@ -976,11 +861,7 @@ const DayBook: React.FC = () => {
           <div>
             <h2 className="text-xl font-bold">Day Book</h2>
             <p className="text-sm opacity-75">
-              {selectedMonth !== "Select Month"
-                ? `For ${selectedMonth === "Current" ? "Current Month" : selectedMonth}`
-                : selectedDateRange === "Daily" && selectedDate
-                  ? `For ${formatDate(selectedDate)}`
-                  : `For ${selectedDateRange}`}
+              For {periodSummaryText}
             </p>
           </div>
           <div className="flex items-center space-x-2 print:hidden" data-html2canvas-ignore="true">
@@ -988,11 +869,12 @@ const DayBook: React.FC = () => {
 
             <input
               type="date"
-              value={selectedDate}
+              title="Quick Date Filter"
+              value={fromDate && fromDate === toDate ? fromDate : ""}
               onChange={(e) => {
-                setSelectedDate(e.target.value);
-                setSelectedDateRange("Daily");
-                setSelectedMonth("Select Month");
+                const val = e.target.value;
+                setFromDate(val);
+                setToDate(val);
               }}
               className={`text-sm px-2 py-1 rounded border outline-none ${theme === "dark"
                 ? "bg-gray-700 border-gray-600 text-white"
@@ -1000,12 +882,12 @@ const DayBook: React.FC = () => {
                 }`}
             />
 
-            {(selectedDate || selectedMonth !== "Select Month") && (
+            {(fromDate || toDate) && (
               <button
                 onClick={() => {
-                  setSelectedDate("");
-                  setSelectedDateRange("Daily");
-                  setSelectedMonth("Select Month");
+                  setFromDate("");
+                  setToDate("");
+                  setPeriodLabel("All Records");
                 }}
                 className="text-xs px-2 py-1 rounded bg-red-100 text-red-600 hover:bg-red-200"
               >
@@ -1364,7 +1246,19 @@ const DayBook: React.FC = () => {
                         <tr
                           key={data.month}
                           onClick={() => {
-                            setSelectedMonth(data.month);
+                            const monthIndex = [
+                              "January", "February", "March", "April", "May", "June",
+                              "July", "August", "September", "October", "November", "December",
+                            ].indexOf(data.month);
+                            if (monthIndex !== -1) {
+                              const now = new Date();
+                              const baseFy = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+                              const yr = monthIndex >= 3 ? baseFy : baseFy + 1;
+                              const mm = String(monthIndex + 1).padStart(2, "0");
+                              const lastDay = String(new Date(yr, monthIndex + 1, 0).getDate()).padStart(2, "0");
+                              setFromDate(`${yr}-${mm}-01`);
+                              setToDate(`${yr}-${mm}-${lastDay}`);
+                            }
                             setViewMode("grouped");
                           }}
                           className={`cursor-pointer transition-all duration-150 ${theme === "dark"

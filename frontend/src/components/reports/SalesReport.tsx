@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import Swal from "sweetalert2";
+import PeriodFilter from "../common/PeriodFilter";
 
 interface SalesData {
   id: string;
@@ -1088,112 +1089,26 @@ const SalesReport: React.FC = () => {
             : "border-gray-200 bg-white"
             }`}
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* Date Range */}
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                Date Range
-              </label>
-              <select
-                title="Select Date Range"
-                value={filters.dateRange}
-                onChange={(e) => handleDateRangeChange(e.target.value)}
-                className={`w-full p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-700 border-gray-600 focus:border-blue-500"
-                  : "bg-white border-gray-300 focus:border-blue-500"
-                  } outline-none`}
-              >
-                <option value="all">All</option>
-                <option value="month">Month</option>
-                <option value="quarter">Quarter</option>
-                <option value="custom">Custom Range</option>
-              </select>
-            </div>
-
-            {/* From Date / Month Select / Quarter Select */}
-            {filters.dateRange === "month" ? (
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  Select Month
-                </label>
-                <select
-                  title="Select Month"
-                  value={selectedMonthFilter}
-                  onChange={(e) => handleMonthSelect(e.target.value)}
-                  className={`w-full p-2 rounded border ${theme === "dark"
-                    ? "bg-gray-700 border-gray-600 focus:border-blue-500"
-                    : "bg-white border-gray-300 focus:border-blue-500"
-                    } outline-none`}
-                >
-                  {MONTHS.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : filters.dateRange === "quarter" ? (
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  Select Quarter
-                </label>
-                <select
-                  title="Select Quarter"
-                  value={selectedQuarterFilter}
-                  onChange={(e) => handleQuarterSelect(e.target.value)}
-                  className={`w-full p-2 rounded border ${theme === "dark"
-                    ? "bg-gray-700 border-gray-600 focus:border-blue-500"
-                    : "bg-white border-gray-300 focus:border-blue-500"
-                    } outline-none`}
-                >
-                  {QUARTERS.map((q) => (
-                    <option key={q.key} value={q.key}>
-                      {q.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : filters.dateRange === "custom" ? (
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  From Date
-                </label>
-                <input
-                  type="date"
-                  title="Select From Date"
-                  value={filters.fromDate}
-                  onChange={(e) =>
-                    setFilters((prev) => ({ ...prev, fromDate: e.target.value }))
-                  }
-                  className={`w-full p-2 rounded border ${theme === "dark"
-                    ? "bg-gray-700 border-gray-600 focus:border-blue-500"
-                    : "bg-white border-gray-300 focus:border-blue-500"
-                    } outline-none`}
-                />
-              </div>
-            ) : null}
-
-            {/* To Date */}
-            {filters.dateRange === "custom" && (
-              <div>
-                <label className="block text-sm font-medium mb-1">To Date</label>
-                <input
-                  type="date"
-                  title="Select To Date"
-                  value={filters.toDate}
-                  onChange={(e) =>
-                    setFilters((prev) => ({ ...prev, toDate: e.target.value }))
-                  }
-                  className={`w-full p-2 rounded border ${theme === "dark"
-                    ? "bg-gray-700 border-gray-600 focus:border-blue-500"
-                    : "bg-white border-gray-300 focus:border-blue-500"
-                    } outline-none`}
-                />
-              </div>
-            )}
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <PeriodFilter
+              theme={theme}
+              fromDate={filters.fromDate}
+              toDate={filters.toDate}
+              onDateChange={(f, t) =>
+                setFilters((prev) => ({
+                  ...prev,
+                  fromDate: f,
+                  toDate: t,
+                  dateRange: !f && !t ? "all" : "custom",
+                }))
+              }
+              onPresetChange={(preset) =>
+                setFilters((prev) => ({ ...prev, dateRange: preset }))
+              }
+            />
 
             {/* Clear Filters */}
-            <div className="flex items-end">
+            <div>
               <button
                 onClick={() =>
                   setFilters({
@@ -1208,9 +1123,9 @@ const SalesReport: React.FC = () => {
                     amountRangeMax: "",
                   })
                 }
-                className={`w-full p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-600 hover:bg-gray-500 border-gray-600"
-                  : "bg-gray-100 hover:bg-gray-200 border-gray-300"
+                className={`px-3 py-2 text-xs font-medium rounded-lg border ${theme === "dark"
+                  ? "bg-gray-700 hover:bg-gray-600 border-gray-600 text-gray-200"
+                  : "bg-gray-100 hover:bg-gray-200 border-gray-300 text-gray-700"
                   } transition-colors`}
               >
                 Clear Filters

@@ -23,6 +23,7 @@ import {
   fetchLatestGstr2bFromDatabase,
   type ParsedGstr2bData,
 } from "../../services/gstr2bImportService";
+import PeriodFilter from "../common/PeriodFilter";
 import Gstr2bJsonScanner, {
   isDateInRange,
   normalizeToIsoDate,
@@ -643,279 +644,34 @@ const BooksVs2bReport: React.FC = () => {
 
       {/* Reporting Period & Filter Bar */}
       <div
-        className={`p-4 rounded-xl border mb-6 flex flex-wrap items-center justify-between gap-4 ${
+        className={`p-4 rounded-xl border mb-6 flex flex-wrap items-end justify-between gap-4 ${
           theme === "dark" ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200 shadow-sm"
         }`}
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-gray-500 flex items-center gap-1 mr-1">
-            <Calendar size={14} /> Period:
-          </span>
+        <PeriodFilter
+          theme={theme}
+          fromDate={fromDate}
+          toDate={toDate}
+          onDateChange={(f, t) => {
+            setFromDate(f);
+            setToDate(t);
+          }}
+          onPresetChange={(preset) => setPeriodPreset(preset)}
+        />
 
-          {/* All Records */}
-          <button
-            onClick={() => handlePresetChange("all")}
-            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-              periodPreset === "all"
-                ? "bg-blue-600 text-white shadow-xs"
-                : theme === "dark"
-                ? "bg-gray-700 hover:bg-gray-600 text-gray-300"
-                : "bg-gray-100 hover:bg-gray-200 text-gray-700"
-            }`}
-          >
-            All Records
-          </button>
-
-          {/* Quarter Dropdown (4 Quarters) */}
-          <div className="relative" ref={quarterRef}>
-            <button
-              type="button"
-              onClick={() => {
-                setIsQuarterOpen((prev) => !prev);
-                setIsMonthOpen(false);
-              }}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 ${
-                periodPreset.startsWith("quarter-")
-                  ? "bg-blue-600 text-white shadow-xs"
-                  : theme === "dark"
-                  ? "bg-gray-700 hover:bg-gray-600 text-gray-300"
-                  : "bg-gray-100 hover:bg-gray-200 text-gray-700"
-              }`}
-            >
-              <span>
-                {selectedQuarter ? `Quarter: ${selectedQuarter}` : "Quarter"}
-              </span>
-              <ChevronDown
-                size={13}
-                className={`transition-transform duration-200 ${
-                  isQuarterOpen ? "rotate-180" : ""
-                }`}
-              />
-            </button>
-
-            {isQuarterOpen && (
-              <div
-                className={`absolute left-0 top-full mt-1.5 w-64 rounded-xl shadow-xl border p-2.5 z-40 animate-in fade-in-50 zoom-in-95 ${
-                  theme === "dark"
-                    ? "bg-gray-800 border-gray-700 text-gray-200"
-                    : "bg-white border-gray-200 text-gray-800"
-                }`}
-              >
-                <div className="flex items-center justify-between px-1 py-1 mb-2 border-b border-gray-200 dark:border-gray-700 text-xs">
-                  <span className="font-semibold text-gray-600 dark:text-gray-300">
-                    Select Quarter
-                  </span>
-                  <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 rounded-md">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleFyYearChange(fyYear - 1);
-                      }}
-                      className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded text-gray-500 hover:text-gray-900 dark:hover:text-white"
-                      title="Previous FY"
-                    >
-                      <ChevronLeft size={11} />
-                    </button>
-                    <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400">
-                      FY {fyYear}-{String(fyYear + 1).slice(2)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleFyYearChange(fyYear + 1);
-                      }}
-                      className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded text-gray-500 hover:text-gray-900 dark:hover:text-white"
-                      title="Next FY"
-                    >
-                      <ChevronRight size={11} />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  {quartersList.map((q) => {
-                    const isSelected = selectedQuarter === q.id;
-                    return (
-                      <button
-                        key={q.id}
-                        type="button"
-                        onClick={() => handleSelectQuarter(q.id)}
-                        className={`p-2 rounded-lg text-left transition-all flex flex-col justify-between ${
-                          isSelected
-                            ? "bg-blue-600 text-white shadow-xs"
-                            : theme === "dark"
-                            ? "bg-gray-700 hover:bg-gray-600 text-gray-200"
-                            : "bg-gray-50 hover:bg-gray-100 text-gray-800 border border-gray-200/60"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between w-full">
-                          <span className="font-bold text-xs">{q.id}</span>
-                          {isSelected && <Check size={12} className="stroke-[3]" />}
-                        </div>
-                        <span
-                          className={`text-[10px] mt-0.5 ${
-                            isSelected
-                              ? "text-blue-100"
-                              : "text-gray-500 dark:text-gray-400"
-                          }`}
-                        >
-                          {q.monthsLabel}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Month Dropdown (April to March) */}
-          <div className="relative" ref={monthRef}>
-            <button
-              type="button"
-              onClick={() => {
-                setIsMonthOpen((prev) => !prev);
-                setIsQuarterOpen(false);
-              }}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 ${
-                periodPreset.startsWith("month-")
-                  ? "bg-blue-600 text-white shadow-xs"
-                  : theme === "dark"
-                  ? "bg-gray-700 hover:bg-gray-600 text-gray-300"
-                  : "bg-gray-100 hover:bg-gray-200 text-gray-700"
-              }`}
-            >
-              <span>
-                {selectedMonth ? `Month: ${selectedMonth}` : "Month"}
-              </span>
-              <ChevronDown
-                size={13}
-                className={`transition-transform duration-200 ${
-                  isMonthOpen ? "rotate-180" : ""
-                }`}
-              />
-            </button>
-
-            {isMonthOpen && (
-              <div
-                className={`absolute left-0 top-full mt-1.5 w-72 rounded-xl shadow-xl border p-2.5 z-40 animate-in fade-in-50 zoom-in-95 ${
-                  theme === "dark"
-                    ? "bg-gray-800 border-gray-700 text-gray-200"
-                    : "bg-white border-gray-200 text-gray-800"
-                }`}
-              >
-                <div className="flex items-center justify-between px-1 py-1 mb-2 border-b border-gray-200 dark:border-gray-700 text-xs">
-                  <span className="font-semibold text-gray-600 dark:text-gray-300">
-                    Select Month (Apr – Mar)
-                  </span>
-                  <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 rounded-md">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleFyYearChange(fyYear - 1);
-                      }}
-                      className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded text-gray-500 hover:text-gray-900 dark:hover:text-white"
-                      title="Previous FY"
-                    >
-                      <ChevronLeft size={11} />
-                    </button>
-                    <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400">
-                      FY {fyYear}-{String(fyYear + 1).slice(2)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleFyYearChange(fyYear + 1);
-                      }}
-                      className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded text-gray-500 hover:text-gray-900 dark:hover:text-white"
-                      title="Next FY"
-                    >
-                      <ChevronRight size={11} />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-1.5">
-                  {monthsList.map((m) => {
-                    const isSelected = selectedMonth === m.name;
-                    return (
-                      <button
-                        key={m.name}
-                        type="button"
-                        onClick={() => handleSelectMonth(m.name)}
-                        className={`px-2 py-1.5 rounded-lg text-center transition-all ${
-                          isSelected
-                            ? "bg-blue-600 text-white shadow-xs font-bold"
-                            : theme === "dark"
-                            ? "bg-gray-700 hover:bg-gray-600 text-gray-200 font-medium"
-                            : "bg-gray-50 hover:bg-gray-100 text-gray-800 border border-gray-200/60 font-medium"
-                        }`}
-                      >
-                        <div className="text-xs">{m.name}</div>
-                        <div
-                          className={`text-[9px] ${
-                            isSelected
-                              ? "text-blue-100"
-                              : "text-gray-400 dark:text-gray-400"
-                          }`}
-                        >
-                          {m.year}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Date Pickers & Search */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1.5 text-xs">
-            <span className="text-gray-500">From:</span>
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => {
-                setFromDate(e.target.value);
-                setSelectedQuarter("");
-                setSelectedMonth("");
-                setPeriodPreset("custom");
-              }}
-              className="px-2 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs bg-white dark:bg-gray-900"
-            />
-            <span className="text-gray-500">To:</span>
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => {
-                setToDate(e.target.value);
-                setSelectedQuarter("");
-                setSelectedMonth("");
-                setPeriodPreset("custom");
-              }}
-              className="px-2 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs bg-white dark:bg-gray-900"
-            />
-          </div>
-
-          <div className="relative">
-            <Search
-              size={14}
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"
-            />
-            <input
-              type="text"
-              placeholder="Search invoice, supplier, amount..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-8 pr-3 py-1.5 border border-gray-300 dark:border-gray-700 rounded-lg text-xs bg-white dark:bg-gray-900 w-56 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
+        {/* Search */}
+        <div className="relative">
+          <Search
+            size={14}
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"
+          />
+          <input
+            type="text"
+            placeholder="Search invoice, supplier, amount..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-8 pr-3 py-1.5 border border-gray-300 dark:border-gray-700 rounded-lg text-xs bg-white dark:bg-gray-900 w-56 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
         </div>
       </div>
 

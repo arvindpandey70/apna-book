@@ -1,6 +1,7 @@
 ﻿import React, { useState, useMemo, useEffect } from "react";
 import { useAppContext } from "../../context/AppContext";
 import { useNavigate } from "react-router-dom";
+import PeriodFilter from "../common/PeriodFilter";
 import {
   ArrowLeft,
   Download,
@@ -322,14 +323,19 @@ const AllSaleHsn: React.FC = () => {
   const filteredSales = useMemo(() => {
     return matchedSales.filter((sale: any) => {
       // Date Filter
-      const transactionDate = new Date(sale.date);
-      const fromDate = new Date(filters.fromDate);
-      fromDate.setHours(0, 0, 0, 0);
-      const toDate = new Date(filters.toDate);
-      toDate.setHours(23, 59, 59, 999);
-
-      const dateInRange = transactionDate >= fromDate && transactionDate <= toDate;
-      if (!dateInRange) return false;
+      if (filters.fromDate || filters.toDate) {
+        const transactionDate = new Date(sale.date);
+        if (filters.fromDate) {
+          const fromDate = new Date(filters.fromDate);
+          fromDate.setHours(0, 0, 0, 0);
+          if (transactionDate < fromDate) return false;
+        }
+        if (filters.toDate) {
+          const toDate = new Date(filters.toDate);
+          toDate.setHours(23, 59, 59, 999);
+          if (transactionDate > toDate) return false;
+        }
+      }
 
       // Business/Party Filter
       const party = ledgerMap.get(sale.partyId);
@@ -658,108 +664,67 @@ const AllSaleHsn: React.FC = () => {
       {/* Global Filter Bar */}
       {showFilterPanel && (
         <div
-          className={`p-5 rounded-2xl mb-6 transition-all border ${
+          className={`p-4 rounded-xl mb-6 transition-all border ${
             theme === "dark"
               ? "bg-gray-800 border-gray-700 text-white shadow-lg"
-              : "bg-white border-gray-200 text-gray-900 shadow-md"
+              : "bg-white border-gray-200 text-gray-900 shadow-sm"
           }`}
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
-                Date Range
-              </label>
-              <select
-                value={filters.dateRange}
-                onChange={(e) => handleDateRangeChange(e.target.value)}
-                className={`w-full p-2.5 text-sm rounded-xl border ${
-                  theme === "dark"
-                    ? "bg-gray-700 border-gray-600 text-white"
-                    : "bg-gray-50 border-gray-300 text-black"
-                } outline-none focus:ring-2 focus:ring-blue-500`}
-              >
-                <option value="today">Today</option>
-                <option value="this-week">This Week</option>
-                <option value="this-month">This Month</option>
-                <option value="this-quarter">This Quarter</option>
-                <option value="this-year">This Year</option>
-                <option value="custom">Custom Range</option>
-              </select>
-            </div>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <PeriodFilter
+              theme={theme}
+              fromDate={filters.fromDate}
+              toDate={filters.toDate}
+              onDateChange={(f, t) =>
+                setFilters((prev) => ({
+                  ...prev,
+                  fromDate: f,
+                  toDate: t,
+                  dateRange: !f && !t ? "all" : "custom",
+                }))
+              }
+            />
 
-            {filters.dateRange === "custom" && (
-              <>
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
-                    From Date
-                  </label>
-                  <input
-                    type="date"
-                    value={filters.fromDate}
-                    onChange={(e) => handleFilterChange("fromDate", e.target.value)}
-                    className={`w-full p-2.5 text-sm rounded-xl border ${
-                      theme === "dark"
-                        ? "bg-gray-700 border-gray-600 text-white"
-                        : "bg-gray-50 border-gray-300 text-black"
-                    } outline-none focus:ring-2 focus:ring-blue-500`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
-                    To Date
-                  </label>
-                  <input
-                    type="date"
-                    value={filters.toDate}
-                    onChange={(e) => handleFilterChange("toDate", e.target.value)}
-                    className={`w-full p-2.5 text-sm rounded-xl border ${
-                      theme === "dark"
-                        ? "bg-gray-700 border-gray-600 text-white"
-                        : "bg-gray-50 border-gray-300 text-black"
-                    } outline-none focus:ring-2 focus:ring-blue-500`}
-                  />
-                </div>
-              </>
-            )}
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <label className="block text-xs font-medium mb-1.5 text-gray-600 dark:text-gray-300">
+                  Supplier / Business Name:
+                </label>
+                <input
+                  type="text"
+                  placeholder="Search party..."
+                  value={filters.businessFilter}
+                  onChange={(e) =>
+                    handleFilterChange("businessFilter", e.target.value)
+                  }
+                  className={`px-2.5 py-1.5 text-xs rounded-lg border ${
+                    theme === "dark"
+                      ? "bg-gray-700 border-gray-600 text-white placeholder-gray-400"
+                      : "bg-white border-gray-300 text-black placeholder-gray-400"
+                  } outline-none focus:border-blue-500`}
+                />
+              </div>
 
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
-                Supplier / Business Name
-              </label>
-              <input
-                type="text"
-                placeholder="Search party..."
-                value={filters.businessFilter}
-                onChange={(e) =>
-                  handleFilterChange("businessFilter", e.target.value)
-                }
-                className={`w-full p-2.5 text-sm rounded-xl border ${
-                  theme === "dark"
-                    ? "bg-gray-700 border-gray-600 text-white placeholder-gray-400"
-                    : "bg-gray-50 border-gray-300 text-black placeholder-gray-400"
-                } outline-none focus:ring-2 focus:ring-blue-500`}
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1.5">
-                Type
-              </label>
-              <select
-                value={filters.typeFilter}
-                onChange={(e) =>
-                  handleFilterChange("typeFilter", e.target.value)
-                }
-                className={`w-full p-2.5 text-sm rounded-xl border ${
-                  theme === "dark"
-                    ? "bg-gray-700 border-gray-600 text-white"
-                    : "bg-gray-50 border-gray-300 text-black"
-                } outline-none focus:ring-2 focus:ring-blue-500`}
-              >
-                <option value="">All Types (B2B + B2C)</option>
-                <option value="B2B">B2B Only</option>
-                <option value="B2C">B2C Only</option>
-              </select>
+              <div>
+                <label className="block text-xs font-medium mb-1.5 text-gray-600 dark:text-gray-300">
+                  Type:
+                </label>
+                <select
+                  value={filters.typeFilter}
+                  onChange={(e) =>
+                    handleFilterChange("typeFilter", e.target.value)
+                  }
+                  className={`px-2.5 py-1.5 text-xs rounded-lg border ${
+                    theme === "dark"
+                      ? "bg-gray-700 border-gray-600 text-white"
+                      : "bg-white border-gray-300 text-black"
+                  } outline-none focus:border-blue-500`}
+                >
+                  <option value="">All Types (B2B + B2C)</option>
+                  <option value="B2B">B2B Only</option>
+                  <option value="B2C">B2C Only</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>

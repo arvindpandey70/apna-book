@@ -16,6 +16,7 @@ import {
   fetch26AsFromServer,
   type StoredReportData,
 } from "../../services/reportImportService";
+import PeriodFilter from "../common/PeriodFilter";
 
 interface BooksTdsRow {
   id: number | string;
@@ -336,36 +337,17 @@ const Form26ASReport: React.FC = () => {
       </div>
 
       {/* Filters */}
-      <div className={`p-3 rounded-xl border ${cardBg} mb-4 space-y-2.5`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px] font-semibold text-gray-500 flex items-center gap-1 mr-1">
-              <Calendar size={12} /> Period
-            </span>
-            {(
-              [
-                { id: "all", label: "All" },
-                { id: "month", label: "Month" },
-                { id: "quarter", label: "Quarter" },
-                { id: "fy", label: "This FY" },
-              ] as const
-            ).map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => handlePeriodMode(p.id)}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-medium ${
-                  periodMode === p.id
-                    ? "bg-red-600 text-white"
-                    : isDark
-                    ? "bg-gray-700 text-gray-300"
-                    : "bg-gray-100 text-gray-700"
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+      <div className={`p-4 rounded-xl border ${cardBg} mb-4 space-y-2.5`}>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <PeriodFilter
+            theme={theme}
+            fromDate={fromDate}
+            toDate={toDate}
+            onDateChange={(f, t) => {
+              setFromDate(f);
+              setToDate(t);
+            }}
+          />
 
           <div className="relative">
             <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -380,52 +362,6 @@ const Form26ASReport: React.FC = () => {
             />
           </div>
         </div>
-
-        {/* Month: Apr → Mar (FY) */}
-        {periodMode === "month" && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-gray-200 dark:border-gray-700">
-            <span className="text-[10px] font-semibold text-gray-500 mr-1">Select Month:</span>
-            {FY_MONTHS.map((m) => (
-              <button
-                key={m.label}
-                type="button"
-                onClick={() => handleMonthSelect(m.month)}
-                className={`px-2 py-1 rounded-md text-[11px] font-medium min-w-[40px] ${
-                  selectedMonth === m.month
-                    ? "bg-blue-600 text-white"
-                    : isDark
-                    ? "bg-gray-700 text-gray-300 hover:bg-gray-600"
-                    : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Quarter: Q1–Q4 */}
-        {periodMode === "quarter" && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-gray-200 dark:border-gray-700">
-            <span className="text-[10px] font-semibold text-gray-500 mr-1">Select Quarter:</span>
-            {FY_QUARTERS.map((q) => (
-              <button
-                key={q.q}
-                type="button"
-                onClick={() => handleQuarterSelect(q.q)}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-medium ${
-                  selectedQuarter === q.q
-                    ? "bg-purple-600 text-white"
-                    : isDark
-                    ? "bg-gray-700 text-gray-300 hover:bg-gray-600"
-                    : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-                }`}
-              >
-                {q.label} <span className="opacity-80">({q.months})</span>
-              </button>
-            ))}
-          </div>
-        )}
 
         {(fromDate || toDate) && (
           <p className="text-[10px] text-gray-400">

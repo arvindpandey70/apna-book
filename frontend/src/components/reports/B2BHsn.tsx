@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import "./reports.css";
+import PeriodFilter from "../common/PeriodFilter";
 
 // ─────────────────────────────────────────────
 // Types
@@ -147,14 +148,21 @@ const B2BHsn: React.FC = () => {
   // ── Date-filtered matched sales ──────────────
   const matchedSales = useMemo(() => {
     return rawMatchedSales.filter((s: any) => {
+      if (!filters.fromDate && !filters.toDate) return true;
       if (!s.date) return false;
       const d = new Date(s.date);
       d.setHours(0, 0, 0, 0);
-      const from = new Date(filters.fromDate);
-      from.setHours(0, 0, 0, 0);
-      const to = new Date(filters.toDate);
-      to.setHours(23, 59, 59, 999);
-      return d >= from && d <= to;
+      if (filters.fromDate) {
+        const from = new Date(filters.fromDate);
+        from.setHours(0, 0, 0, 0);
+        if (d < from) return false;
+      }
+      if (filters.toDate) {
+        const to = new Date(filters.toDate);
+        to.setHours(23, 59, 59, 999);
+        if (d > to) return false;
+      }
+      return true;
     });
   }, [rawMatchedSales, filters]);
 
@@ -363,54 +371,22 @@ const B2BHsn: React.FC = () => {
       {showFilterPanel && (
         <div
           className={`p-4 rounded-xl border mb-4 ${
-            isDark ? "bg-gray-800 border-gray-700" : "bg-gray-50 border-gray-200"
+            isDark ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200 shadow-sm"
           }`}
         >
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-medium mb-1 text-gray-600 dark:text-gray-300">Date Range</label>
-              <select
-                value={filters.dateRange}
-                onChange={(e) => handleDateRangeChange(e.target.value)}
-                className={`w-full p-2 rounded-lg border text-xs ${
-                  isDark ? "bg-gray-700 border-gray-600 text-white" : "bg-white border-gray-300 text-black"
-                } outline-none`}
-              >
-                <option value="today">Today</option>
-                <option value="this-week">This Week</option>
-                <option value="this-month">This Month</option>
-                <option value="this-quarter">This Quarter</option>
-                <option value="this-year">This Year</option>
-                <option value="custom">Custom Range</option>
-              </select>
-            </div>
-            {filters.dateRange === "custom" && (
-              <>
-                <div>
-                  <label className="block text-xs font-medium mb-1 text-gray-600 dark:text-gray-300">From Date</label>
-                  <input
-                    type="date"
-                    value={filters.fromDate}
-                    onChange={(e) => handleFilterChange("fromDate", e.target.value)}
-                    className={`w-full p-2 rounded-lg border text-xs ${
-                      isDark ? "bg-gray-700 border-gray-600 text-white" : "bg-white border-gray-300 text-black"
-                    } outline-none`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium mb-1 text-gray-600 dark:text-gray-300">To Date</label>
-                  <input
-                    type="date"
-                    value={filters.toDate}
-                    onChange={(e) => handleFilterChange("toDate", e.target.value)}
-                    className={`w-full p-2 rounded-lg border text-xs ${
-                      isDark ? "bg-gray-700 border-gray-600 text-white" : "bg-white border-gray-300 text-black"
-                    } outline-none`}
-                  />
-                </div>
-              </>
-            )}
-          </div>
+          <PeriodFilter
+            theme={theme}
+            fromDate={filters.fromDate}
+            toDate={filters.toDate}
+            onDateChange={(f, t) =>
+              setFilters((prev) => ({
+                ...prev,
+                fromDate: f,
+                toDate: t,
+                dateRange: !f && !t ? "all" : "custom",
+              }))
+            }
+          />
         </div>
       )}
 
