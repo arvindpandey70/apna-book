@@ -7,6 +7,7 @@ import { useProfitLossSync } from "../../hooks/useProfitLossSync";
 import { allSystemGroups } from "../../constants/ledgerGroups";
 import domtoimage from "dom-to-image-more";
 import jsPDF from "jspdf";
+import BalanceSheetAnnexure from "./BalanceSheetAnnexure";
 
 // Interfaces copied from your structure
 interface Ledger {
@@ -928,6 +929,9 @@ const BalanceSheet: React.FC<BalanceSheetProps> = ({ showHeader = true, isYearWi
               </div>
             </div>
           </div>
+
+          {/* Schedule Annexures */}
+          <BalanceSheetAnnexure />
         </div>
         </div>
       )}
