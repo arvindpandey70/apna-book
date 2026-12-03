@@ -15,6 +15,7 @@ import {
 import { useCompany } from "../../context/CompanyContext";
 import * as XLSX from "xlsx";
 import BillMatchModal from "./BillMatchModal";
+import PeriodFilter from "../common/PeriodFilter";
 
 interface DayBookEntry {
   id: string;
@@ -136,10 +137,8 @@ const LedgerCaraction: React.FC = () => {
   const fyStartDate = `${fyStartYear}-04-01`;
   const fyEndDate = `${fyStartYear + 1}-03-31`;
 
-  const [selectedDateRange, setSelectedDateRange] = useState(searchParams.get("fromDate") ? "custom" : "current-year");
-  const [selectedQuarter, setSelectedQuarter] = useState<string>("");
-  const [fromDate, setFromDate] = useState(searchParams.get("fromDate") || fyStartDate);
-  const [toDate, setToDate] = useState(searchParams.get("toDate") || fyEndDate);
+  const [fromDate, setFromDate] = useState(searchParams.get("fromDate") || "");
+  const [toDate, setToDate] = useState(searchParams.get("toDate") || "");
   const [showClosingBalances, setShowClosingBalances] = useState(true);
   const [selectedVoucher, setSelectedVoucher] = useState<VoucherDetail | null>(
     null
@@ -262,76 +261,14 @@ const LedgerCaraction: React.FC = () => {
     });
   };
 
-  const handleDateRangeChange = (range: string) => {
-    setSelectedDateRange(range);
-    const today = new Date();
-    const currentYear = today.getFullYear();
-
-    switch (range) {
-      case "current-month": {
-        setFromDate(
-          `${currentYear}-${String(today.getMonth() + 1).padStart(2, "0")}-01`
-        );
-        setToDate(today.toISOString().split("T")[0]);
-        break;
-      }
-      case "previous-month": {
-        const prevMonth = today.getMonth() === 0 ? 11 : today.getMonth() - 1;
-        const prevYear = today.getMonth() === 0 ? currentYear - 1 : currentYear;
-        setFromDate(`${prevYear}-${String(prevMonth + 1).padStart(2, "0")}-01`);
-        setToDate(
-          `${prevYear}-${String(prevMonth + 1).padStart(2, "0")}-${new Date(
-            prevYear,
-            prevMonth + 1,
-            0
-          ).getDate()}`
-        );
-        break;
-      }
-
-      case "current-year": {
-        const startYear = today.getMonth() >= 3 ? currentYear : currentYear - 1;
-        setFromDate(`${startYear}-04-01`);
-        setToDate(`${startYear + 1}-03-31`);
-        break;
-      }
-      default:
-        break;
-    }
-  };
-
-  const handleQuarterChange = (q: string) => {
-    setSelectedQuarter(q);
-    const today = new Date();
-    const currentYear = today.getFullYear();
-    const currentMonth = today.getMonth();
-    const fyStartYear = currentMonth >= 3 ? currentYear : currentYear - 1;
-
-    switch (q) {
-      case "Q1":
-        setFromDate(`${fyStartYear}-04-01`);
-        setToDate(`${fyStartYear}-06-30`);
-        break;
-      case "Q2":
-        setFromDate(`${fyStartYear}-07-01`);
-        setToDate(`${fyStartYear}-09-30`);
-        break;
-      case "Q3":
-        setFromDate(`${fyStartYear}-10-01`);
-        setToDate(`${fyStartYear}-12-31`);
-        break;
-      case "Q4":
-        setFromDate(`${fyStartYear + 1}-01-01`);
-        setToDate(`${fyStartYear + 1}-03-31`);
-        break;
-      default:
-        break;
-    }
+  const resetToCurrentFy = () => {
+    setFromDate(fyStartDate);
+    setToDate(fyEndDate);
   };
 
   const handleMonthClick = (monthKey: string) => {
     // Determine the year based on the current fromDate
-    const currentFromDate = new Date(fromDate);
+    const currentFromDate = fromDate ? new Date(fromDate) : new Date(fyStartYear, 3, 1);
     const startYear = currentFromDate.getFullYear();
     const startMonth = currentFromDate.getMonth() + 1;
 
@@ -342,12 +279,6 @@ const LedgerCaraction: React.FC = () => {
       year++;
     }
 
-    const firstDay = `${year}-${monthKey.padStart(2, "0")}-01`;
-    const lastDayDate = new Date(year, parseInt(monthKey), 0);
-    const lastDay = `${year}-${monthKey.padStart(2, "0")}-${String(
-      lastDayDate.getDate()
-    ).padStart(2, "0")}`;
-
     setDailyBreakupMonth(monthKey);
     setDailyBreakupYear(year);
     setViewMode("daily");
@@ -356,7 +287,6 @@ const LedgerCaraction: React.FC = () => {
   const handleDayClick = (dateStr: string) => {
     setFromDate(dateStr);
     setToDate(dateStr);
-    setSelectedDateRange("custom");
     setViewMode("detailed");
   };
 
@@ -369,7 +299,6 @@ const LedgerCaraction: React.FC = () => {
       ).padStart(2, "0")}`;
       setFromDate(firstDay);
       setToDate(lastDay);
-      setSelectedDateRange("custom");
     }
   }, [dailyBreakupMonth, dailyBreakupYear, viewMode]);
 
@@ -874,53 +803,6 @@ const LedgerCaraction: React.FC = () => {
                 <option value="monthly">Monthly View</option>
               </select>
             </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                Date Range
-              </label>
-              <select
-                title="Select Date Range"
-                value={selectedDateRange}
-                onChange={(e) => {
-                  handleDateRangeChange(e.target.value);
-                  if (e.target.value !== "quarterly") {
-                    setSelectedQuarter("");
-                  }
-                }}
-                className={`w-full p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-700 border-gray-600"
-                  : "bg-white border-gray-300"
-                  }`}
-              >
-                <option value="current-month">Current Month</option>
-                <option value="previous-month">Previous Month</option>
-                <option value="quarterly">Quarterly</option>
-                <option value="current-year">Current Financial Year</option>
-                <option value="custom">Custom Period</option>
-              </select>
-            </div>
-            {selectedDateRange === "quarterly" && (
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  Select Quarter
-                </label>
-                <select
-                  title="Select Quarter"
-                  value={selectedQuarter}
-                  onChange={(e) => handleQuarterChange(e.target.value)}
-                  className={`w-full p-2 rounded border ${theme === "dark"
-                    ? "bg-gray-700 border-gray-600"
-                    : "bg-white border-gray-300"
-                    }`}
-                >
-                  <option value="">Select...</option>
-                  <option value="Q1">Apr - Jun</option>
-                  <option value="Q2">Jul - Sep</option>
-                  <option value="Q3">Oct - Dec</option>
-                  <option value="Q4">Jan - Mar</option>
-                </select>
-              </div>
-            )}
             <div className="flex items-center pt-6">
               <label className="flex items-center">
                 <input
@@ -934,40 +816,17 @@ const LedgerCaraction: React.FC = () => {
             </div>
           </div>
 
-          {selectedDateRange === "custom" && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  From Date
-                </label>
-                <input
-                  type="date"
-                  title="From Date"
-                  value={fromDate}
-                  onChange={(e) => setFromDate(e.target.value)}
-                  className={`w-full p-2 rounded border ${theme === "dark"
-                    ? "bg-gray-700 border-gray-600"
-                    : "bg-white border-gray-300"
-                    }`}
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  To Date
-                </label>
-                <input
-                  type="date"
-                  title="To Date"
-                  value={toDate}
-                  onChange={(e) => setToDate(e.target.value)}
-                  className={`w-full p-2 rounded border ${theme === "dark"
-                    ? "bg-gray-700 border-gray-600"
-                    : "bg-white border-gray-300"
-                    }`}
-                />
-              </div>
-            </div>
-          )}
+          <div className="pt-3 border-t border-gray-200 dark:border-gray-700">
+            <PeriodFilter
+              theme={theme}
+              fromDate={fromDate}
+              toDate={toDate}
+              onDateChange={(f, t) => {
+                setFromDate(f);
+                setToDate(t);
+              }}
+            />
+          </div>
         </div>
       )}
 
@@ -1083,8 +942,8 @@ const LedgerCaraction: React.FC = () => {
               <button
                 key={mode}
                 onClick={() => {
-                  if (mode === "monthly" && fromDate === toDate) {
-                    handleDateRangeChange("current-year");
+                  if (mode === "monthly" && fromDate && fromDate === toDate) {
+                    resetToCurrentFy();
                   }
                   setViewMode(mode as "detailed" | "monthly" | "daily")
                 }}
@@ -1317,12 +1176,12 @@ const LedgerCaraction: React.FC = () => {
                       <tr>
                         <td colSpan={10} className="px-4 py-8 text-center border-b border-gray-200 dark:border-gray-700">
                           <p className="text-gray-500 mb-2">
-                            No transactions found for the selected period ({formatDate(fromDate)} to {formatDate(toDate)}).
+                            No transactions found for the selected period ({fromDate && toDate ? `${formatDate(fromDate)} to ${formatDate(toDate)}` : "All Records"}).
                           </p>
                           <button
                             onClick={(e) => {
                               e.preventDefault();
-                              handleDateRangeChange("current-year");
+                              resetToCurrentFy();
                             }}
                             className="text-blue-600 dark:text-blue-400 hover:underline font-medium text-sm"
                           >

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 import * as XLSX from "xlsx";
+import PeriodFilter from "../../common/PeriodFilter";
 
 const GSTR1: React.FC = () => {
   const { theme } = useAppContext();
@@ -776,77 +777,35 @@ const GSTR1: React.FC = () => {
       {/* Filter Panel */}
       {showFilterPanel && (
         <div
-          className={`p-4 mb-6 rounded-lg no-print ${theme === "dark" ? "bg-gray-800" : "bg-white shadow"
-            }`}
+          className={`p-4 mb-6 rounded-xl border no-print ${
+            theme === "dark" ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200 shadow-sm"
+          }`}
         >
-          <h3 className="font-semibold mb-4">Return Period</h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-sm font-medium mb-1">Month</label>
-              <select
-                title="Select Month"
-                value={selectedPeriod.month}
-                onChange={(e) =>
-                  setSelectedPeriod({
-                    ...selectedPeriod,
-                    month: e.target.value,
-                  })
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <PeriodFilter
+              theme={theme}
+              fromDate={filters.fromDate}
+              toDate={filters.toDate}
+              onDateChange={(f, t) => {
+                setFilters({ fromDate: f, toDate: t });
+                if (f) {
+                  const yr = f.slice(0, 4);
+                  const mo = f.slice(5, 7);
+                  setSelectedPeriod({ year: yr, month: mo });
+                  setFormData((prev) => ({
+                    ...prev,
+                    returnPeriod: `${mo}/${yr}`,
+                  }));
                 }
-                className={`w-full p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-700 border-gray-600"
-                  : "bg-white border-gray-300"
-                  }`}
-              >
-                <option value="01">January</option>
-                <option value="02">February</option>
-                <option value="03">March</option>
-                <option value="04">April</option>
-                <option value="05">May</option>
-                <option value="06">June</option>
-                <option value="07">July</option>
-                <option value="08">August</option>
-                <option value="09">September</option>
-                <option value="10">October</option>
-                <option value="11">November</option>
-                <option value="12">December</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">Year</label>
-              <select
-                title="Select Year"
-                value={selectedPeriod.year}
-                onChange={(e) =>
-                  setSelectedPeriod({ ...selectedPeriod, year: e.target.value })
-                }
-                className={`w-full p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-700 border-gray-600"
-                  : "bg-white border-gray-300"
-                  }`}
-              >
-                <option value="2030">2030</option>
-                <option value="2029">2029</option>
-                <option value="2028">2028</option>
-                <option value="2027">2027</option>
-                <option value="2026">2026</option>
-                <option value="2025">2025</option>
-                <option value="2024">2024</option>
-                <option value="2023">2023</option>
-                <option value="2022">2022</option>
-              </select>
-            </div>
-            <div className="flex items-end">
-              <button
-                type="button"
-                onClick={handleApplyFilter}
-                className={`px-4 py-2 rounded ${theme === "dark"
-                  ? "bg-blue-600 hover:bg-blue-700 text-white"
-                  : "bg-blue-600 hover:bg-blue-700 text-white"
-                  }`}
-              >
-                Apply Filter
-              </button>
-            </div>
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => setShowFilterPanel(false)}
+              className="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white"
+            >
+              Apply Filter
+            </button>
           </div>
         </div>
       )}

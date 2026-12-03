@@ -12,6 +12,7 @@ import {
   FileText,
   X,
 } from "lucide-react";
+import PeriodFilter from "../../common/PeriodFilter";
 
 // Helper function to get month name
 const getMonthName = (month: string): string => {
@@ -36,6 +37,8 @@ const GSTR3B: React.FC = () => {
   const { theme } = useAppContext();
   const navigate = useNavigate();
   const [showFilterPanel, setShowFilterPanel] = useState(false);
+  const [filterFromDate, setFilterFromDate] = useState("");
+  const [filterToDate, setFilterToDate] = useState("");
   const [isCalculating, setIsCalculating] = useState(false);
 
   // get company Information
@@ -362,34 +365,19 @@ const GSTR3B: React.FC = () => {
       {/* Filter Panel */}
       {showFilterPanel && (
         <div
-          className={`p-4 mb-6 rounded-lg ${theme === "dark" ? "bg-gray-800" : "bg-white shadow"
-            }`}
+          className={`p-4 mb-6 rounded-xl border ${
+            theme === "dark" ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200 shadow-sm"
+          }`}
         >
-          <h3 className="font-semibold mb-4">Return Period</h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-sm font-medium mb-1">Month</label>
-              <select
-                title="Select Month"
-                // onChange={(e) => updateReturnPeriod("month", e.target.value)}
-                className={`w-full p-2 rounded border ${theme === "dark"
-                  ? "bg-gray-700 border-gray-600"
-                  : "bg-white border-gray-300"
-                  }`}
-              >
-                {Array.from({ length: 12 }, (_, i) => (
-                  <option
-                    key={i + 1}
-                    value={(i + 1).toString().padStart(2, "0")}
-                  >
-                    {getMonthName((i + 1).toString().padStart(2, "0"))}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-
-          </div>
+          <PeriodFilter
+            theme={theme}
+            fromDate={filterFromDate}
+            toDate={filterToDate}
+            onDateChange={(f, t) => {
+              setFilterFromDate(f);
+              setFilterToDate(t);
+            }}
+          />
         </div>
       )}
 

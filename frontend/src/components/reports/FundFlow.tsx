@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Printer, Download, Filter, TrendingUp, TrendingDown } from 'lucide-react';
+import PeriodFilter from '../common/PeriodFilter';
 
 interface FundFlowItem {
   category: string;
@@ -19,6 +20,8 @@ const FundFlow: React.FC = () => {
   const navigate = useNavigate();
   const [showFilterPanel, setShowFilterPanel] = useState(false);
   const [selectedYear, setSelectedYear] = useState('2024-25');
+  const [filterFromDate, setFilterFromDate] = useState('');
+  const [filterToDate, setFilterToDate] = useState('');
   const [fundFlowData, setFundFlowData] = useState<FundFlowItem[]>([]);
   const [totalSources, setTotalSources] = useState(0);
   const [totalApplications, setTotalApplications] = useState(0);
@@ -228,28 +231,26 @@ useEffect(() => {
 
       {/* Filter Panel */}
       {showFilterPanel && (
-        <div className={`p-4 rounded-lg mb-6 ${
-          theme === 'dark' ? 'bg-gray-800' : 'bg-gray-50'
+        <div className={`p-4 rounded-xl border mb-6 ${
+          theme === 'dark' ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200 shadow-sm'
         }`}>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-sm font-medium mb-1">Financial Year</label>
-              <select
-                title="Select Financial Year"
-                value={selectedYear}
-                onChange={(e) => setSelectedYear(e.target.value)}
-                className={`w-full p-2 rounded border ${
-                  theme === 'dark' 
-                    ? 'bg-gray-700 border-gray-600 text-white' 
-                    : 'bg-white border-gray-300 text-black'
-                } outline-none`}
-              >
-                <option value="2024-25">2024-25</option>
-                <option value="2023-24">2023-24</option>
-                <option value="2022-23">2022-23</option>
-              </select>
-            </div>
-          </div>
+          <PeriodFilter
+            theme={theme}
+            fromDate={filterFromDate}
+            toDate={filterToDate}
+            onDateChange={(f, t) => {
+              setFilterFromDate(f);
+              setFilterToDate(t);
+              if (f) {
+                const yr = parseInt(f.slice(0, 4), 10);
+                const mo = parseInt(f.slice(5, 7), 10);
+                if (!isNaN(yr) && !isNaN(mo)) {
+                  const fy = mo >= 4 ? yr : yr - 1;
+                  setSelectedYear(`${fy}-${String(fy + 1).slice(2)}`);
+                }
+              }
+            }}
+          />
         </div>
       )}
 

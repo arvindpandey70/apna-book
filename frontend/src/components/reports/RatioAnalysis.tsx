@@ -23,6 +23,7 @@ import {
 import domtoimage from "dom-to-image-more";
 import jsPDF from "jspdf";
 import { allSystemGroups } from "../../constants/ledgerGroups";
+import PeriodFilter from "../common/PeriodFilter";
 import {
   buildAllGroups,
   getFinancialYearRange,
@@ -1421,72 +1422,15 @@ const RatioAnalysis: React.FC = () => {
               : "bg-white border-gray-200 shadow-sm"
           }`}
         >
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1 max-w-xl">
-              <div>
-                <label className="block text-xs font-semibold mb-1 opacity-80">
-                  From Date
-                </label>
-                <input
-                  type="date"
-                  value={fromDate}
-                  onChange={(e) => setFromDate(e.target.value)}
-                  className={`w-full px-3 py-2 rounded-lg border text-sm ${
-                    isDark
-                      ? "bg-gray-700 border-gray-600 text-white"
-                      : "bg-white border-gray-300 text-gray-800"
-                  }`}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1 opacity-80">
-                  To Date
-                </label>
-                <input
-                  type="date"
-                  value={toDate}
-                  onChange={(e) => setToDate(e.target.value)}
-                  className={`w-full px-3 py-2 rounded-lg border text-sm ${
-                    isDark
-                      ? "bg-gray-700 border-gray-600 text-white"
-                      : "bg-white border-gray-300 text-gray-800"
-                  }`}
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => applyPresetFY(-1)}
-                className={`px-3 py-2 rounded-lg text-xs font-medium border ${
-                  isDark
-                    ? "border-gray-600 hover:bg-gray-700"
-                    : "border-gray-300 hover:bg-gray-100"
-                }`}
-              >
-                Prev FY
-              </button>
-              <button
-                type="button"
-                onClick={() => applyPresetFY(0)}
-                className={`px-3 py-2 rounded-lg text-xs font-medium border ${
-                  isDark
-                    ? "border-gray-600 hover:bg-gray-700"
-                    : "border-gray-300 hover:bg-gray-100"
-                }`}
-              >
-                Current FY
-              </button>
-              <button
-                type="button"
-                onClick={resetPeriod}
-                className="px-3 py-2 rounded-lg text-xs font-medium bg-gray-200 text-gray-800 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600"
-              >
-                All Time
-              </button>
-            </div>
-          </div>
+          <PeriodFilter
+            theme={theme}
+            fromDate={fromDate}
+            toDate={toDate}
+            onDateChange={(f, t) => {
+              setFromDate(f);
+              setToDate(t);
+            }}
+          />
         </div>
       )}
 

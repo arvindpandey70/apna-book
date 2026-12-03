@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import './reports.css';
+import PeriodFilter from '../common/PeriodFilter';
 interface Customer {
   totalSpent: number;
   id: Key | null | undefined;
@@ -367,17 +368,24 @@ const B2C: React.FC = () => {
 
   const matchedSales = useMemo(() => {
     return rawMatchedSales.filter((s: any) => {
+      if (!filters.fromDate && !filters.toDate) return true;
       if (!s.date) return false;
       const saleDate = new Date(s.date);
       saleDate.setHours(0, 0, 0, 0);
 
-      const from = new Date(filters.fromDate);
-      from.setHours(0, 0, 0, 0);
+      if (filters.fromDate) {
+        const from = new Date(filters.fromDate);
+        from.setHours(0, 0, 0, 0);
+        if (saleDate < from) return false;
+      }
 
-      const to = new Date(filters.toDate);
-      to.setHours(23, 59, 59, 999);
+      if (filters.toDate) {
+        const to = new Date(filters.toDate);
+        to.setHours(23, 59, 59, 999);
+        if (saleDate > to) return false;
+      }
 
-      return saleDate >= from && saleDate <= to;
+      return true;
     });
   }, [rawMatchedSales, filters.fromDate, filters.toDate]);
 
@@ -804,14 +812,19 @@ const B2C: React.FC = () => {
       if (!noGstNumber) return false;
 
       // Date filter - data is already filtered by API, but verify for safety
-      const transactionDate = new Date(transaction.orderDate);
-      const fromDate = new Date(filters.fromDate);
-      fromDate.setHours(0, 0, 0, 0);
-      const toDate = new Date(filters.toDate);
-      toDate.setHours(23, 59, 59, 999);
-
-      const dateInRange = transactionDate >= fromDate && transactionDate <= toDate;
-      if (!dateInRange) return false;
+      if (filters.fromDate || filters.toDate) {
+        const transactionDate = new Date(transaction.orderDate);
+        if (filters.fromDate) {
+          const fromDate = new Date(filters.fromDate);
+          fromDate.setHours(0, 0, 0, 0);
+          if (transactionDate < fromDate) return false;
+        }
+        if (filters.toDate) {
+          const toDate = new Date(filters.toDate);
+          toDate.setHours(23, 59, 59, 999);
+          if (transactionDate > toDate) return false;
+        }
+      }
 
       // Customer name filter (case-insensitive search)
       const customerMatch = !filters.customerFilter ||
@@ -1096,71 +1109,32 @@ const B2C: React.FC = () => {
 
       {/* Filter Panel */}
       {showFilterPanel && (
-        <div className={`p-4 rounded-lg mb-6 ${theme === 'dark' ? 'bg-gray-800' : 'bg-gray-50'
-          }`}>
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-lg font-semibold">Filters</h3>
+        <div className={`p-4 rounded-xl border mb-6 ${theme === 'dark' ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200 shadow-sm'}`}>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <PeriodFilter
+              theme={theme}
+              fromDate={filters.fromDate}
+              toDate={filters.toDate}
+              onDateChange={(f, t) =>
+                setFilters((prev) => ({
+                  ...prev,
+                  fromDate: f,
+                  toDate: t,
+                  dateRange: !f && !t ? 'all' : 'custom',
+                }))
+              }
+            />
             <button
               onClick={handleClearFilters}
-              className={`px-3 py-1 text-sm rounded ${theme === 'dark'
+              className={`px-3 py-2 text-xs font-medium rounded-lg ${theme === 'dark'
                 ? 'bg-gray-700 hover:bg-gray-600 text-white'
-                : 'bg-gray-200 hover:bg-gray-300 text-gray-700'
+                : 'bg-gray-100 hover:bg-gray-200 text-gray-700'
                 }`}
             >
               Clear All
             </button>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-sm font-medium mb-1">Date Range</label>
-              <select
-                value={filters.dateRange}
-                onChange={(e) => handleDateRangeChange(e.target.value)}
-                title="Select date range"
-                className={`w-full p-2 rounded border ${theme === 'dark'
-                  ? 'bg-gray-700 border-gray-600 text-white'
-                  : 'bg-white border-gray-300 text-black'
-                  } outline-none`}
-              >
-                <option value="today">Today</option>
-                <option value="this-week">This Week</option>
-                <option value="this-month">This Month</option>
-                <option value="this-quarter">This Quarter</option>
-                <option value="this-year">This Year</option>
-                <option value="custom">Custom Range</option>
-              </select>
-            </div>
-
-            {filters.dateRange === 'custom' && (
-              <>
-                <div>
-                  <label className="block text-sm font-medium mb-1">From Date</label>
-                  <input
-                    type="date"
-                    value={filters.fromDate}
-                    onChange={(e) => handleFilterChange('fromDate', e.target.value)}
-                    className={`w-full p-2 rounded border ${theme === 'dark'
-                      ? 'bg-gray-700 border-gray-600 text-white'
-                      : 'bg-white border-gray-300 text-black'
-                      } outline-none`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1">To Date</label>
-                  <input
-                    type="date"
-                    value={filters.toDate}
-                    onChange={(e) => handleFilterChange('toDate', e.target.value)}
-                    className={`w-full p-2 rounded border ${theme === 'dark'
-                      ? 'bg-gray-700 border-gray-600 text-white'
-                      : 'bg-white border-gray-300 text-black'
-                      } outline-none`}
-                  />
-                </div>
-              </>
-            )}
-          </div>
-          <div className="mt-4 text-sm opacity-75">
+          <div className="mt-3 text-xs opacity-75">
             Showing {filteredTransactions.length} of {orders.length} orders
           </div>
         </div>

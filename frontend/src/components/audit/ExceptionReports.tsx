@@ -1,10 +1,12 @@
 import  { useState } from 'react';
 import { AlertCircle, Filter, Download, Calendar, TrendingUp, AlertTriangle, CheckCircle } from 'lucide-react';
+import PeriodFilter from '../common/PeriodFilter';
 
 const ExceptionReports = () => {
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [selectedSeverity, setSelectedSeverity] = useState('all');
-  const [dateRange, setDateRange] = useState('week');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
 
   const exceptions = [
     {
@@ -230,62 +232,58 @@ const ExceptionReports = () => {
       </div>
 
       {/* Filters */}
-      <div className="bg-white border rounded-lg p-4 mb-6">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Category</label>
-            <select
-              title='category'
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            >
-              <option value="all">All Categories</option>
-              <option value="financial">Financial</option>
-              <option value="operational">Operational</option>
-              <option value="compliance">Compliance</option>
-              <option value="system">System</option>
-              <option value="security">Security</option>
-            </select>
+      <div className="bg-white border rounded-xl p-4 mb-6 shadow-sm">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1.5">Category:</label>
+              <select
+                title="category"
+                value={selectedCategory}
+                onChange={(e) => setSelectedCategory(e.target.value)}
+                className="px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500"
+              >
+                <option value="all">All Categories</option>
+                <option value="financial">Financial</option>
+                <option value="operational">Operational</option>
+                <option value="compliance">Compliance</option>
+                <option value="system">System</option>
+                <option value="security">Security</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1.5">Severity:</label>
+              <select
+                title="severity"
+                value={selectedSeverity}
+                onChange={(e) => setSelectedSeverity(e.target.value)}
+                className="px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500"
+              >
+                <option value="all">All Severities</option>
+                <option value="critical">Critical</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Severity</label>
-            <select
-            title='severity'
-              value={selectedSeverity}
-              onChange={(e) => setSelectedSeverity(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            >
-              <option value="all">All Severities</option>
-              <option value="critical">Critical</option>
-              <option value="high">High</option>
-              <option value="medium">Medium</option>
-              <option value="low">Low</option>
-            </select>
-          </div>
+          <PeriodFilter
+            theme="light"
+            fromDate={fromDate}
+            toDate={toDate}
+            dropdownAlign="responsive-right"
+            onDateChange={(f, t) => {
+              setFromDate(f);
+              setToDate(t);
+            }}
+          />
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Date Range</label>
-            <select
-              title='Range'
-              value={dateRange}
-              onChange={(e) => setDateRange(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            >
-              <option value="today">Today</option>
-              <option value="week">This Week</option>
-              <option value="month">This Month</option>
-              <option value="quarter">This Quarter</option>
-            </select>
-          </div>
-
-          <div className="flex items-end">
-            <button className="w-full flex items-center justify-center space-x-2 px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors">
-              <Filter className="h-4 w-4" />
-              <span>Apply Filters</span>
-            </button>
-          </div>
+          <button className="flex items-center justify-center space-x-2 px-4 py-1.5 text-xs font-medium bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors">
+            <Filter className="h-3.5 w-3.5" />
+            <span>Apply Filters</span>
+          </button>
         </div>
       </div>
 

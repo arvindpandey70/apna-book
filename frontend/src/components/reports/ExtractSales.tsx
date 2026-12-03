@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import Swal from "sweetalert2";
+import PeriodFilter from "../common/PeriodFilter";
 
 interface SalesData {
   id: string;
@@ -974,70 +975,25 @@ const ExtractSales: React.FC = () => {
               : "border-gray-200 bg-white"
           }`}
         >
+          <div className="mb-4 pb-3 border-b border-gray-200 dark:border-gray-700">
+            <PeriodFilter
+              theme={theme}
+              fromDate={filters.fromDate}
+              toDate={filters.toDate}
+              onDateChange={(f, t) =>
+                setFilters((prev) => ({
+                  ...prev,
+                  fromDate: f,
+                  toDate: t,
+                  dateRange: !f && !t ? "all" : "custom",
+                }))
+              }
+              onPresetChange={(preset) =>
+                setFilters((prev) => ({ ...prev, dateRange: preset }))
+              }
+            />
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* Date Range */}
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                Date Range
-              </label>
-              <select
-                title="Select Date Range"
-                value={filters.dateRange}
-                onChange={(e) => handleDateRangeChange(e.target.value)}
-                className={`w-full p-2 rounded border ${
-                  theme === "dark"
-                    ? "bg-gray-700 border-gray-600 focus:border-blue-500"
-                    : "bg-white border-gray-300 focus:border-blue-500"
-                } outline-none`}
-              >
-                <option value="today">Today</option>
-                <option value="yesterday">Yesterday</option>
-                <option value="this-week">This Week</option>
-                <option value="this-month">This Month</option>
-                <option value="this-quarter">This Quarter</option>
-                <option value="this-year">This Year</option>
-                <option value="custom">Custom Range</option>
-              </select>
-            </div>
-
-            {/* From Date */}
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                From Date
-              </label>
-              <input
-                type="date"
-                title="Select From Date"
-                value={filters.fromDate}
-                onChange={(e) =>
-                  setFilters((prev) => ({ ...prev, fromDate: e.target.value }))
-                }
-                className={`w-full p-2 rounded border ${
-                  theme === "dark"
-                    ? "bg-gray-700 border-gray-600 focus:border-blue-500"
-                    : "bg-white border-gray-300 focus:border-blue-500"
-                } outline-none`}
-              />
-            </div>
-
-            {/* To Date */}
-            <div>
-              <label className="block text-sm font-medium mb-1">To Date</label>
-              <input
-                type="date"
-                title="Select To Date"
-                value={filters.toDate}
-                onChange={(e) =>
-                  setFilters((prev) => ({ ...prev, toDate: e.target.value }))
-                }
-                className={`w-full p-2 rounded border ${
-                  theme === "dark"
-                    ? "bg-gray-700 border-gray-600 focus:border-blue-500"
-                    : "bg-white border-gray-300 focus:border-blue-500"
-                } outline-none`}
-              />
-            </div>
-
             {/* Party Filter */}
             <div>
               <label className="block text-sm font-medium mb-1">Party</label>

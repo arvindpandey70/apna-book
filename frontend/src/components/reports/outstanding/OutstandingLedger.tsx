@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAppContext } from '../../../context/AppContext';
 import { Search, Filter, Download, Calendar, Clock, AlertTriangle } from 'lucide-react';
 import type { Ledger } from '../../../types';
+import PeriodFilter from '../../common/PeriodFilter';
 
 interface OutstandingLedgerData {
   id: number;
@@ -215,43 +216,14 @@ const companyId = localStorage.getItem('company_id') || localStorage.getItem('co
             </div>
           </div>
 
-          {/* Date From */}
-          <div>
-            <label className={`block text-sm font-medium mb-2 ${
-              theme === 'dark' ? 'text-gray-300' : 'text-gray-700'
-            }`}>
-              From Date
-            </label>
-            <input
-              title="From Date"
-              type="date"
-              value={dateRange.from}
-              onChange={(e) => setDateRange({ ...dateRange, from: e.target.value })}
-              className={`w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${
-                theme === 'dark'
-                  ? 'border-gray-600 bg-gray-700 text-white'
-                  : 'border-gray-300 bg-white text-gray-900'
-              }`}
-            />
-          </div>
-
-          {/* Date To */}
-          <div>
-            <label className={`block text-sm font-medium mb-2 ${
-              theme === 'dark' ? 'text-gray-300' : 'text-gray-700'
-            }`}>
-              To Date
-            </label>
-            <input
-              title="To Date"
-              type="date"
-              value={dateRange.to}
-              onChange={(e) => setDateRange({ ...dateRange, to: e.target.value })}
-              className={`w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${
-                theme === 'dark'
-                  ? 'border-gray-600 bg-gray-700 text-white'
-                  : 'border-gray-300 bg-white text-gray-900'
-              }`}
+          {/* Period Filter */}
+          <div className="md:col-span-2 lg:col-span-2">
+            <PeriodFilter
+              theme={theme}
+              fromDate={dateRange.from}
+              toDate={dateRange.to}
+              dropdownAlign="responsive-right"
+              onDateChange={(f, t) => setDateRange({ from: f, to: t })}
             />
           </div>
         </div>

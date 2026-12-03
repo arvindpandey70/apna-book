@@ -20,6 +20,7 @@ import {
   isDescendant,
   type PlGroup,
 } from "../../utils/plGroupHelpers";
+import PeriodFilter from "../common/PeriodFilter";
 
 type SectionName =
   | "Direct Expenses"
@@ -479,57 +480,20 @@ const IncomeExpenditure: React.FC = () => {
       </div>
 
       <div
-        className={`p-3.5 rounded-xl border mb-5 flex flex-wrap items-center gap-3 print:hidden ${
+        className={`p-4 rounded-xl border mb-5 flex flex-wrap items-end justify-between gap-4 print:hidden ${
           isDark ? "bg-gray-800/80 border-gray-700" : "bg-white border-gray-200 shadow-sm"
         }`}
       >
-        <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-900 p-1 rounded-lg">
-          {(
-            [
-              ["all", "All Time"],
-              ["fy", `FY ${fyStartYear}-${String(fyStartYear + 1).slice(-2)}`],
-              ["custom", "Custom"],
-            ] as const
-          ).map(([mode, label]) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => handlePeriodPreset(mode)}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                periodMode === mode
-                  ? "bg-blue-600 text-white"
-                  : "text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-800"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-2 text-xs">
-          <Calendar size={14} className="text-gray-400" />
-          <input
-            type="date"
-            aria-label="From Date"
-            value={fromDate}
-            onChange={(e) => {
-              setPeriodMode("custom");
-              setFromDate(e.target.value);
-            }}
-            className="px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs"
-          />
-          <span className="text-gray-400">to</span>
-          <input
-            type="date"
-            aria-label="To Date"
-            value={toDate}
-            onChange={(e) => {
-              setPeriodMode("custom");
-              setToDate(e.target.value);
-            }}
-            className="px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs"
-          />
-        </div>
+        <PeriodFilter
+          theme={theme}
+          fromDate={fromDate}
+          toDate={toDate}
+          onDateChange={(f, t) => {
+            setPeriodMode(!f && !t ? "all" : "custom");
+            setFromDate(f);
+            setToDate(t);
+          }}
+        />
 
         <div className="relative w-64">
           <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-gray-400" />

@@ -2,6 +2,7 @@ import { Filter, X } from "lucide-react";
 import { useEffect, useState, Fragment, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { allSystemGroups as baseGroups } from "../../../constants/ledgerGroups";
+import PeriodFilter from "../../common/PeriodFilter";
 
 
 const SalesRepostDetails = () => {
@@ -283,9 +284,9 @@ const SalesRepostDetails = () => {
 
             {/* FILTER PANEL DROPDOWN */}
             {showFilterPanel && (
-              <div className="absolute right-0 top-full mt-2 w-80 bg-white border border-gray-200 rounded-lg shadow-xl z-50 p-4">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="font-semibold text-gray-900">Date Filter</h3>
+              <div className="absolute right-0 top-full mt-2 w-[660px] max-w-[95vw] bg-white border border-gray-200 rounded-xl shadow-xl z-50 p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="font-semibold text-gray-900 text-sm">Period Filter</h3>
                   <button
                     onClick={() => setShowFilterPanel(false)}
                     className="text-gray-400 hover:text-gray-600"
@@ -294,49 +295,27 @@ const SalesRepostDetails = () => {
                   </button>
                 </div>
 
-                <div className="space-y-4">
-                  {/* Date Range */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
-                        From Date
-                      </label>
-                      <input
-                        type="date"
-                        value={filters.fromDate}
-                        onChange={(e) => handleFilterChange("fromDate", e.target.value)}
-                        className="w-full p-2 border border-gray-300 rounded-md text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
-                        To Date
-                      </label>
-                      <input
-                        type="date"
-                        value={filters.toDate}
-                        onChange={(e) => handleFilterChange("toDate", e.target.value)}
-                        className="w-full p-2 border border-gray-300 rounded-md text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-gray-500">
-                    Select a date range to filter sales data. Data will be fetched from the backend based on your selection.
-                  </p>
-                </div>
+                <PeriodFilter
+                  theme="light"
+                  fromDate={filters.fromDate}
+                  toDate={filters.toDate}
+                  dropdownAlign="right"
+                  onDateChange={(f, t) =>
+                    setFilters((prev) => ({ ...prev, fromDate: f, toDate: t }))
+                  }
+                />
 
                 {/* Filter Actions */}
-                <div className="flex items-center justify-between mt-4 pt-4 border-t border-gray-200">
+                <div className="flex items-center justify-between mt-4 pt-3 border-t border-gray-200">
                   <button
                     onClick={resetFilters}
-                    className="text-sm text-gray-600 hover:text-gray-900 underline"
+                    className="text-xs text-gray-600 hover:text-gray-900 underline"
                   >
                     Reset Filters
                   </button>
                   <button
                     onClick={() => setShowFilterPanel(false)}
-                    className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm"
+                    className="px-4 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-xs font-medium"
                   >
                     Apply
                   </button>

@@ -18,6 +18,7 @@ import {
   ChevronUp,
   Info,
 } from "lucide-react";
+import PeriodFilter from "../common/PeriodFilter";
 
 type VoucherTypeKey = "receipt" | "payment" | "sales" | "purchase" | "contra" | "journal";
 
@@ -400,92 +401,41 @@ const ReceiptPaymentAccount: React.FC = () => {
 
       {/* Filter Bar */}
       <div
-        className={`p-3.5 rounded-xl border mb-5 flex flex-wrap items-center gap-3 ${
+        className={`p-4 rounded-xl border mb-5 flex flex-wrap items-end justify-between gap-4 ${
           isDark ? "bg-gray-800/80 border-gray-700" : "bg-white border-gray-200 shadow-sm"
         }`}
       >
-        {/* Period Mode */}
-        <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-900 p-1 rounded-lg">
-          <button
-            type="button"
-            onClick={() => handlePeriodPreset("all")}
-            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-              periodMode === "all"
-                ? "bg-blue-600 text-white"
-                : "text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-800"
-            }`}
-          >
-            All Time
-          </button>
-          <button
-            type="button"
-            onClick={() => handlePeriodPreset("fy")}
-            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-              periodMode === "fy"
-                ? "bg-blue-600 text-white"
-                : "text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-800"
-            }`}
-          >
-            FY {fyStartYear}-{String(fyStartYear + 1).slice(-2)}
-          </button>
-          <button
-            type="button"
-            onClick={() => handlePeriodPreset("custom")}
-            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-              periodMode === "custom"
-                ? "bg-blue-600 text-white"
-                : "text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-800"
-            }`}
-          >
-            Custom
-          </button>
-        </div>
-
-        {/* Date Inputs */}
-        <div className="flex items-center gap-2 text-xs">
-          <Calendar size={14} className="text-gray-400" />
-          <input
-            type="date"
-            aria-label="From Date"
-            value={fromDate}
-            onChange={(e) => {
-              setPeriodMode("custom");
-              setFromDate(e.target.value);
-            }}
-            className="px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs"
-          />
-          <span className="text-gray-400">to</span>
-          <input
-            type="date"
-            aria-label="To Date"
-            value={toDate}
-            onChange={(e) => {
-              setPeriodMode("custom");
-              setToDate(e.target.value);
-            }}
-            className="px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs"
-          />
-        </div>
+        <PeriodFilter
+          theme={theme}
+          fromDate={fromDate}
+          toDate={toDate}
+          onDateChange={(f, t) => {
+            setPeriodMode(!f && !t ? "all" : "custom");
+            setFromDate(f);
+            setToDate(t);
+          }}
+        />
 
         {/* Account Scope Selector */}
-        <div className="flex items-center gap-1.5 text-xs">
-          <Landmark size={14} className="text-gray-400" />
-          <select
-            aria-label="Cash or Bank Scope"
-            value={accountScope}
-            onChange={(e) => setAccountScope(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs font-medium"
-          >
-            <option value="all">All Cash &amp; Bank Accounts</option>
-            <option value="cash">Only Cash-in-Hand</option>
-            <option value="bank">Only Bank Accounts</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={`ledger:${a.id}`}>
-                {a.kind === "cash" ? "💵" : "🏦"} {a.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-1.5 text-xs">
+            <Landmark size={14} className="text-gray-400" />
+            <select
+              aria-label="Cash or Bank Scope"
+              value={accountScope}
+              onChange={(e) => setAccountScope(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs font-medium"
+            >
+              <option value="all">All Cash &amp; Bank Accounts</option>
+              <option value="cash">Only Cash-in-Hand</option>
+              <option value="bank">Only Bank Accounts</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={`ledger:${a.id}`}>
+                  {a.kind === "cash" ? "💵" : "🏦"} {a.name}
+                </option>
+              ))}
+            </select>
+          </div>
 
         {/* Contra Toggle (only relevant for All Cash & Bank) */}
         {accountScope === "all" && (
@@ -499,6 +449,7 @@ const ReceiptPaymentAccount: React.FC = () => {
             <span>Include Contra Transfers</span>
           </label>
         )}
+        </div>
       </div>
 
       {/* Error State */}

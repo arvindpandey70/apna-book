@@ -5,6 +5,7 @@ import Swal from "sweetalert2";
 import { useFinancialYear, filterByFinancialYear } from "../../hooks/useFinancialYear";
 import { useCompany } from "../../context/CompanyContext";
 import { generatePaymentXmlContent, generateBulkPaymentXmlContent } from "./paymentXmlGenerator";
+import PeriodFilter from "../common/PeriodFilter";
 
 // Types - keeping everything in this file as requested
 interface VoucherEntryLine {
@@ -279,12 +280,20 @@ const PaymentRegister: React.FC = () => {
         break;
       }
       case "Custom Date": {
-        if (customStartDate && customEndDate) {
+        if (customStartDate || customEndDate) {
           return vouchers.filter((voucher) => {
             const voucherDate = new Date(voucher.date);
-            const start = new Date(customStartDate);
-            const end = new Date(customEndDate);
-            return voucherDate >= start && voucherDate <= end;
+            if (customStartDate) {
+              const start = new Date(customStartDate);
+              start.setHours(0, 0, 0, 0);
+              if (voucherDate < start) return false;
+            }
+            if (customEndDate) {
+              const end = new Date(customEndDate);
+              end.setHours(23, 59, 59, 999);
+              if (voucherDate > end) return false;
+            }
+            return true;
           });
         }
         return vouchers;
@@ -913,177 +922,60 @@ const PaymentRegister: React.FC = () => {
       </div>
 
       {/* Filters */}
-      <div className="bg-white p-4 rounded-lg shadow border mb-6">
-        <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
-          <div>
-            <label
-              htmlFor="search"
-              className="block text-sm font-medium text-gray-700 mb-1"
-            >
-              Search
-            </label>
-            <input
-              id="search"
-              type="text"
-              placeholder="Search vouchers..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="change-view"
-              className="block text-sm font-medium text-gray-700 mb-1"
-            >
-              Change View
-            </label>
-            <select
-              id="change-view"
-              value={viewType}
-              onChange={(e) => {
-                const newViewType = e.target.value as typeof viewType;
-                setViewType(newViewType);
-                if (newViewType === "Monthly") {
-                  setShowMonthList(true);
-                  setSelectedQuarter("");
-                } else if (newViewType === "Quarterly") {
-                  setShowMonthList(false);
-                  setSelectedMonth("");
-                } else {
-                  setShowMonthList(false);
-                  setSelectedMonth("");
-                  setSelectedQuarter("");
-                }
-                if (newViewType !== "Custom Date") {
-                  setCustomStartDate("");
-                  setCustomEndDate("");
-                }
+      <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200 mb-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label
+                htmlFor="search"
+                className="block text-xs font-medium text-gray-700 mb-1.5"
+              >
+                Search:
+              </label>
+              <input
+                id="search"
+                type="text"
+                placeholder="Search vouchers..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-48 px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <PeriodFilter
+              theme="light"
+              fromDate={customStartDate}
+              toDate={customEndDate}
+              onDateChange={(f, t) => {
+                setDateFilter("");
+                setSelectedMonth("");
+                setSelectedQuarter("");
+                setCustomStartDate(f);
+                setCustomEndDate(t);
+                setViewType(!f && !t ? "Daily" : "Custom Date");
               }}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="Daily">Daily</option>
-              <option value="Monthly">Monthly</option>
-              <option value="Quarterly">Quarterly</option>
-              <option value="Custom Date">Custom Date</option>
-            </select>
-          </div>
-          {viewType === "Monthly" && showMonthList && (
-            <div>
-              <label
-                htmlFor="month-select"
-                className="block text-sm font-medium text-gray-700 mb-1"
-              >
-                Select Month
-              </label>
-              <select
-                id="month-select"
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="">Current Month</option>
-                {getAvailableMonths().map((month) => (
-                  <option key={month.value} value={month.value}>
-                    {month.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          {viewType === "Quarterly" && (
-            <div>
-              <label
-                htmlFor="quarter-select"
-                className="block text-sm font-medium text-gray-700 mb-1"
-              >
-                Select Quarter
-              </label>
-              <select
-                id="quarter-select"
-                value={selectedQuarter}
-                onChange={(e) => setSelectedQuarter(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="">Current Quarter</option>
-                <option value="Q1">Apr - Jun</option>
-                <option value="Q2">Jul - Sep</option>
-                <option value="Q3">Oct - Dec</option>
-                <option value="Q4">Jan - Mar</option>
-              </select>
-            </div>
-          )}
-          
-          {viewType === "Custom Date" && (
-            <>
-              <div>
-                <label
-                  htmlFor="custom-start-date"
-                  className="block text-sm font-medium text-gray-700 mb-1"
-                >
-                  Start Date
-                </label>
-                <input
-                  id="custom-start-date"
-                  type="date"
-                  value={customStartDate}
-                  onChange={(e) => setCustomStartDate(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="custom-end-date"
-                  className="block text-sm font-medium text-gray-700 mb-1"
-                >
-                  End Date
-                </label>
-                <input
-                  id="custom-end-date"
-                  type="date"
-                  value={customEndDate}
-                  onChange={(e) => setCustomEndDate(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-            </>
-          )}
-          {viewType === "Daily" && (
-            <div>
-            <label
-              htmlFor="date-filter"
-              className="block text-sm font-medium text-gray-700 mb-1"
-            >
-              Date Filter
-            </label>
-            <input
-              id="date-filter"
-              type="date"
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
-          </div>
-          )}
-          <div>
-            <label
-              htmlFor="status-filter"
-              className="block text-sm font-medium text-gray-700 mb-1"
-            >
-              Status Filter
-            </label>
-            <select
-              id="status-filter"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-              title="Filter vouchers by status"
-            >
-              <option value="">All Statuses</option>
-              <option value="approved">Approved</option>
-              <option value="pending">Pending</option>
-              <option value="draft">Draft</option>
-            </select>
+
+            <div>
+              <label
+                htmlFor="status-filter"
+                className="block text-xs font-medium text-gray-700 mb-1.5"
+              >
+                Status Filter:
+              </label>
+              <select
+                id="status-filter"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500"
+                title="Filter vouchers by status"
+              >
+                <option value="">All Statuses</option>
+                <option value="approved">Approved</option>
+                <option value="pending">Pending</option>
+                <option value="draft">Draft</option>
+              </select>
+            </div>
           </div>
           <div className="flex items-end gap-2">
             {hasPermission("export") && (

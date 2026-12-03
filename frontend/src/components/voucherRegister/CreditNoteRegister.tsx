@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, CreditCard, Download, Printer, Trash2, Settings, Edit } from "lucide-react";
 import Swal from "sweetalert2";
+import PeriodFilter from "../common/PeriodFilter";
 
 // Types - keeping everything in this file as requested
 interface VoucherEntryLine {
@@ -249,12 +250,20 @@ const CreditNoteRegister: React.FC = () => {
         break;
       }
       case "Custom Date": {
-        if (customStartDate && customEndDate) {
+        if (customStartDate || customEndDate) {
           return vouchers.filter((voucher) => {
             const voucherDate = new Date(voucher.date);
-            const start = new Date(customStartDate);
-            const end = new Date(customEndDate);
-            return voucherDate >= start && voucherDate <= end;
+            if (customStartDate) {
+              const start = new Date(customStartDate);
+              start.setHours(0, 0, 0, 0);
+              if (voucherDate < start) return false;
+            }
+            if (customEndDate) {
+              const end = new Date(customEndDate);
+              end.setHours(23, 59, 59, 999);
+              if (voucherDate > end) return false;
+            }
+            return true;
           });
         }
         return vouchers;
@@ -740,150 +749,59 @@ const CreditNoteRegister: React.FC = () => {
       </div>
 
       {/* Filters */}
-      <div className="bg-white p-4 rounded-lg shadow border mb-6">
-        <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
-          <div>
-            <label
-              htmlFor="search"
-              className="block text-sm font-medium text-gray-700 mb-1"
-            >
-              Search
-            </label>
-            <input
-              id="search"
-              type="text"
-              placeholder="Search vouchers..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="change-view"
-              className="block text-sm font-medium text-gray-700 mb-1"
-            >
-              Change View
-            </label>
-            <select
-              id="change-view"
-              value={viewType}
-              onChange={(e) => {
-                const newViewType = e.target.value as typeof viewType;
-                setViewType(newViewType);
-                if (newViewType === "Monthly") {
-                  setShowMonthList(true);
-                } else {
-                  setShowMonthList(false);
-                  setSelectedMonth("");
-                }
-                if (newViewType !== "Custom Date") {
-                  setCustomStartDate("");
-                  setCustomEndDate("");
-                }
-              }}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="Daily">Daily</option>
-              <option value="Monthly">Monthly</option>
-              <option value="Quarterly">Quarterly</option>
-              <option value="Custom Date">Custom Date</option>
-            </select>
-          </div>
-          {viewType === "Monthly" && showMonthList && (
+      <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200 mb-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex flex-wrap items-end gap-3">
             <div>
               <label
-                htmlFor="month-select"
-                className="block text-sm font-medium text-gray-700 mb-1"
+                htmlFor="search"
+                className="block text-xs font-medium text-gray-700 mb-1.5"
               >
-                Select Month
+                Search:
+              </label>
+              <input
+                id="search"
+                type="text"
+                placeholder="Search vouchers..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-48 px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <PeriodFilter
+              theme="light"
+              fromDate={customStartDate}
+              toDate={customEndDate}
+              onDateChange={(f, t) => {
+                setDateFilter("");
+                setSelectedMonth("");
+                setCustomStartDate(f);
+                setCustomEndDate(t);
+                setViewType(!f && !t ? "Daily" : "Custom Date");
+              }}
+            />
+
+            <div>
+              <label
+                htmlFor="status-filter"
+                className="block text-xs font-medium text-gray-700 mb-1.5"
+              >
+                Status Filter:
               </label>
               <select
-                id="month-select"
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                id="status-filter"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500"
+                title="Filter vouchers by status"
               >
-                <option value="">Current Month</option>
-                {getAvailableMonths().map((month) => (
-                  <option key={month.value} value={month.value}>
-                    {month.label}
-                  </option>
-                ))}
+                <option value="">All Statuses</option>
+                <option value="approved">Approved</option>
+                <option value="pending">Pending</option>
+                <option value="draft">Draft</option>
               </select>
             </div>
-          )}
-          
-          {viewType === "Custom Date" && (
-            <>
-              <div>
-                <label
-                  htmlFor="custom-start-date"
-                  className="block text-sm font-medium text-gray-700 mb-1"
-                >
-                  Start Date
-                </label>
-                <input
-                  id="custom-start-date"
-                  type="date"
-                  value={customStartDate}
-                  onChange={(e) => setCustomStartDate(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="custom-end-date"
-                  className="block text-sm font-medium text-gray-700 mb-1"
-                >
-                  End Date
-                </label>
-                <input
-                  id="custom-end-date"
-                  type="date"
-                  value={customEndDate}
-                  onChange={(e) => setCustomEndDate(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-            </>
-          )}
-          {viewType === "Daily" && (
-            <div>
-            <label
-              htmlFor="date-filter"
-              className="block text-sm font-medium text-gray-700 mb-1"
-            >
-              Date Filter
-            </label>
-            <input
-              id="date-filter"
-              type="date"
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-          )}
-          <div>
-            <label
-              htmlFor="status-filter"
-              className="block text-sm font-medium text-gray-700 mb-1"
-            >
-              Status Filter
-            </label>
-            <select
-              id="status-filter"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-              title="Filter vouchers by status"
-            >
-              <option value="">All Statuses</option>
-              <option value="approved">Approved</option>
-              <option value="pending">Pending</option>
-              <option value="draft">Draft</option>
-            </select>
           </div>
           <div className="flex items-end gap-2">
             {hasPermission("export") && (

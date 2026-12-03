@@ -16,6 +16,7 @@ import {
   FileText,
 } from "lucide-react";
 import { getReportData, type StoredReportData } from "../../services/reportImportService";
+import PeriodFilter from "../common/PeriodFilter";
 
 export interface BookPurchaseRecord {
   id: string;
@@ -362,75 +363,34 @@ const BooksVs2aReport: React.FC = () => {
 
       {/* Reporting Period & Filter Bar */}
       <div
-        className={`p-4 rounded-xl border mb-6 flex flex-wrap items-center justify-between gap-4 ${
+        className={`p-4 rounded-xl border mb-6 flex flex-wrap items-end justify-between gap-4 ${
           theme === "dark" ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200 shadow-sm"
         }`}
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-gray-500 flex items-center gap-1 mr-1">
-            <Calendar size={14} /> Period:
-          </span>
-          {[
-            { id: "all", label: "All Records" },
-            { id: "this-month", label: "This Month" },
-            { id: "last-month", label: "Last Month" },
-            { id: "this-quarter", label: "This Quarter" },
-            { id: "this-fy", label: "This FY" },
-          ].map((preset) => (
-            <button
-              key={preset.id}
-              onClick={() => handlePresetChange(preset.id)}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                periodPreset === preset.id
-                  ? "bg-teal-600 text-white"
-                  : theme === "dark"
-                  ? "bg-gray-700 hover:bg-gray-600 text-gray-300"
-                  : "bg-gray-100 hover:bg-gray-200 text-gray-700"
-              }`}
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
+        <PeriodFilter
+          theme={theme}
+          fromDate={fromDate}
+          toDate={toDate}
+          onDateChange={(f, t) => {
+            setFromDate(f);
+            setToDate(t);
+          }}
+          onPresetChange={(preset) => setPeriodPreset(preset)}
+        />
 
-        {/* Date Pickers & Search */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1.5 text-xs">
-            <span className="text-gray-500">From:</span>
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => {
-                setFromDate(e.target.value);
-                setPeriodPreset("custom");
-              }}
-              className="px-2 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs bg-white dark:bg-gray-900"
-            />
-            <span className="text-gray-500">To:</span>
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => {
-                setToDate(e.target.value);
-                setPeriodPreset("custom");
-              }}
-              className="px-2 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs bg-white dark:bg-gray-900"
-            />
-          </div>
-
-          <div className="relative">
-            <Search
-              size={14}
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"
-            />
-            <input
-              type="text"
-              placeholder="Search invoice, supplier, amount..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-8 pr-3 py-1.5 border border-gray-300 dark:border-gray-700 rounded-lg text-xs bg-white dark:bg-gray-900 w-56 focus:outline-none focus:ring-2 focus:ring-teal-500"
-            />
-          </div>
+        {/* Search */}
+        <div className="relative">
+          <Search
+            size={14}
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"
+          />
+          <input
+            type="text"
+            placeholder="Search invoice, supplier, amount..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-8 pr-3 py-1.5 border border-gray-300 dark:border-gray-700 rounded-lg text-xs bg-white dark:bg-gray-900 w-56 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
         </div>
       </div>
 

@@ -16,6 +16,7 @@ import {
 import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
 import type { Ledger } from "../../types";
+import PeriodFilter from "../common/PeriodFilter";
 
 interface LedgerTransaction {
   id: string;
@@ -72,12 +73,9 @@ const LedgerConfirmationReport: React.FC = () => {
   const currentMonth = today.getMonth(); // 0-indexed, 3 = April
   const fyStartYear = currentMonth >= 3 ? currentYear : currentYear - 1;
 
-  const defaultFromDate = searchParams.get("fromDate") || `${fyStartYear}-04-01`;
-  const defaultToDate = searchParams.get("toDate") || `${fyStartYear + 1}-03-31`;
+  const defaultFromDate = searchParams.get("fromDate") || "";
+  const defaultToDate = searchParams.get("toDate") || "";
 
-  const [selectedDateRange, setSelectedDateRange] = useState<string>(
-    searchParams.get("fromDate") ? "custom" : "current-year"
-  );
   const [fromDate, setFromDate] = useState<string>(defaultFromDate);
   const [toDate, setToDate] = useState<string>(defaultToDate);
 
@@ -209,44 +207,6 @@ const LedgerConfirmationReport: React.FC = () => {
       .catch((err) => setError(err.message || "Network error"))
       .finally(() => setLoading(false));
   }, [ledgerId, fromDate, toDate]);
-
-  // Date change handler
-  const handleDateRangeChange = (range: string) => {
-    setSelectedDateRange(range);
-    const todayDate = new Date();
-    const cYear = todayDate.getFullYear();
-
-    switch (range) {
-      case "current-month": {
-        setFromDate(
-          `${cYear}-${String(todayDate.getMonth() + 1).padStart(2, "0")}-01`
-        );
-        setToDate(todayDate.toISOString().split("T")[0]);
-        break;
-      }
-      case "previous-month": {
-        const prevMonth = todayDate.getMonth() === 0 ? 11 : todayDate.getMonth() - 1;
-        const prevYear = todayDate.getMonth() === 0 ? cYear - 1 : cYear;
-        setFromDate(`${prevYear}-${String(prevMonth + 1).padStart(2, "0")}-01`);
-        setToDate(
-          `${prevYear}-${String(prevMonth + 1).padStart(2, "0")}-${new Date(
-            prevYear,
-            prevMonth + 1,
-            0
-          ).getDate()}`
-        );
-        break;
-      }
-      case "current-year": {
-        const startYear = todayDate.getMonth() >= 3 ? cYear : cYear - 1;
-        setFromDate(`${startYear}-04-01`);
-        setToDate(`${startYear + 1}-03-31`);
-        break;
-      }
-      default:
-        break;
-    }
-  };
 
   // Formatting helpers
   const formatDisplayDate = (dateStr?: string) => {
@@ -584,65 +544,18 @@ const LedgerConfirmationReport: React.FC = () => {
               )}
             </div>
 
-            {/* Date Range Selector */}
-            <div>
-              <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
-                Financial Period
-              </label>
-              <select
-                value={selectedDateRange}
-                onChange={(e) => handleDateRangeChange(e.target.value)}
-                className={`w-full px-3 py-2 text-sm rounded-lg border ${
-                  theme === "dark"
-                    ? "bg-gray-700 border-gray-600 text-white focus:border-blue-500"
-                    : "bg-white border-gray-300 text-gray-900 focus:border-blue-500"
-                } focus:outline-none`}
-              >
-                <option value="current-year">Current Financial Year ({fyStartYear}-{fyStartYear + 1})</option>
-                <option value="current-month">Current Month</option>
-                <option value="previous-month">Previous Month</option>
-                <option value="custom">Custom Date Range</option>
-              </select>
-            </div>
-
-            {/* Date Inputs */}
-            <div className="flex items-center space-x-2">
-              <div className="flex-1">
-                <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
-                  From Date
-                </label>
-                <input
-                  type="date"
-                  value={fromDate}
-                  onChange={(e) => {
-                    setFromDate(e.target.value);
-                    setSelectedDateRange("custom");
-                  }}
-                  className={`w-full px-3 py-2 text-sm rounded-lg border ${
-                    theme === "dark"
-                      ? "bg-gray-700 border-gray-600 text-white"
-                      : "bg-white border-gray-300 text-gray-900"
-                  } focus:outline-none`}
-                />
-              </div>
-              <div className="flex-1">
-                <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
-                  To Date
-                </label>
-                <input
-                  type="date"
-                  value={toDate}
-                  onChange={(e) => {
-                    setToDate(e.target.value);
-                    setSelectedDateRange("custom");
-                  }}
-                  className={`w-full px-3 py-2 text-sm rounded-lg border ${
-                    theme === "dark"
-                      ? "bg-gray-700 border-gray-600 text-white"
-                      : "bg-white border-gray-300 text-gray-900"
-                  } focus:outline-none`}
-                />
-              </div>
+            {/* Period Filter (All Records, Quarter, Month + From/To Date) */}
+            <div className="md:col-span-2">
+              <PeriodFilter
+                theme={theme}
+                fromDate={fromDate}
+                toDate={toDate}
+                dropdownAlign="responsive-right"
+                onDateChange={(f, t) => {
+                  setFromDate(f);
+                  setToDate(t);
+                }}
+              />
             </div>
           </div>
         </div>
