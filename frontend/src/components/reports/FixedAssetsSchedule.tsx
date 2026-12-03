@@ -219,6 +219,7 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
               salesAfter: 0,
               depreciationRate: rate,
               depreciationAmount: depAmt,
+              voucherDepreciation: 0,
               netBlock: opBal - depAmt,
             };
           });
@@ -315,6 +316,7 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
     return rowsData.reduce(
       (acc, row) => {
         const calcDep = Math.max(0, row.depreciationAmount - (row.voucherDepreciation || 0));
+        const voucherDep = row.voucherDepreciation || 0;
         return {
           openingBalance: acc.openingBalance + row.openingBalance,
           additionBefore: acc.additionBefore + row.additionBefore,
@@ -323,6 +325,7 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
           salesAfter: acc.salesAfter + row.salesAfter,
           depreciationAmount: acc.depreciationAmount + row.depreciationAmount,
           calculatedDep: acc.calculatedDep + calcDep,
+          voucherDepreciation: acc.voucherDepreciation + voucherDep,
           netBlock: acc.netBlock + row.netBlock,
         };
       },
@@ -334,6 +337,7 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
         salesAfter: 0,
         depreciationAmount: 0,
         calculatedDep: 0,
+        voucherDepreciation: 0,
         netBlock: 0,
       }
     );
@@ -349,14 +353,15 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
       `ADDITION AFTER ${finYearDates.cutoffDateStr}`,
       `SALES BEFORE ${finYearDates.cutoffDateStr}`,
       `SALES AFTER ${finYearDates.cutoffDateStr}`,
-      "Ds & PL Account",
-      "RATE OF DEPRECIATION (%)",
+      "DP Auto Calculation",
+      "Depreciation as per PL Account",
       "AMOUNT OF DEP.",
       `NET BLOCK AS ON ${finYearDates.endDateStr}`,
     ];
 
     const rows = rowsData.map((r) => {
       const calcDep = Math.max(0, r.depreciationAmount - (r.voucherDepreciation || 0));
+      const plDep = r.voucherDepreciation || 0;
       return [
         r.srNo,
         `"${r.name.replace(/"/g, '""')}"`,
@@ -366,7 +371,7 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
         r.salesBefore.toFixed(2),
         r.salesAfter.toFixed(2),
         calcDep.toFixed(2),
-        `${r.depreciationRate}%`,
+        plDep.toFixed(2),
         r.depreciationAmount.toFixed(2),
         r.netBlock.toFixed(2),
       ];
@@ -381,7 +386,7 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
       totals.salesBefore.toFixed(2),
       totals.salesAfter.toFixed(2),
       totals.calculatedDep.toFixed(2),
-      "",
+      totals.voucherDepreciation.toFixed(2),
       totals.depreciationAmount.toFixed(2),
       totals.netBlock.toFixed(2),
     ];
@@ -505,11 +510,11 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
                   <th colSpan={2} className="border border-gray-400 dark:border-gray-600 p-1">
                     SALES
                   </th>
-                  <th rowSpan={2} className="border border-red-400 dark:border-red-600 p-2 min-w-[110px] text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-950/20 font-bold">
-                    Ds & PL Account
+                  <th rowSpan={2} className="border border-red-400 dark:border-red-600 p-2 min-w-[120px] text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-950/20 font-bold">
+                    DP Auto Calculation
                   </th>
-                  <th rowSpan={2} className="border border-red-400 dark:border-red-600 p-2 w-28 text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-950/20 font-bold">
-                    RATE OF DEPRECIATION
+                  <th rowSpan={2} className="border border-red-400 dark:border-red-600 p-2 min-w-[130px] text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-950/20 font-bold">
+                    Depreciation as per PL Account
                   </th>
                   <th rowSpan={2} className="border border-gray-400 dark:border-gray-600 p-2 min-w-[110px]">
                     AMOUNT OF DEP.
@@ -546,6 +551,7 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
                 ) : (
                   rowsData.map((row) => {
                     const calcVal = Math.max(0, row.depreciationAmount - (row.voucherDepreciation || 0));
+                    const plDep = row.voucherDepreciation || 0;
                     return (
                       <tr
                         key={row.ledgerId}
@@ -588,14 +594,14 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
                           {row.salesAfter !== 0 ? formatINR(row.salesAfter) : "-"}
                         </td>
 
-                        {/* DS & PL ACCOUNT (CALC VALUE) */}
+                        {/* DP AUTO CALCULATION */}
                         <td className="border border-red-400 dark:border-red-600 p-2 text-right font-mono font-semibold text-red-600 dark:text-red-400 bg-red-50/40 dark:bg-red-950/20">
                           {formatINR(calcVal)}
                         </td>
 
-                        {/* RATE OF DEPRECIATION */}
-                        <td className="border border-red-400 dark:border-red-600 p-2 text-center font-mono font-bold text-red-600 dark:text-red-400 bg-red-50/40 dark:bg-red-950/20">
-                          {row.depreciationRate ? `${row.depreciationRate}%` : "0%"}
+                        {/* DEPRECIATION AS PER PL ACCOUNT */}
+                        <td className="border border-red-400 dark:border-red-600 p-2 text-right font-mono font-bold text-red-600 dark:text-red-400 bg-red-50/40 dark:bg-red-950/20">
+                          {formatINR(plDep)}
                         </td>
 
                         {/* AMOUNT OF DEP. */}
@@ -634,13 +640,13 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
                   <td className="border border-gray-400 dark:border-gray-600 p-2 text-right font-mono">
                     {totals.salesAfter !== 0 ? formatINR(totals.salesAfter) : "-"}
                   </td>
-                  {/* DS & PL ACCOUNT TOTAL */}
+                  {/* DP AUTO CALCULATION TOTAL */}
                   <td className="border border-red-400 dark:border-red-600 p-2 text-right font-mono font-bold text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-950/20">
                     {formatINR(totals.calculatedDep)}
                   </td>
-                  {/* RATE OF DEPRECIATION TOTAL */}
-                  <td className="border border-red-400 dark:border-red-600 p-2 text-center font-bold text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-950/20">
-                    —
+                  {/* DEPRECIATION AS PER PL ACCOUNT TOTAL */}
+                  <td className="border border-red-400 dark:border-red-600 p-2 text-right font-mono font-bold text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-950/20">
+                    {formatINR(totals.voucherDepreciation)}
                   </td>
                   <td className="border border-gray-400 dark:border-gray-600 p-2 text-right font-mono">
                     {formatINR(totals.depreciationAmount)}
