@@ -29,6 +29,12 @@ const formatINR = (value: number) => {
   });
 };
 
+const formatRate = (rate: number) => {
+  if (rate === undefined || rate === null || isNaN(rate)) return "0%";
+  const rounded = Math.round(rate * 100) / 100;
+  return `${rounded}%`;
+};
+
 interface FixedAssetsScheduleProps {
   embedded?: boolean;
 }
@@ -353,9 +359,9 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
       `ADDITION AFTER ${finYearDates.cutoffDateStr}`,
       `SALES BEFORE ${finYearDates.cutoffDateStr}`,
       `SALES AFTER ${finYearDates.cutoffDateStr}`,
-      "DP Auto Calculation",
-      "Depreciation as per PL Account",
-      "AMOUNT OF DEP.",
+      "Depreciation Auto Calculation",
+      "Depreciation Rate",
+      "Amount of Depreciation",
       `NET BLOCK AS ON ${finYearDates.endDateStr}`,
     ];
 
@@ -371,8 +377,8 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
         r.salesBefore.toFixed(2),
         r.salesAfter.toFixed(2),
         calcDep.toFixed(2),
+        formatRate(r.depreciationRate),
         plDep.toFixed(2),
-        r.depreciationAmount.toFixed(2),
         r.netBlock.toFixed(2),
       ];
     });
@@ -386,8 +392,8 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
       totals.salesBefore.toFixed(2),
       totals.salesAfter.toFixed(2),
       totals.calculatedDep.toFixed(2),
+      "",
       totals.voucherDepreciation.toFixed(2),
-      totals.depreciationAmount.toFixed(2),
       totals.netBlock.toFixed(2),
     ];
 
@@ -510,14 +516,14 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
                   <th colSpan={2} className="border border-gray-400 dark:border-gray-600 p-1">
                     SALES
                   </th>
-                  <th rowSpan={2} className="border border-red-400 dark:border-red-600 p-2 min-w-[120px] text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-950/20 font-bold">
-                    DP Auto Calculation
+                  <th rowSpan={2} className="border border-red-400 dark:border-red-600 p-2 min-w-[140px] text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-950/20 font-bold">
+                    Depreciation<br />Auto Calculation
                   </th>
                   <th rowSpan={2} className="border border-red-400 dark:border-red-600 p-2 min-w-[130px] text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-950/20 font-bold">
-                    Depreciation as per PL Account
+                    Depreciation Rate
                   </th>
-                  <th rowSpan={2} className="border border-gray-400 dark:border-gray-600 p-2 min-w-[110px]">
-                    AMOUNT OF DEP.
+                  <th rowSpan={2} className="border border-gray-400 dark:border-gray-600 p-2 min-w-[120px]">
+                    Amount of<br />Depreciation
                   </th>
                   <th rowSpan={2} className="border border-gray-400 dark:border-gray-600 p-2 min-w-[130px]">
                     NET BLOCK AS ON <br /> {finYearDates.endDateStr}
@@ -599,14 +605,14 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
                           {formatINR(calcVal)}
                         </td>
 
-                        {/* DEPRECIATION AS PER PL ACCOUNT */}
+                        {/* DEPRECIATION AS PER PL ACCOUNT — ledger depreciation rate */}
                         <td className="border border-red-400 dark:border-red-600 p-2 text-right font-mono font-bold text-red-600 dark:text-red-400 bg-red-50/40 dark:bg-red-950/20">
-                          {formatINR(plDep)}
+                          {formatRate(row.depreciationRate)}
                         </td>
 
-                        {/* AMOUNT OF DEP. */}
+                        {/* AMOUNT OF DEP. — depreciation booked in P&L */}
                         <td className="border border-gray-400 dark:border-gray-600 p-2 text-right font-mono">
-                          <p>{formatINR(row.depreciationAmount)}</p>
+                          <p>{formatINR(plDep)}</p>
                         </td>
 
                         {/* NET BLOCK AS ON END */}
@@ -644,12 +650,12 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
                   <td className="border border-red-400 dark:border-red-600 p-2 text-right font-mono font-bold text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-950/20">
                     {formatINR(totals.calculatedDep)}
                   </td>
-                  {/* DEPRECIATION AS PER PL ACCOUNT TOTAL */}
+                  {/* DEPRECIATION RATE — rates are not summed */}
                   <td className="border border-red-400 dark:border-red-600 p-2 text-right font-mono font-bold text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-950/20">
-                    {formatINR(totals.voucherDepreciation)}
+                    -
                   </td>
                   <td className="border border-gray-400 dark:border-gray-600 p-2 text-right font-mono">
-                    {formatINR(totals.depreciationAmount)}
+                    {formatINR(totals.voucherDepreciation)}
                   </td>
                   <td className="border border-gray-400 dark:border-gray-600 p-2 text-right font-mono">
                     {formatINR(totals.netBlock)}
