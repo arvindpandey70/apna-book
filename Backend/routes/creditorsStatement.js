@@ -165,32 +165,24 @@ router.get("/", async (req, res) => {
 
     // Build enriched Creditor summaries
     const ownCompanyGst = normalizeGst(company.gst_number);
-    const ownCompanyName = String(company.name || "").trim().toLowerCase();
     const creditorsList = creditorRows.map((cred) => {
       const normCredGst = normalizeGst(cred.gstNumber);
       const rawCredName = String(cred.name || "").trim().toLowerCase();
 
-      // Check multi-company match
+      // Check multi-company match by GST only. Company name is never used.
       let linkedCompany = null;
       let isMultiCompanySynced = false;
 
-      // 1) Match against other companies by GST or embedded GST in name
       for (const comp of otherCompanies) {
         const normCompGst = normalizeGst(comp.gst_number);
-        const rawCompName = String(comp.name || "").trim().toLowerCase();
-        if (normCompGst) {
-          if (normCredGst && normCredGst === normCompGst) {
-            linkedCompany = comp;
-            isMultiCompanySynced = true;
-            break;
-          }
-          if (rawCredName.includes(normCompGst.toLowerCase()) || String(cred.name || "").toUpperCase().includes(normCompGst)) {
-            linkedCompany = comp;
-            isMultiCompanySynced = true;
-            break;
-          }
-        }
-        if (rawCompName && (rawCredName === rawCompName || rawCredName.startsWith(rawCompName))) {
+        if (!normCompGst) continue;
+
+        const gstOnLedger = normCredGst && normCredGst === normCompGst;
+        const gstInName =
+          rawCredName.includes(normCompGst.toLowerCase()) ||
+          String(cred.name || "").toUpperCase().includes(normCompGst);
+
+        if (gstOnLedger || gstInName) {
           linkedCompany = comp;
           isMultiCompanySynced = true;
           break;
@@ -273,8 +265,7 @@ router.get("/", async (req, res) => {
       };
     }).filter((creditor) => {
       const matchesOwnGst = ownCompanyGst && normalizeGst(creditor.gstNumber) === ownCompanyGst;
-      const matchesOwnName = ownCompanyName && String(creditor.name || "").trim().toLowerCase() === ownCompanyName;
-      return creditor.isMultiCompanySynced && !matchesOwnGst && !matchesOwnName;
+      return creditor.isMultiCompanySynced && !matchesOwnGst;
     });
 
     // 6. Selected Creditor resolution

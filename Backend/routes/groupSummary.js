@@ -655,4 +655,71 @@ router.get("/api/group-summary", async (req, res) => {
 
 
 
+// Journal credits → share of profit, receipt credits → additional capital
+router.get("/api/capital-movements", async (req, res) => {
+  try {
+    const { company_id, owner_type, owner_id, ledgerIds } = req.query;
+
+    if (!company_id || !owner_type || !owner_id || !ledgerIds) {
+      return res.status(400).json({
+        success: false,
+        message: "Missing Query Params",
+      });
+    }
+
+    const idArray = String(ledgerIds)
+      .split(",")
+      .map((id) => Number(id))
+      .filter((id) => !isNaN(id));
+
+    if (!idArray.length) {
+      return res.json({ success: true, data: {} });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT
+         CAST(ve.ledger_id AS UNSIGNED) AS ledgerId,
+         vm.voucher_type AS voucherType,
+         SUM(CASE WHEN ve.entry_type = 'debit' THEN ve.amount ELSE 0 END) AS debit,
+         SUM(CASE WHEN ve.entry_type = 'credit' THEN ve.amount ELSE 0 END) AS credit
+       FROM voucher_entries ve
+       JOIN voucher_main vm ON vm.id = ve.voucher_id
+       WHERE ve.ledger_id IN (?)
+         AND vm.voucher_type IN ('journal', 'receipt')
+         AND vm.company_id = ?
+         AND vm.owner_type = ?
+         AND vm.owner_id = ?
+       GROUP BY ve.ledger_id, vm.voucher_type`,
+      [idArray, company_id, owner_type, owner_id]
+    );
+
+    const data = {};
+    rows.forEach((row) => {
+      const id = Number(row.ledgerId);
+      if (!data[id]) {
+        data[id] = {
+          journalDebit: 0,
+          journalCredit: 0,
+          receiptDebit: 0,
+          receiptCredit: 0,
+        };
+      }
+      const debit = Number(row.debit || 0);
+      const credit = Number(row.credit || 0);
+      if (row.voucherType === "journal") {
+        data[id].journalDebit += debit;
+        data[id].journalCredit += credit;
+      } else if (row.voucherType === "receipt") {
+        data[id].receiptDebit += debit;
+        data[id].receiptCredit += credit;
+      }
+    });
+
+    res.json({ success: true, data });
+  } catch (err) {
+    console.error("Capital movements API error:", err);
+    res.status(500).json({ success: false, message: "Server Error" });
+  }
+});
+
 module.exports = router;

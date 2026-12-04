@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+﻿import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAppContext } from "../../context/AppContext";
 import { useCompany } from "../../context/CompanyContext";
@@ -10,7 +10,6 @@ import {
   Download,
   Search,
   Plus,
-  Edit3,
   Users,
   PieChart,
   RefreshCw,
@@ -33,6 +32,7 @@ export interface PartnerCapitalRow {
   openingBalance: number; // Opening Capital Balance
   additionalCapital: number; // Additional Capital (Capital Introduced / ******)
   shareOfProfit: number; // Share of profit
+  remuneration: number; // Partner remuneration
   capitalAdjust: number; // Capital Adjust
   capitalDrawings: number; // Capital Drw*** (Drawings)
   closingBalance: number; // Closing Capital Balance
@@ -46,6 +46,17 @@ const formatINR = (val: number): string => {
     maximumFractionDigits: 2,
   });
 };
+
+const capitalLineTotal = (row: {
+  openingBalance: number;
+  additionalCapital: number;
+  shareOfProfit: number;
+  remuneration?: number;
+}): number =>
+  (row.openingBalance || 0) +
+  (row.additionalCapital || 0) +
+  (row.shareOfProfit || 0) +
+  (row.remuneration || 0);
 
 const CapitalAccount: React.FC = () => {
   const { theme, companyInfo, ledgers: contextLedgers = [] } = useAppContext();
@@ -86,19 +97,6 @@ const CapitalAccount: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Edit Modal State
-  const [editingPartner, setEditingPartner] = useState<PartnerCapitalRow | null>(null);
-  const [formData, setFormData] = useState({
-    partnerName: "",
-    profitShareRatio: "",
-    openingBalance: "",
-    additionalCapital: "",
-    shareOfProfit: "",
-    capitalAdjust: "",
-    capitalDrawings: "",
-    notes: "",
-  });
-
   // Distribute Profit Modal
   const [isDistributeModalOpen, setIsDistributeModalOpen] = useState(false);
   const [totalFirmProfit, setTotalFirmProfit] = useState<string>("");
@@ -112,10 +110,10 @@ const CapitalAccount: React.FC = () => {
     op: number,
     add: number,
     profit: number,
-    adj: number,
+    remuneration: number,
     drw: number
   ): number => {
-    return (op || 0) + (add || 0) + (profit || 0) + (adj || 0) - (drw || 0);
+    return (op || 0) + (add || 0) + (profit || 0) + (remuneration || 0) - (drw || 0);
   };
 
   // Fetch real Capital Account ledgers from Backend
@@ -207,10 +205,20 @@ const CapitalAccount: React.FC = () => {
 
       // 4. Fetch real transaction movements (Debit & Credit) for these ledgers
       let debitCreditMap: Record<number, { debit: number; credit: number }> = {};
+      let voucherSplit: Record<
+        number,
+        {
+          journalDebit: number;
+          journalCredit: number;
+          receiptDebit: number;
+          receiptCredit: number;
+        }
+      > = {};
       if (realCapitalLedgers.length > 0) {
+        const ledgerIds = realCapitalLedgers.map((l: any) => l.id).join(",");
+        const tenantQuery = `company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}&ledgerIds=${ledgerIds}`;
         try {
-          const ledgerIds = realCapitalLedgers.map((l: any) => l.id).join(",");
-          const transUrl = `${import.meta.env.VITE_API_URL}/api/group?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}&ledgerIds=${ledgerIds}`;
+          const transUrl = `${import.meta.env.VITE_API_URL}/api/group?${tenantQuery}`;
           const transRes = await fetch(transUrl);
           if (transRes.ok) {
             const transData = await transRes.json();
@@ -220,6 +228,19 @@ const CapitalAccount: React.FC = () => {
           }
         } catch (tErr) {
           console.warn("Could not fetch debit/credit transactions:", tErr);
+        }
+
+        try {
+          const splitUrl = `${import.meta.env.VITE_API_URL}/api/capital-movements?${tenantQuery}`;
+          const splitRes = await fetch(splitUrl);
+          if (splitRes.ok) {
+            const splitData = await splitRes.json();
+            if (splitData.success && splitData.data) {
+              voucherSplit = splitData.data;
+            }
+          }
+        } catch (sErr) {
+          console.warn("Could not fetch journal/receipt split:", sErr);
         }
       }
 
@@ -246,8 +267,15 @@ const CapitalAccount: React.FC = () => {
         const saved = savedConfigs[String(ledgerId)] || savedConfigs[l.name] || {};
 
         const openingBal = parseFloat(l.openingBalance || l.opening_balance || 0) || 0;
-        const movementCredit = debitCreditMap[ledgerId]?.credit || 0;
-        const movementDebit = debitCreditMap[ledgerId]?.debit || 0;
+        const movementDebit = Number(debitCreditMap[ledgerId]?.debit || 0);
+        const split = voucherSplit[ledgerId] || {
+          journalDebit: 0,
+          journalCredit: 0,
+          receiptDebit: 0,
+          receiptCredit: 0,
+        };
+        const journalCredit = Number(split.journalCredit || 0);
+        const journalDebit = Number(split.journalDebit || 0);
 
         const ratio =
           saved.profitShareRatio !== undefined
@@ -256,24 +284,25 @@ const CapitalAccount: React.FC = () => {
             ? Math.round((100 - defaultRatio * (realCapitalLedgers.length - 1)) * 100) / 100
             : defaultRatio;
 
-        const additionalCapital =
-          saved.additionalCapital !== undefined
-            ? parseFloat(saved.additionalCapital)
-            : movementCredit;
-
-        const shareOfProfit = parseFloat(saved.shareOfProfit || 0) || 0;
+        // Receipt entries land in Additional Capital.
+        // Journal entries land in Share of Profit.
+        const receiptCredit = Number(split.receiptCredit || 0);
+        const receiptDebit = Number(split.receiptDebit || 0);
+        const additionalCapital = receiptCredit - receiptDebit;
+        const shareOfProfit = journalCredit - journalDebit;
+        const remuneration = parseFloat(saved.remuneration || 0) || 0;
         const capitalAdjust = parseFloat(saved.capitalAdjust || 0) || 0;
 
         const capitalDrawings =
           saved.capitalDrawings !== undefined
             ? parseFloat(saved.capitalDrawings)
-            : movementDebit;
+            : movementDebit - journalDebit - receiptDebit;
 
         const closingBalance = calculateClosing(
           openingBal,
           additionalCapital,
           shareOfProfit,
-          capitalAdjust,
+          remuneration,
           capitalDrawings
         );
 
@@ -285,6 +314,7 @@ const CapitalAccount: React.FC = () => {
           openingBalance: openingBal,
           additionalCapital,
           shareOfProfit,
+          remuneration,
           capitalAdjust,
           capitalDrawings,
           closingBalance,
@@ -316,6 +346,7 @@ const CapitalAccount: React.FC = () => {
           profitShareRatio: p.profitShareRatio,
           additionalCapital: p.additionalCapital,
           shareOfProfit: p.shareOfProfit,
+          remuneration: p.remuneration,
           capitalAdjust: p.capitalAdjust,
           capitalDrawings: p.capitalDrawings,
           notes: p.notes,
@@ -325,55 +356,6 @@ const CapitalAccount: React.FC = () => {
     } catch (e) {
       console.error("Failed to save capital configs to localStorage:", e);
     }
-  };
-
-  // Open Edit Modal for a real ledger
-  const handleOpenEditModal = (partner: PartnerCapitalRow) => {
-    setEditingPartner(partner);
-    setFormData({
-      partnerName: partner.partnerName,
-      profitShareRatio: String(partner.profitShareRatio || 0),
-      openingBalance: String(partner.openingBalance || 0),
-      additionalCapital: String(partner.additionalCapital || 0),
-      shareOfProfit: String(partner.shareOfProfit || 0),
-      capitalAdjust: String(partner.capitalAdjust || 0),
-      capitalDrawings: String(partner.capitalDrawings || 0),
-      notes: partner.notes || "",
-    });
-  };
-
-  // Save Edit Modal
-  const handleSaveModal = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingPartner) return;
-
-    const op = parseFloat(formData.openingBalance) || 0;
-    const add = parseFloat(formData.additionalCapital) || 0;
-    const profit = parseFloat(formData.shareOfProfit) || 0;
-    const adj = parseFloat(formData.capitalAdjust) || 0;
-    const drw = parseFloat(formData.capitalDrawings) || 0;
-    const ratio = parseFloat(formData.profitShareRatio) || 0;
-    const closing = calculateClosing(op, add, profit, adj, drw);
-
-    const updated = partners.map((p) =>
-      p.ledgerId === editingPartner.ledgerId
-        ? {
-            ...p,
-            profitShareRatio: ratio,
-            openingBalance: op,
-            additionalCapital: add,
-            shareOfProfit: profit,
-            capitalAdjust: adj,
-            capitalDrawings: drw,
-            closingBalance: closing,
-            notes: formData.notes,
-          }
-        : p
-    );
-
-    savePartnersConfig(updated);
-    setEditingPartner(null);
-    showToast(`Updated "${editingPartner.partnerName}" successfully!`);
   };
 
   // Distribute Net Profit by Profit Share Ratio
@@ -398,7 +380,7 @@ const CapitalAccount: React.FC = () => {
         p.openingBalance,
         p.additionalCapital,
         allocatedProfit,
-        p.capitalAdjust,
+        p.remuneration,
         p.capitalDrawings
       );
       return {
@@ -428,6 +410,7 @@ const CapitalAccount: React.FC = () => {
         openingBalance: acc.openingBalance + (p.openingBalance || 0),
         additionalCapital: acc.additionalCapital + (p.additionalCapital || 0),
         shareOfProfit: acc.shareOfProfit + (p.shareOfProfit || 0),
+        remuneration: acc.remuneration + (p.remuneration || 0),
         capitalAdjust: acc.capitalAdjust + (p.capitalAdjust || 0),
         capitalDrawings: acc.capitalDrawings + (p.capitalDrawings || 0),
         closingBalance: acc.closingBalance + (p.closingBalance || 0),
@@ -437,6 +420,7 @@ const CapitalAccount: React.FC = () => {
         openingBalance: 0,
         additionalCapital: 0,
         shareOfProfit: 0,
+        remuneration: 0,
         capitalAdjust: 0,
         capitalDrawings: 0,
         closingBalance: 0,
@@ -459,8 +443,9 @@ const CapitalAccount: React.FC = () => {
           "OPENING CAPITAL BALANCE",
           "ADDITIONAL CAPITAL",
           "SHARE OF PROFIT",
-          "CAPITAL ADJUST",
-          "CAPITAL DRW (DRAWINGS)",
+          "REMUNERATION",
+          "TOTAL",
+          "DRAWING",
           "CLOSING CAPITAL BALANCE",
         ],
         ...filteredPartners.map((p, idx) => [
@@ -470,7 +455,8 @@ const CapitalAccount: React.FC = () => {
           p.openingBalance,
           p.additionalCapital,
           p.shareOfProfit,
-          p.capitalAdjust,
+          p.remuneration,
+          capitalLineTotal(p),
           p.capitalDrawings,
           p.closingBalance,
         ]),
@@ -481,7 +467,8 @@ const CapitalAccount: React.FC = () => {
           totals.openingBalance,
           totals.additionalCapital,
           totals.shareOfProfit,
-          totals.capitalAdjust,
+          totals.remuneration,
+          capitalLineTotal(totals),
           totals.capitalDrawings,
           totals.closingBalance,
         ],
@@ -496,7 +483,8 @@ const CapitalAccount: React.FC = () => {
         { wch: 24 },
         { wch: 20 },
         { wch: 18 },
-        { wch: 22 },
+        { wch: 18 },
+        { wch: 18 },
         { wch: 24 },
       ];
 
@@ -519,8 +507,9 @@ const CapitalAccount: React.FC = () => {
       "Opening Capital Balance",
       "Additional Capital",
       "Share of Profit",
-      "Capital Adjust",
-      "Capital Drawings",
+      "Remuneration",
+      "Total",
+      "Drawing",
       "Closing Capital Balance",
     ];
 
@@ -531,7 +520,8 @@ const CapitalAccount: React.FC = () => {
       p.openingBalance.toFixed(2),
       p.additionalCapital.toFixed(2),
       p.shareOfProfit.toFixed(2),
-      p.capitalAdjust.toFixed(2),
+      p.remuneration.toFixed(2),
+      capitalLineTotal(p).toFixed(2),
       p.capitalDrawings.toFixed(2),
       p.closingBalance.toFixed(2),
     ]);
@@ -543,7 +533,8 @@ const CapitalAccount: React.FC = () => {
       totals.openingBalance.toFixed(2),
       totals.additionalCapital.toFixed(2),
       totals.shareOfProfit.toFixed(2),
-      totals.capitalAdjust.toFixed(2),
+      totals.remuneration.toFixed(2),
+      capitalLineTotal(totals).toFixed(2),
       totals.capitalDrawings.toFixed(2),
       totals.closingBalance.toFixed(2),
     ];
@@ -761,13 +752,13 @@ const CapitalAccount: React.FC = () => {
           }`}
         >
           <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-            <span>Capital Drw (Drawings)</span>
-            <TrendingUp size={16} className="text-rose-500 rotate-180" />
+            <span>Total</span>
+            <TrendingUp size={16} className="text-indigo-500" />
           </div>
-          <div className="text-lg font-bold mt-1 text-rose-600 dark:text-rose-400">
-            ₹{formatINR(totals.capitalDrawings)}
+          <div className="text-lg font-bold mt-1 text-gray-900 dark:text-white">
+            ₹{formatINR(capitalLineTotal(totals))}
           </div>
-          <div className="text-[11px] text-gray-400 mt-0.5">Total Drawings</div>
+          <div className="text-[11px] text-gray-400 mt-0.5">Includes Remuneration</div>
         </div>
 
         <div
@@ -888,22 +879,21 @@ const CapitalAccount: React.FC = () => {
                   <th className="py-3 px-4 text-right min-w-[140px]">
                     Share of profit
                   </th>
+                  <th className="py-3 px-4 text-right min-w-[140px]">
+                    Remuneration
+                  </th>
                   <th className="py-3 px-4 text-right min-w-[130px]">
-                    Capital Adjust
+                    Total
                   </th>
                   <th
                     className="py-3 px-4 text-right min-w-[130px]"
                     title="Capital Drawings / Withdrawals"
                   >
-                    Capital Drw
-                    <span className="block text-[10px] font-normal lowercase tracking-normal text-gray-400">
-                      (drawings)
-                    </span>
+                    Drawing
                   </th>
                   <th className="py-3 px-4 text-right min-w-[150px] font-bold text-indigo-600 dark:text-indigo-400">
                     Closing Capital Balance
                   </th>
-                  <th className="py-3 px-3 text-center w-20">Edit</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200 dark:divide-gray-700/60 font-medium">
@@ -942,23 +932,16 @@ const CapitalAccount: React.FC = () => {
                       ₹{formatINR(partner.shareOfProfit)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-gray-800 dark:text-gray-200">
-                      {partner.capitalAdjust >= 0 ? "+" : ""}
-                      ₹{formatINR(partner.capitalAdjust)}
+                      ₹{formatINR(partner.remuneration)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono font-semibold text-gray-900 dark:text-white">
+                      ₹{formatINR(capitalLineTotal(partner))}
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-rose-600 dark:text-rose-400">
                       -₹{formatINR(partner.capitalDrawings)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono font-bold text-indigo-700 dark:text-indigo-300">
                       ₹{formatINR(partner.closingBalance)}
-                    </td>
-                    <td className="py-3 px-3 text-center">
-                      <button
-                        onClick={() => handleOpenEditModal(partner)}
-                        title="Edit Partner Ratios & Adjustments"
-                        className="p-1.5 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 text-blue-600 dark:text-blue-400 transition-colors"
-                      >
-                        <Edit3 size={15} />
-                      </button>
                     </td>
                   </tr>
                 ))}
@@ -987,8 +970,10 @@ const CapitalAccount: React.FC = () => {
                     ₹{formatINR(totals.shareOfProfit)}
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono">
-                    {totals.capitalAdjust >= 0 ? "+" : ""}
-                    ₹{formatINR(totals.capitalAdjust)}
+                    ₹{formatINR(totals.remuneration)}
+                  </td>
+                  <td className="py-3.5 px-4 text-right font-mono">
+                    ₹{formatINR(capitalLineTotal(totals))}
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono text-rose-600 dark:text-rose-400">
                     -₹{formatINR(totals.capitalDrawings)}
@@ -996,7 +981,6 @@ const CapitalAccount: React.FC = () => {
                   <td className="py-3.5 px-4 text-right font-mono text-indigo-700 dark:text-indigo-300 font-extrabold">
                     ₹{formatINR(totals.closingBalance)}
                   </td>
-                  <td></td>
                 </tr>
               </tfoot>
             </table>
@@ -1008,217 +992,14 @@ const CapitalAccount: React.FC = () => {
           <div className="flex items-center gap-1.5">
             <Info size={14} className="text-indigo-500 shrink-0" />
             <span>
-              <strong>Formula:</strong> Closing Capital = Opening Capital + Additional Capital + Share of Profit + Capital Adjust - Capital Drw
+              <strong>Formula:</strong> Total = Opening Capital + Additional Capital + Share of Profit + Remuneration. Closing Capital = Total - Drawing
             </span>
           </div>
           <div>All figures in Indian Rupees (₹) • As per Capital Account Ledgers</div>
         </div>
       </div>
 
-      {/* Edit Partner Modal */}
-      {editingPartner && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div
-            className={`w-full max-w-lg rounded-2xl shadow-2xl border p-6 animate-scaleUp overflow-y-auto max-h-[90vh] ${
-              isDark ? "bg-gray-800 border-gray-700 text-white" : "bg-white border-gray-200 text-gray-900"
-            }`}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-gray-200 dark:border-gray-700 mb-4">
-              <h2 className="text-lg font-bold flex items-center gap-2">
-                <Edit3 className="text-indigo-600 dark:text-indigo-400" size={20} />
-                Edit Capital Details: {editingPartner.partnerName}
-              </h2>
-              <button
-                onClick={() => setEditingPartner(null)}
-                className="p-1 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-400"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveModal} className="space-y-3.5 text-xs">
-              {/* Partner Name Display */}
-              <div>
-                <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
-                  Name of Partner (Ledger Name)
-                </label>
-                <input
-                  type="text"
-                  disabled
-                  value={formData.partnerName}
-                  className={`w-full px-3 py-2 rounded-lg border text-xs opacity-70 cursor-not-allowed ${
-                    isDark
-                      ? "bg-gray-900 border-gray-700 text-gray-300"
-                      : "bg-gray-100 border-gray-300 text-gray-700"
-                  }`}
-                />
-              </div>
-
-              {/* Profit Share Ratio & Opening Balance */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
-                    Profit Share Ratio (%) <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    max="100"
-                    required
-                    placeholder="e.g. 50"
-                    value={formData.profitShareRatio}
-                    onChange={(e) => setFormData({ ...formData, profitShareRatio: e.target.value })}
-                    className={`w-full px-3 py-2 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                      isDark
-                        ? "bg-gray-900 border-gray-700 text-gray-200"
-                        : "bg-gray-50 border-gray-300 text-gray-800"
-                    }`}
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
-                    Opening Capital Balance (₹)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={formData.openingBalance}
-                    onChange={(e) => setFormData({ ...formData, openingBalance: e.target.value })}
-                    className={`w-full px-3 py-2 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                      isDark
-                        ? "bg-gray-900 border-gray-700 text-gray-200"
-                        : "bg-gray-50 border-gray-300 text-gray-800"
-                    }`}
-                  />
-                </div>
-              </div>
-
-              {/* Additional Capital & Share of profit */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
-                    Additional Capital (Introduced) (₹)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={formData.additionalCapital}
-                    onChange={(e) => setFormData({ ...formData, additionalCapital: e.target.value })}
-                    className={`w-full px-3 py-2 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                      isDark
-                        ? "bg-gray-900 border-gray-700 text-gray-200"
-                        : "bg-gray-50 border-gray-300 text-gray-800"
-                    }`}
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
-                    Share of profit (₹)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={formData.shareOfProfit}
-                    onChange={(e) => setFormData({ ...formData, shareOfProfit: e.target.value })}
-                    className={`w-full px-3 py-2 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                      isDark
-                        ? "bg-gray-900 border-gray-700 text-gray-200"
-                        : "bg-gray-50 border-gray-300 text-gray-800"
-                    }`}
-                  />
-                </div>
-              </div>
-
-              {/* Capital Adjust & Capital Drw */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
-                    Capital Adjust (₹)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={formData.capitalAdjust}
-                    onChange={(e) => setFormData({ ...formData, capitalAdjust: e.target.value })}
-                    className={`w-full px-3 py-2 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                      isDark
-                        ? "bg-gray-900 border-gray-700 text-gray-200"
-                        : "bg-gray-50 border-gray-300 text-gray-800"
-                    }`}
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
-                    Capital Drw (Drawings) (₹)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={formData.capitalDrawings}
-                    onChange={(e) => setFormData({ ...formData, capitalDrawings: e.target.value })}
-                    className={`w-full px-3 py-2 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
-                      isDark
-                        ? "bg-gray-900 border-gray-700 text-gray-200"
-                        : "bg-gray-50 border-gray-300 text-gray-800"
-                    }`}
-                  />
-                </div>
-              </div>
-
-              {/* Closing Capital Preview */}
-              <div
-                className={`p-3 rounded-lg border flex items-center justify-between ${
-                  isDark ? "bg-gray-900/80 border-gray-700" : "bg-gray-100 border-gray-300"
-                }`}
-              >
-                <span className="font-semibold text-gray-600 dark:text-gray-300">
-                  Calculated Closing Capital:
-                </span>
-                <span className="font-mono font-bold text-sm text-indigo-600 dark:text-indigo-400">
-                  ₹
-                  {formatINR(
-                    calculateClosing(
-                      parseFloat(formData.openingBalance) || 0,
-                      parseFloat(formData.additionalCapital) || 0,
-                      parseFloat(formData.shareOfProfit) || 0,
-                      parseFloat(formData.capitalAdjust) || 0,
-                      parseFloat(formData.capitalDrawings) || 0
-                    )
-                  )}
-                </span>
-              </div>
-
-              {/* Buttons */}
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-gray-200 dark:border-gray-700">
-                <button
-                  type="button"
-                  onClick={() => setEditingPartner(null)}
-                  className="px-4 py-2 border rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-xs font-medium"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-medium"
-                >
-                  Save Changes
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Distribute Profit Modal */}
+      {/* Distribute profit modal */}
       {isDistributeModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div

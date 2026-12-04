@@ -14,6 +14,7 @@ import {
   X,
   FileCheck,
   Loader2,
+  Settings,
 } from "lucide-react";
 import { useCompany } from "../../context/CompanyContext";
 import * as XLSX from "xlsx";
@@ -21,6 +22,7 @@ import BillMatchModal from "./BillMatchModal";
 import domtoimage from "dom-to-image-more";
 import { jsPDF } from "jspdf";
 import PeriodFilter from "../common/PeriodFilter";
+import Swal from "sweetalert2";
 
 interface DayBookEntry {
   id: string;
@@ -147,6 +149,9 @@ const LedgerReport: React.FC = () => {
   const [fromDate, setFromDate] = useState(searchParams.get("fromDate") || "");
   const [toDate, setToDate] = useState(searchParams.get("toDate") || "");
   const [showClosingBalances, setShowClosingBalances] = useState(true);
+  const [showLedgerPosting, setShowLedgerPosting] = useState(false);
+  const [postingGroupId, setPostingGroupId] = useState("");
+  const [isUpdatingGroup, setIsUpdatingGroup] = useState(false);
   const [selectedVoucher, setSelectedVoucher] = useState<VoucherDetail | null>(
     null
   );
@@ -488,8 +493,131 @@ const LedgerReport: React.FC = () => {
     (l) => Number(l.id) === Number(ledgerId)
   );
   const selectedLedgerGroup = selectedLedgerData
-    ? ledgerGroups.find((g) => g.id === selectedLedgerData.groupId)
+    ? ledgerGroups.find((g) => String(g.id) === String(selectedLedgerData.groupId))
     : null;
+
+  const postingGroups = useMemo(() => {
+    return [...ledgerGroups].sort((a, b) =>
+      String(a.name || "").localeCompare(String(b.name || ""), undefined, {
+        sensitivity: "base",
+      })
+    );
+  }, [ledgerGroups]);
+
+  useEffect(() => {
+    setPostingGroupId(
+      selectedLedgerData?.groupId !== undefined && selectedLedgerData?.groupId !== null
+        ? String(selectedLedgerData.groupId)
+        : ""
+    );
+  }, [selectedLedgerData?.id, selectedLedgerData?.groupId]);
+
+  const handleLedgerGroupChange = async (newGroupId: string) => {
+    if (!selectedLedgerData) {
+      setPostingGroupId("");
+      Swal.fire("Select a ledger", "Choose a ledger before changing its group.", "info");
+      return;
+    }
+
+    const previousGroupId =
+      selectedLedgerData.groupId !== undefined && selectedLedgerData.groupId !== null
+        ? String(selectedLedgerData.groupId)
+        : "";
+
+    if (!newGroupId || newGroupId === previousGroupId) {
+      setPostingGroupId(previousGroupId);
+      return;
+    }
+
+    const group = postingGroups.find((g) => String(g.id) === String(newGroupId));
+    const groupName = group?.name || "selected group";
+
+    const confirm = await Swal.fire({
+      title: "Change ledger group?",
+      text: `Move "${selectedLedgerData.name}" to "${groupName}"?`,
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonText: "Update",
+      cancelButtonText: "Cancel",
+    });
+
+    if (!confirm.isConfirmed) {
+      setPostingGroupId(previousGroupId);
+      return;
+    }
+
+    setPostingGroupId(newGroupId);
+    setIsUpdatingGroup(true);
+
+    try {
+      const token = localStorage.getItem("token");
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      };
+      const query = `company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}`;
+
+      const getRes = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/ledger/${selectedLedgerData.id}?${query}`
+      );
+      const existing = await getRes.json();
+      if (!getRes.ok) {
+        throw new Error(existing.message || "Failed to load ledger");
+      }
+
+      const payload = {
+        name: existing.name,
+        groupId: Number(newGroupId),
+        openingBalance: existing.openingBalance ?? 0,
+        balanceType: existing.balanceType || "debit",
+        address: existing.address || "",
+        email: existing.email || "",
+        phone: existing.phone || "",
+        gstNumber: existing.gstNumber || "",
+        panNumber: existing.panNumber || "",
+        tanNumber: existing.tanNumber || "",
+        depreciationRate: existing.depreciationRate ?? null,
+        percentage: existing.percentage ?? null,
+        state: existing.state || "",
+        district: existing.district || "",
+        pinCode: existing.pinCode || "",
+        closingBalance: existing.closingBalance,
+      };
+
+      const putRes = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/ledger/${selectedLedgerData.id}?${query}`,
+        {
+          method: "PUT",
+          headers,
+          body: JSON.stringify(payload),
+        }
+      );
+      const data = await putRes.json();
+      if (!putRes.ok) {
+        throw new Error(data.message || "Failed to update ledger group");
+      }
+
+      setLedgers((prev) =>
+        prev.map((l) =>
+          String(l.id) === String(selectedLedgerData.id)
+            ? { ...l, groupId: newGroupId }
+            : l
+        )
+      );
+
+      Swal.fire("Updated", `"${selectedLedgerData.name}" is now under "${groupName}".`, "success");
+    } catch (err) {
+      console.error("Failed to update ledger group", err);
+      setPostingGroupId(previousGroupId);
+      Swal.fire(
+        "Error",
+        err instanceof Error ? err.message : "Failed to update ledger group",
+        "error"
+      );
+    } finally {
+      setIsUpdatingGroup(false);
+    }
+  };
 
   const isDebitLedger = ledgerData?.ledger?.balance_type === "debit";
 
@@ -897,6 +1025,20 @@ const LedgerReport: React.FC = () => {
               <span>Ledger Confirmation</span>
             </button>
             <button
+              title="Ledger Posting"
+              type="button"
+              onClick={() => {
+                setShowLedgerPosting((open) => {
+                  if (!open) setShowFilterPanel(true);
+                  return !open;
+                });
+              }}
+              className={`p-2 rounded-md ${theme === "dark" ? "hover:bg-gray-700" : "hover:bg-gray-200"
+                } ${showLedgerPosting ? "bg-blue-100 dark:bg-blue-900" : ""}`}
+            >
+              <Settings size={18} />
+            </button>
+            <button
               title="Toggle Filters"
               type="button"
               onClick={() => setShowFilterPanel(!showFilterPanel)}
@@ -1118,6 +1260,40 @@ const LedgerReport: React.FC = () => {
                 <span className="text-sm">Show Closing Balances</span>
               </label>
             </div>
+            {showLedgerPosting && (
+              <div>
+                <label className="block text-sm font-medium mb-1" htmlFor="ledgerPostingGroup">
+                  Ledger Posting
+                </label>
+                <select
+                  id="ledgerPostingGroup"
+                  title="Move selected ledger to a group"
+                  value={postingGroupId}
+                  disabled={!selectedLedgerData || isUpdatingGroup}
+                  onChange={(e) => handleLedgerGroupChange(e.target.value)}
+                  className={`w-full p-2 rounded border ${theme === "dark"
+                    ? "bg-gray-700 border-gray-600"
+                    : "bg-white border-gray-300"
+                    } ${!selectedLedgerData || isUpdatingGroup ? "opacity-60 cursor-not-allowed" : ""}`}
+                >
+                  <option value="">
+                    {selectedLedgerData ? "Select Group" : "Select a ledger first"}
+                  </option>
+                  {postingGroups.map((group) => (
+                    <option key={String(group.id)} value={String(group.id)}>
+                      {group.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-xs text-gray-500 mt-1">
+                  {isUpdatingGroup
+                    ? "Updating group..."
+                    : selectedLedgerData
+                      ? `Current group: ${selectedLedgerGroup?.name || "Not set"}`
+                      : "Select a ledger, then choose the group it should move to."}
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="pt-3 border-t border-gray-200 dark:border-gray-700">

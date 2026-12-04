@@ -87,12 +87,12 @@ function normalizeGst(gst = "") {
 }
 
 /**
- * Detect if a party ledger in source company corresponds to another company based on GST number or name.
- * 
+ * Detect if a party ledger in the source company corresponds to another company by GST only.
+ *
  * Rules:
  * 1. Matches if otherCompany.gst_number === ledger.gst_number
- * 2. Matches if otherCompany.gst_number is contained inside ledger.name (e.g. "Apnat 343434sdfsdfsdf")
- * 3. Matches if otherCompany.name is contained in ledger.name and otherCompany has a GST number.
+ * 2. Matches if otherCompany.gst_number is contained inside ledger.name (e.g. "Apnat 20AAACL4159L1ZE")
+ * Company name is never used for a match.
  */
 async function detectTargetCompany(sourceCompanyId, partyId) {
   if (!sourceCompanyId || !partyId) return null;
@@ -123,27 +123,21 @@ async function detectTargetCompany(sourceCompanyId, partyId) {
 
     const normLedgerGst = normalizeGst(ledger.gst_number);
     const normLedgerName = normalizeGst(ledger.name);
-    const rawLedgerNameLower = String(ledger.name || "").trim().toLowerCase();
 
     for (const comp of otherCompanies) {
       const normCompGst = normalizeGst(comp.gst_number);
-      const rawCompNameLower = String(comp.name || "").trim().toLowerCase();
 
       if (!normCompGst) continue;
 
       let matchType = null;
 
-      // Check 1: Ledger's GST number field exactly matches Company's GST
+      // Ledger GST field exactly matches the other company's GST
       if (normLedgerGst && normLedgerGst === normCompGst) {
         matchType = "direct_gst_match";
       }
-      // Check 2: Company's GST appears inside Ledger's Name (e.g. "Apnat 343434sdfsdfsdf")
+      // Other company's GST is written inside the ledger name
       else if (normLedgerName.includes(normCompGst) || String(ledger.name || "").toUpperCase().includes(normCompGst)) {
         matchType = "gst_in_name_match";
-      }
-      // Check 3: Raw company name match if both indicate the same company
-      else if (rawCompNameLower && (rawLedgerNameLower === rawCompNameLower || rawLedgerNameLower.startsWith(rawCompNameLower))) {
-        matchType = "company_name_match";
       }
 
       if (matchType) {
@@ -191,7 +185,7 @@ async function syncSalesVoucherToPurchaseVoucher(salesVoucherId) {
     // 2. Detect target company
     const detection = await detectTargetCompany(salesVoucher.company_id, salesVoucher.partyId);
     if (!detection) {
-      return { synced: false, reason: "Party does not match any other company GST or name" };
+      return { synced: false, reason: "Party GST does not match any other company GST" };
     }
 
     const { targetCompany, sourceCompany, partyLedger, matchType } = detection;
@@ -202,25 +196,17 @@ async function syncSalesVoucherToPurchaseVoucher(salesVoucherId) {
     const normSourceGst = normalizeGst(sourceCompany?.gst_number);
     const sourceName = sourceCompany?.name || "ApnaBook";
 
-    // Try finding by GST
+    // Find the creditor ledger by GST only. A similar company name is not a match.
     if (normSourceGst) {
       const [existingLedgers] = await db.execute(
-        `SELECT id FROM ledgers 
-         WHERE company_id = ? AND (
-           REPLACE(UPPER(TRIM(COALESCE(gst_number,''))), ' ', '') = ?
-           OR LOWER(TRIM(name)) = LOWER(TRIM(?))
-           OR LOWER(name) LIKE ?
-         ) LIMIT 1`,
-        [targetCompany.id, normSourceGst, sourceName, `%${sourceName.toLowerCase()}%`]
-      );
-      if (existingLedgers.length > 0) {
-        targetPartyId = existingLedgers[0].id;
-      }
-    } else {
-      // Find by name
-      const [existingLedgers] = await db.execute(
-        `SELECT id FROM ledgers WHERE company_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?)) LIMIT 1`,
-        [targetCompany.id, sourceName]
+        `SELECT id FROM ledgers
+         WHERE company_id = ?
+           AND (
+             REPLACE(UPPER(TRIM(COALESCE(gst_number,''))), ' ', '') = ?
+             OR UPPER(name) LIKE ?
+           )
+         LIMIT 1`,
+        [targetCompany.id, normSourceGst, `%${normSourceGst}%`]
       );
       if (existingLedgers.length > 0) {
         targetPartyId = existingLedgers[0].id;
