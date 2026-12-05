@@ -68,7 +68,7 @@ function toInt(val, def = 0) {
 //              SUM(CASE WHEN ve.entry_type = 'debit' THEN ve.amount ELSE 0 END) AS debit_amount,
 //              MAX(vm.due_date) AS due_date
 //       FROM voucher_main vm
-//       JOIN voucher_entries ve ON ve.voucher_id = vm.id
+//       JOIN voucher_entries ve ON ve.voucher_id = vm.id AND ve.voucher_type = vm.voucher_type
 //       WHERE vm.voucher_type LIKE '%purchase%'
 //         AND ve.ledger_id IN (?)
 //         AND vm.company_id = ? AND vm.owner_type = ? AND vm.owner_id = ?
@@ -83,7 +83,7 @@ function toInt(val, def = 0) {
 //              SUM(CASE WHEN ve.entry_type = 'debit' THEN ve.amount ELSE 0 END) AS total_paid,
 //              MAX(vm.date) AS last_payment_date
 //       FROM voucher_main vm
-//       JOIN voucher_entries ve ON ve.voucher_id = vm.id
+//       JOIN voucher_entries ve ON ve.voucher_id = vm.id AND ve.voucher_type = vm.voucher_type
 //       WHERE vm.voucher_type IN ('receipt', 'payment')
 //         AND ve.ledger_id IN (?)
 //         AND vm.company_id = ? AND vm.owner_type = ? AND vm.owner_id = ?

@@ -45,7 +45,7 @@ router.get("/api/purchase", async (req, res) => {
           ve.ledger_id AS purchaseLedgerId,
           SUM(CASE WHEN ve.entry_type = 'debit' THEN ve.amount ELSE -ve.amount END) AS amount
         FROM voucher_entries ve
-        JOIN purchase_vouchers pv ON ve.voucher_id = pv.id
+        JOIN purchase_vouchers pv ON ve.voucher_id = pv.id AND ve.voucher_type = 'purchase'
         WHERE ve.ledger_id IN (?)
           AND pv.company_id = ?
           AND pv.owner_type = ?
@@ -124,7 +124,7 @@ router.get("/api/sales", async (req, res) => {
           ve.ledger_id AS salesLedgerId,
           SUM(CASE WHEN ve.entry_type = 'credit' THEN ve.amount ELSE -ve.amount END) AS amount
         FROM voucher_entries ve
-        JOIN sales_vouchers sv ON ve.voucher_id = sv.id
+        JOIN sales_vouchers sv ON ve.voucher_id = sv.id AND ve.voucher_type = 'sales'
         WHERE ve.ledger_id IN (?)
           AND sv.company_id = ?
           AND sv.owner_type = ?
@@ -215,7 +215,7 @@ router.get("/api/purchase/:id", async (req, res) => {
           MONTH(pv.date) AS monthNo,
           SUM(CASE WHEN ve.entry_type = 'debit' THEN ve.amount ELSE -ve.amount END) AS total
         FROM voucher_entries ve
-        JOIN purchase_vouchers pv ON ve.voucher_id = pv.id
+        JOIN purchase_vouchers pv ON ve.voucher_id = pv.id AND ve.voucher_type = 'purchase'
         WHERE ve.ledger_id IN (?)
           AND pv.company_id = ?
           AND pv.owner_type = ?
@@ -306,7 +306,7 @@ router.get("/api/sales/:id", async (req, res) => {
           MONTH(sv.date) AS monthNo,
           SUM(CASE WHEN ve.entry_type = 'credit' THEN ve.amount ELSE -ve.amount END) AS total
         FROM voucher_entries ve
-        JOIN sales_vouchers sv ON ve.voucher_id = sv.id
+        JOIN sales_vouchers sv ON ve.voucher_id = sv.id AND ve.voucher_type = 'sales'
         WHERE ve.ledger_id IN (?)
           AND sv.company_id = ?
           AND sv.owner_type = ?

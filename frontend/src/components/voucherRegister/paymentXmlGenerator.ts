@@ -25,7 +25,7 @@ export const generateBulkPaymentXmlContent = (vouchersData: any[], companyName: 
     const debitEntry = entries.find((e: any) => e.type === "debit");
     if (debitEntry) {
       const pLedger = ledgers.find((l: any) => String(l.id) === String(debitEntry.ledgerId || debitEntry.ledger_id));
-      partyLedgerName = pLedger?.name || "Unknown Party";
+      partyLedgerName = pLedger?.name || debitEntry.ledger_name || debitEntry.ledgerName || "Unknown Party";
     } else {
       partyLedgerName = "Unknown Party";
     }
@@ -33,7 +33,7 @@ export const generateBulkPaymentXmlContent = (vouchersData: any[], companyName: 
     entries.forEach((entry: any) => {
       const isDebit = entry.type === "debit";
       const ledger = ledgers.find((l: any) => String(l.id) === String(entry.ledgerId || entry.ledger_id));
-      const ledgerName = ledger?.name || "Unknown Ledger";
+      const ledgerName = ledger?.name || entry.ledger_name || entry.ledgerName || "Unknown Ledger";
       const amount = Number(entry.amount) || 0;
       
       ledgerEntriesXml += `

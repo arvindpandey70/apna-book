@@ -97,7 +97,7 @@ router.get('/api/outstanding-ledger', async (req, res) => {
     const paymentsSql = `
       SELECT ve.voucher_id AS voucherId, SUM(ve.amount) AS paidAmount
       FROM voucher_entries ve
-      JOIN voucher_main vm ON ve.voucher_id = vm.id
+      JOIN voucher_main vm ON ve.voucher_id = vm.id AND ve.voucher_type = vm.voucher_type
       WHERE vm.voucher_type IN ('payment', 'receipt', 'contra', 'journal')
         AND ve.voucher_id IN (?)
         AND vm.company_id = ? AND vm.owner_type = ? AND vm.owner_id = ?

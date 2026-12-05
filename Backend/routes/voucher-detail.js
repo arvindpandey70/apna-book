@@ -38,7 +38,7 @@ router.get("/:id", async (req, res) => {
           ve.item_id
 
         FROM voucher_main vm
-        LEFT JOIN voucher_entries ve ON vm.id = ve.voucher_id
+        LEFT JOIN voucher_entries ve ON vm.id = ve.voucher_id AND ve.voucher_type = vm.voucher_type
         LEFT JOIN ledgers l ON l.id = ve.ledger_id
         WHERE vm.id = ? 
           AND vm.company_id = ?

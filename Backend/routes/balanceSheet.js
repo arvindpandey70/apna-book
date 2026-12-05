@@ -282,7 +282,7 @@ router.get("/api/balance-sheet/yearwise", async (req, res) => {
                 SUM(CASE WHEN ve.entry_type = 'debit' THEN ve.amount ELSE 0 END) AS total_debit,
                 SUM(CASE WHEN ve.entry_type = 'credit' THEN ve.amount ELSE 0 END) AS total_credit
          FROM voucher_entries ve
-         JOIN voucher_main vm ON ve.voucher_id = vm.id
+         JOIN voucher_main vm ON ve.voucher_id = vm.id AND ve.voucher_type = vm.voucher_type
          WHERE vm.company_id = ? AND vm.date <= ?
          GROUP BY ve.ledger_id`,
         [company_id, endDate]
@@ -454,8 +454,8 @@ router.patch("/api/profit", async (req, res) => {
               );
             } else {
               await connection.query(
-                "INSERT INTO voucher_entries (voucher_id, ledger_id, amount, entry_type, narration) VALUES (?, ?, ?, 'credit', ?)",
-                [voucherId, finalProfitId, nProfit, `PROFIT_TR:${nProfit}`]
+                "INSERT INTO voucher_entries (voucher_id, ledger_id, amount, entry_type, narration, voucher_type) VALUES (?, ?, ?, 'credit', ?, (SELECT voucher_type FROM voucher_main WHERE id = ?))",
+                [voucherId, finalProfitId, nProfit, `PROFIT_TR:${nProfit}`, voucherId]
               );
             }
           }
@@ -502,8 +502,8 @@ router.patch("/api/profit", async (req, res) => {
               );
             } else {
               await connection.query(
-                "INSERT INTO voucher_entries (voucher_id, ledger_id, amount, entry_type, narration) VALUES (?, ?, ?, 'debit', ?)",
-                [voucherId, finalCapitalId, nLoss, `LOSS_TR:${nLoss}`]
+                "INSERT INTO voucher_entries (voucher_id, ledger_id, amount, entry_type, narration, voucher_type) VALUES (?, ?, ?, 'debit', ?, (SELECT voucher_type FROM voucher_main WHERE id = ?))",
+                [voucherId, finalCapitalId, nLoss, `LOSS_TR:${nLoss}`, voucherId]
               );
             }
           }

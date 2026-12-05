@@ -14,7 +14,7 @@ router.get('/api/outstanding-summary', async (req, res) => {
           (CASE WHEN vm.voucher_type IN ('receipt','payment') AND ve.entry_type = 'credit' THEN ve.amount ELSE 0 END)
         ) AS totalReceivables
       FROM voucher_main vm
-      JOIN voucher_entries ve ON vm.id = ve.voucher_id
+      JOIN voucher_entries ve ON vm.id = ve.voucher_id AND ve.voucher_type = vm.voucher_type
       -- You may add a condition here if you have a customer ledger group id to restrict only to customers
     `);
     const totalReceivables = Number(recvRows[0]?.totalReceivables || 0);
@@ -27,7 +27,7 @@ router.get('/api/outstanding-summary', async (req, res) => {
           (CASE WHEN vm.voucher_type IN ('payment','receipt') AND ve.entry_type = 'debit' THEN ve.amount ELSE 0 END)
         ) AS totalPayables
       FROM voucher_main vm
-      JOIN voucher_entries ve ON vm.id = ve.voucher_id
+      JOIN voucher_entries ve ON vm.id = ve.voucher_id AND ve.voucher_type = vm.voucher_type
       -- You may add a condition here if you have a supplier ledger group id
     `);
     const totalPayables = Number(payRows[0]?.totalPayables || 0);

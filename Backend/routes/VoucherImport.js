@@ -4,6 +4,7 @@ const db = require("../db");
 
 const { getFinancialYear } = require("../utils/financialYear");
 const { generateVoucherNumber, renumberVouchers } = require("../utils/generateVoucherNumber");
+const { tagNewEntries, assertLedgersInCompany } = require("../utils/voucherEntryScope");
 
 // =========================================
 // PURCHASE EXCEL IMPORT (JSON DATA)
@@ -857,6 +858,7 @@ router.post("/payment_import", async (req, res) => {
                 ],
             ];
 
+            await assertLedgersInCompany(db, [debitLedgerId, creditLedgerId], companyId);
             await db.query(
                 `
         INSERT INTO voucher_entries
@@ -875,6 +877,7 @@ router.post("/payment_import", async (req, res) => {
         `,
                 [entryValues]
             );
+            await tagNewEntries(db, voucherId, "payment");
 
             saved.push(voucherNumber);
         }
@@ -1096,6 +1099,7 @@ router.post("/receipt_import", async (req, res) => {
         `,
                 [entryValues]
             );
+            await tagNewEntries(db, voucherId, "receipt");
 
             saved.push(voucherNumber);
         }
@@ -1228,6 +1232,7 @@ router.post("/bank_import", async (req, res) => {
                 `,
                 [entryValues]
             );
+            await tagNewEntries(db, voucherId, "bank");
 
             saved.push(voucherNumber);
         }
@@ -1312,6 +1317,7 @@ router.post("/contra_import", async (req, res) => {
             ];
 
             await db.query(`INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id) VALUES ?`, [entryValues]);
+            await tagNewEntries(db, voucherId, "contra");
 
             saved.push(voucherNumber);
         }
@@ -1383,6 +1389,7 @@ router.post("/journal_import", async (req, res) => {
             ];
 
             await db.query(`INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id) VALUES ?`, [entryValues]);
+            await tagNewEntries(db, voucherId, "journal");
 
             saved.push(voucherNumber);
         }
@@ -2065,10 +2072,16 @@ router.post("/purchase_summary_import", async (req, res) => {
             ]);
 
             if (entryValues.length > 0) {
+                await assertLedgersInCompany(
+                    db,
+                    entryValues.map((row) => row[1]),
+                    companyId
+                );
                 await db.query(
                     `INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id) VALUES ?`,
                     [entryValues]
                 );
+                await tagNewEntries(db, voucherId, "purchase");
             }
         }
 
@@ -2423,6 +2436,11 @@ router.post("/sales_summary_import", async (req, res) => {
             ]);
 
             if (entryValues.length > 0) {
+                await assertLedgersInCompany(
+                    db,
+                    entryValues.map((row) => row[1]),
+                    companyId
+                );
                 await db.query(
                     `INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id) VALUES ?`,
                     [entryValues]
@@ -2448,6 +2466,7 @@ router.post("/sales_summary_import", async (req, res) => {
             );
         }
 
+        await tagNewEntries(db, voucherId, "sales");
 
         if (salesTypeId) {
             try {

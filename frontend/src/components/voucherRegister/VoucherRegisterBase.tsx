@@ -240,12 +240,10 @@ const VoucherRegisterBase: React.FC<VoucherRegisterBaseProps> = ({
 
   const lastFetchedWithFilterRef = React.useRef(false);
 
-  const getLedgerName = (ledgerId?: number | string) => {
-    if (!ledgerId) return "Unknown (-)";
-
+  const getLedgerName = (ledgerId?: number | string, storedName?: string) => {
     if (voucherType === "stock_journal" || voucherType === "stock-journal") {
       const item = stockItemList?.find((i: any) => String(i.id) === String(ledgerId));
-      if (item) return item.name;
+      if (item?.name) return item.name;
     }
 
     // Try finding in locally fetched ledgerList first (most up-to-date)
@@ -258,11 +256,20 @@ const VoucherRegisterBase: React.FC<VoucherRegisterBaseProps> = ({
       ledger = ledgers?.find((l: any) => String(l.id) === String(ledgerId));
     }
 
-    return ledger ? ledger.name : `Unknown (${ledgerId})`;
+    if (ledger?.name) return ledger.name;
+    const saved = storedName ? String(storedName).trim() : "";
+    if (saved) return saved;
+    if (!ledgerId) return "Unknown (-)";
+    return `Unknown (${ledgerId})`;
   };
   const getParticulars = (voucher: VoucherEntry): string => {
     return voucher.entries
-      .map((entry: any) => getLedgerName(entry.ledgerId ?? entry.ledger_id))
+      .map((entry: any) =>
+        getLedgerName(
+          entry.ledgerId ?? entry.ledger_id,
+          entry.ledger_name ?? entry.ledgerName
+        )
+      )
       .join(", ");
   };
 

@@ -133,7 +133,7 @@ router.get('/form', async (req, res) => {
       const [expenseRows] = await db.query(
         `SELECT SUM(ve.amount) as totalOtherExpenses
          FROM voucher_main vm
-         JOIN voucher_entries ve ON vm.id = ve.voucher_id
+         JOIN voucher_entries ve ON vm.id = ve.voucher_id AND ve.voucher_type = vm.voucher_type
          WHERE vm.company_id = ? AND vm.date >= ? AND vm.date <= ?
            AND vm.voucher_type IN ('payment', 'journal')
            AND ve.entry_type = 'debit'`,
@@ -148,7 +148,7 @@ router.get('/form', async (req, res) => {
       const [depRows] = await db.query(
         `SELECT SUM(ve.amount) as depreciation
          FROM voucher_main vm
-         JOIN voucher_entries ve ON vm.id = ve.voucher_id
+         JOIN voucher_entries ve ON vm.id = ve.voucher_id AND ve.voucher_type = vm.voucher_type
          JOIN ledgers l ON ve.ledger_id = l.id
          WHERE vm.company_id = ? AND vm.date >= ? AND vm.date <= ?
            AND LOWER(l.name) LIKE '%depreciation%'`,

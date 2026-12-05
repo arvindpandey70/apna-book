@@ -34,7 +34,7 @@ router.get('/api/cash-flow', async (req, res) => {
       SUM(CASE WHEN vm.voucher_type IN (?) AND ve.entry_type = 'debit' THEN ve.amount ELSE 0 END) AS totalInflow,
       SUM(CASE WHEN vm.voucher_type IN (?) AND ve.entry_type = 'credit' THEN ve.amount ELSE 0 END) AS totalOutflow
     FROM voucher_main vm
-    JOIN voucher_entries ve ON vm.id = ve.voucher_id
+    JOIN voucher_entries ve ON vm.id = ve.voucher_id AND ve.voucher_type = vm.voucher_type
     WHERE
       vm.company_id = ? AND vm.owner_type = ? AND vm.owner_id = ?
       AND vm.date BETWEEN ? AND ?
@@ -166,7 +166,7 @@ const outflowPlaceholders = outflowTypes.map(() => '?').join(',');
 const inflowQuery = `
   SELECT lg.name as account_name, SUM(ve.amount) as total_amount
   FROM voucher_entries ve
-  JOIN voucher_main vm ON ve.voucher_id = vm.id
+  JOIN voucher_main vm ON ve.voucher_id = vm.id AND ve.voucher_type = vm.voucher_type
   JOIN ledgers lg ON ve.ledger_id = lg.id
   WHERE vm.voucher_type IN (${inflowPlaceholders})
     AND ve.entry_type = 'debit'
@@ -178,7 +178,7 @@ const inflowQuery = `
 const outflowQuery = `
   SELECT lg.name as account_name, SUM(ve.amount) as total_amount
   FROM voucher_entries ve
-  JOIN voucher_main vm ON ve.voucher_id = vm.id
+  JOIN voucher_main vm ON ve.voucher_id = vm.id AND ve.voucher_type = vm.voucher_type
   JOIN ledgers lg ON ve.ledger_id = lg.id
   WHERE vm.voucher_type IN (${outflowPlaceholders})
     AND ve.entry_type = 'credit'

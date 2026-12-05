@@ -71,7 +71,7 @@ router.get('/api/stock-summary', async (req, res) => {
 FROM stock_items si
 LEFT JOIN voucher_entries ve ON ve.item_id IS NULL OR 1=1 -- exclude this from quantity sum
 LEFT JOIN sales_voucher_items svi ON svi.voucherId = ve.voucher_id AND svi.itemId = si.id
-LEFT JOIN voucher_main vm ON vm.id = ve.voucher_id
+LEFT JOIN voucher_main vm ON vm.id = ve.voucher_id AND ve.voucher_type = vm.voucher_type
 WHERE vm.date BETWEEN ? AND ?
   AND vm.company_id = ?
   AND vm.owner_type = ?

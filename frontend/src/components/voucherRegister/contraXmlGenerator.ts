@@ -33,7 +33,7 @@ export const generateBulkContraXmlContent = (vouchersData: any[], companyName: s
     entries.forEach((entry: any) => {
       const isDebit = entry.type === "debit";
       const ledger = ledgers.find((l: any) => String(l.id) === String(entry.ledgerId || entry.ledger_id));
-      const ledgerName = ledger?.name || "Unknown Ledger";
+      const ledgerName = ledger?.name || entry.ledger_name || entry.ledgerName || "Unknown Ledger";
       const amount = Number(entry.amount) || 0;
       
       ledgerEntriesXml += `

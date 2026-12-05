@@ -1,5 +1,6 @@
 const db = require("../db");
 const { generateVoucherNumber } = require("./generateVoucherNumber");
+const { deleteEntriesFor } = require("./voucherEntryScope");
 
 /**
  * Ensure the sync audit table and tracking columns exist in the database.
@@ -707,7 +708,7 @@ async function deleteSyncedPurchaseVoucher(salesVoucherId, sourceCompanyId) {
       // Delete items
       await db.execute("DELETE FROM purchase_voucher_items WHERE voucherId = ?", [pvId]).catch(() => {});
       // Delete entries
-      await db.execute("DELETE FROM voucher_entries WHERE voucher_id = ?", [pvId]).catch(() => {});
+      await deleteEntriesFor(db, pvId, "purchase").catch(() => {});
       // Delete voucher
       await db.execute("DELETE FROM purchase_vouchers WHERE id = ?", [pvId]).catch(() => {});
       // Delete sync record

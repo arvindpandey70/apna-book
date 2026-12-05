@@ -178,16 +178,25 @@ const CreditNoteRegister: React.FC = () => {
     fetchLedgers();
   }, []);
 
-  const getLedgerName = (ledgerId?: number | string) => {
+  const getLedgerName = (ledgerId?: number | string, storedName?: string) => {
+    const ledger = ledgerId
+      ? ledgers.find((l) => String(l.id) === String(ledgerId))
+      : undefined;
+    if (ledger?.name) return ledger.name;
+    const saved = storedName ? String(storedName).trim() : "";
+    if (saved) return saved;
     if (!ledgerId) return "Unknown Ledger (-)";
-
-    const ledger = ledgers.find((l) => String(l.id) === String(ledgerId));
-
-    return ledger ? ledger.name : `Unknown Ledger (${ledgerId})`;
+    return `Unknown Ledger (${ledgerId})`;
   };
   const getParticulars = (voucher: VoucherEntry): string => {
     return voucher.entries
-      .map((entry) => getLedgerName(entry.ledger_id ?? entry.ledgerId))
+      .map((entry) =>
+        getLedgerName(
+          entry.ledger_id ?? entry.ledgerId,
+          (entry as { ledger_name?: string; ledgerName?: string }).ledger_name ??
+            (entry as { ledgerName?: string }).ledgerName
+        )
+      )
       .join(", ");
   };
 

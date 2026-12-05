@@ -1296,7 +1296,7 @@ router.get("/trading-account", async (req, res) => {
       const [entries] = await db.execute(
         `SELECT SUM(CASE WHEN entry_type = 'debit' THEN amount ELSE -amount END) AS balance
          FROM voucher_entries ve
-         JOIN voucher_main v ON ve.voucher_id = v.id
+         JOIN voucher_main v ON ve.voucher_id = v.id AND ve.voucher_type = v.voucher_type
          WHERE ve.ledger_id = ? AND v.company_id = ? AND v.owner_type = ? AND v.owner_id = ?
          ${year ? "AND YEAR(v.date) = ?" : ""}`,
         year ? [ledger.id, company_id, owner_type, owner_id, year] : [ledger.id, company_id, owner_type, owner_id]

@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db');
 const authMiddleware = require('../middlewares/authMiddleware');
+const { deleteEntriesFor } = require('../utils/voucherEntryScope');
 
 // Get all traders (employees from tbemployees) with their details and company counts
 router.get('/', authMiddleware, async (req, res) => {
@@ -356,13 +357,7 @@ const deleteOwnedEntries = async (conn, companyId, source, ids) => {
         await conn.query(`DELETE FROM sales_voucher_items WHERE voucherId IN (?)`, [found]);
         if (numbers.length) await conn.query(`DELETE FROM sale_history WHERE voucherNumber IN (?)`, [numbers]);
         if (accountingIds.length) {
-            await conn.query(
-                `DELETE FROM voucher_entries
-                 WHERE voucher_id IN (?)
-                   AND voucher_id NOT IN (SELECT id FROM voucher_main)
-                   AND voucher_id NOT IN (SELECT id FROM purchase_vouchers)`,
-                [accountingIds]
-            );
+            await deleteEntriesFor(conn, accountingIds, "sales");
         }
         await conn.query(`DELETE FROM sales_vouchers WHERE company_id = ? AND id IN (?)`, [companyId, found]);
         return found.length;
@@ -382,13 +377,7 @@ const deleteOwnedEntries = async (conn, companyId, source, ids) => {
             await conn.query(`DELETE FROM purchase_history WHERE companyId = ? AND voucherNumber IN (?)`, [String(companyId), numbers]);
         }
         if (accountingIds.length) {
-            await conn.query(
-                `DELETE FROM voucher_entries
-                 WHERE voucher_id IN (?)
-                   AND voucher_id NOT IN (SELECT id FROM voucher_main)
-                   AND voucher_id NOT IN (SELECT id FROM sales_vouchers)`,
-                [accountingIds]
-            );
+            await deleteEntriesFor(conn, accountingIds, "purchase");
         }
         await conn.query(`DELETE FROM purchase_vouchers WHERE company_id = ? AND id IN (?)`, [companyId, found]);
         return found.length;
@@ -402,10 +391,9 @@ const deleteOwnedEntries = async (conn, companyId, source, ids) => {
         const found = rows.map((row) => row.id);
         if (!found.length) return 0;
         await conn.query(
-            `DELETE FROM voucher_entries
-             WHERE voucher_id IN (?)
-               AND voucher_id NOT IN (SELECT id FROM sales_vouchers)
-               AND voucher_id NOT IN (SELECT id FROM purchase_vouchers)`,
+            `DELETE ve FROM voucher_entries ve
+             JOIN voucher_main vm ON vm.id = ve.voucher_id AND ve.voucher_type = vm.voucher_type
+             WHERE vm.id IN (?)`,
             [found]
         );
         await conn.query(`DELETE FROM voucher_main WHERE company_id = ? AND id IN (?)`, [companyId, found]);

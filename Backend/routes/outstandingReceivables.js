@@ -80,7 +80,7 @@ function toInt(v, def = 0) {
 //         SUM(CASE WHEN ve.entry_type = 'debit' THEN ve.amount ELSE 0 END) -
 //         SUM(CASE WHEN ve.entry_type = 'credit' THEN ve.amount ELSE 0 END) AS amount
 //       FROM voucher_main vm
-//       JOIN voucher_entries ve ON ve.voucher_id = vm.id
+//       JOIN voucher_entries ve ON ve.voucher_id = vm.id AND ve.voucher_type = vm.voucher_type
 //       WHERE vm.voucher_type LIKE '%sale%'
 //         AND vm.company_id = ?
 //         AND vm.owner_type = ?

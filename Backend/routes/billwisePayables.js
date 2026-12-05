@@ -83,7 +83,7 @@ router.get('/api/billwise-payables', async (req, res) => {
       SELECT ve.voucher_id AS voucherId, ve.ledger_id AS supplierId,
         SUM(CASE WHEN ve.entry_type = 'debit' THEN ve.amount ELSE 0 END) AS paidAmount
       FROM voucher_entries ve
-      JOIN voucher_main vm ON ve.voucher_id = vm.id
+      JOIN voucher_main vm ON ve.voucher_id = vm.id AND ve.voucher_type = vm.voucher_type
       WHERE vm.voucher_type IN ('payment', 'receipt', 'contra', 'journal')
       AND ve.ledger_id IN (?)
       AND vm.company_id = ? AND vm.owner_type = ? AND vm.owner_id = ?
