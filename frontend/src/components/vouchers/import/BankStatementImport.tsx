@@ -492,6 +492,20 @@ const BankStatementImport: React.FC = () => {
     }
   };
 
+  const parseAmountCell = (raw: string): number => {
+    if (!raw) return 0;
+    const matches = String(raw).match(
+      /\d{1,3}(?:,\d{2})*,\d{3}(?:\.\d{1,2})?|\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?/g
+    );
+    if (!matches || matches.length === 0) {
+      const digits = String(raw).replace(/[^\d.]/g, "");
+      const value = Number(digits);
+      return Number.isFinite(value) ? value : 0;
+    }
+    const value = Number(matches[0].replace(/,/g, ""));
+    return Number.isFinite(value) ? value : 0;
+  };
+
   const detectDate = (str: string): boolean => {
     if (!str) return false;
     return extractDateString(str) !== "";
@@ -500,37 +514,19 @@ const BankStatementImport: React.FC = () => {
   const isStartOfDate = (str: string): boolean => {
     if (!str) return false;
     const clean = str.trim().toLowerCase();
-
-    // E.g. "10 Feb", "09/02", "10-02"
-    const months = [
-      "jan",
-      "feb",
-      "mar",
-      "apr",
-      "may",
-      "jun",
-      "jul",
-      "aug",
-      "sep",
-      "oct",
-      "nov",
-      "dec",
-    ];
-    const hasMonth = months.some((m) => clean.includes(m));
-
-    // Match day/month formats: e.g. "10/02", "10-02", "10.02" or "10 Feb"
-    const hasDigits = /\d+/.test(clean);
-    const hasSeparators =
-      clean.includes("/") || clean.includes("-") || clean.includes(".");
-
-    if (hasDigits && (hasMonth || hasSeparators)) {
-      // Ensure it's not JUST a 4-digit year (like "2026")
-      const isJustYear = /^\d{4}$/.test(clean);
-      if (!isJustYear) {
-        return true;
-      }
+    // Amounts such as 58,84,667.96 are not dates
+    if (/,/.test(clean)) return false;
+    if (/\bto\b/.test(clean) && (clean.match(/\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}/g) || []).length >= 2) {
+      return false;
     }
-    return false;
+    if (/\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}/.test(clean)) return true;
+    if (/\b\d{1,2}[-/.]\d{1,2}\b/.test(clean)) return true;
+
+    const months = [
+      "jan", "feb", "mar", "apr", "may", "jun",
+      "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    return months.some((m) => clean.includes(m)) && /\d/.test(clean);
   };
 
   const detectDuplicates = (
@@ -1139,6 +1135,7 @@ const BankStatementImport: React.FC = () => {
 
     let activeColumnCoords: any = null;
     let currentTxn: any = null;
+    let carriedMode = "";
 
     for (let p = 0; p < pagesData.length; p++) {
       const { textContent } = pagesData[p];
@@ -1187,6 +1184,7 @@ const BankStatementImport: React.FC = () => {
       });
 
       let headerRowIndex = -1;
+      let headerSpan = 1;
       let pageColumnCoords = {
         date: -1,
         particulars: -1,
@@ -1196,9 +1194,8 @@ const BankStatementImport: React.FC = () => {
         balance: -1,
       };
 
-      for (let r = 0; r < Math.min(80, rowsByY.length); r++) {
-        const row = rowsByY[r];
-        let tempCoords = {
+      const scoreHeaderItems = (items: any[]) => {
+        const tempCoords = {
           date: -1,
           particulars: -1,
           refNo: -1,
@@ -1206,8 +1203,7 @@ const BankStatementImport: React.FC = () => {
           credit: -1,
           balance: -1,
         };
-
-        row.items.forEach((item) => {
+        items.forEach((item) => {
           const center = item.x + item.width / 2;
           const text = item.text.toLowerCase().replace(/[^a-z0-9]/g, "");
           if (text.includes("date") || text === "dt") {
@@ -1254,17 +1250,40 @@ const BankStatementImport: React.FC = () => {
             tempCoords.refNo = center;
           }
         });
-
-        if (
+        const score = Object.values(tempCoords).filter((v) => v !== -1).length;
+        const ok =
           tempCoords.date !== -1 &&
           tempCoords.particulars !== -1 &&
           (tempCoords.debit !== -1 ||
             tempCoords.credit !== -1 ||
-            tempCoords.balance !== -1)
-        ) {
-          headerRowIndex = r;
-          pageColumnCoords = tempCoords;
-          break;
+            tempCoords.balance !== -1);
+        return { ok, score, tempCoords };
+      };
+
+      let bestScore = -1;
+      for (let r = 0; r < Math.min(80, rowsByY.length); r++) {
+        const candidates = [
+          { result: scoreHeaderItems(rowsByY[r].items), span: 1 },
+        ];
+        if (r + 1 < rowsByY.length) {
+          candidates.push({
+            result: scoreHeaderItems(
+              rowsByY[r].items.concat(rowsByY[r + 1].items)
+            ),
+            span: 2,
+          });
+        }
+        for (const candidate of candidates) {
+          if (!candidate.result.ok) continue;
+          if (
+            candidate.result.score > bestScore ||
+            (candidate.result.score === bestScore && candidate.span < headerSpan)
+          ) {
+            bestScore = candidate.result.score;
+            headerRowIndex = r;
+            headerSpan = candidate.span;
+            pageColumnCoords = candidate.result.tempCoords;
+          }
         }
       }
 
@@ -1284,13 +1303,29 @@ const BankStatementImport: React.FC = () => {
       }
 
       const coords = activeColumnCoords;
-      const startIdx = headerRowIndex !== -1 ? headerRowIndex + 1 : 0;
+      const startIdx = headerRowIndex !== -1 ? headerRowIndex + headerSpan : 0;
 
       if (!coords || coords.date === -1) {
         continue;
       }
 
       const getClosestColumn = (item: any) => {
+        const text = String(item.text || "").trim();
+        // SBI wraps a name fragment at the left of the description column.
+        // Its centre sits closer to Value Date than to the Description header, so keep it in particulars.
+        if (
+          text.length <= 5 &&
+          /^[A-Za-z]+$/.test(text) &&
+          coords.particulars !== -1 &&
+          coords.date !== -1
+        ) {
+          const refEdge = coords.refNo === -1 ? coords.particulars + 140 : coords.refNo;
+          const bandStart = (coords.date + coords.particulars) / 2 - 20;
+          if (item.x > bandStart && item.x < refEdge - 15) {
+            return "particulars";
+          }
+        }
+
         let closestCol = "";
         let minDiff = Infinity;
         const itemCenter = item.x + item.width / 2;
@@ -1314,19 +1349,6 @@ const BankStatementImport: React.FC = () => {
           .join(" ")
           .toLowerCase();
 
-        if (
-          rowString.includes("transaction total") ||
-          rowString.includes("closing balance") ||
-          rowString.includes("legends used") ||
-          rowString.includes("page ") ||
-          rowString.includes("end of statement") ||
-          rowString.includes("statement between") ||
-          rowString.includes("charge statement") ||
-          rowString.includes("total charges")
-        ) {
-          break;
-        }
-
         const rowData = {
           date: "",
           particulars: "",
@@ -1347,6 +1369,62 @@ const BankStatementImport: React.FC = () => {
           }
         });
 
+        const compactRow = rowString.replace(/[^a-z]/g, "");
+        const headerHits = [
+          "postdate",
+          "valuedate",
+          "description",
+          "chequeno",
+          "referenceno",
+          "debit",
+          "credit",
+          "balance",
+        ].filter((key) => compactRow.includes(key)).length;
+        const isNoiseRow =
+          rowString.includes("transaction total") ||
+          rowString.includes("closing balance") ||
+          rowString.includes("opening balance") ||
+          rowString.includes("brought forward") ||
+          rowString.includes("legends used") ||
+          rowString.includes("end of statement") ||
+          rowString.includes("statement summary") ||
+          rowString.includes("statement between") ||
+          rowString.includes("charge statement") ||
+          rowString.includes("total charges") ||
+          rowString.includes("total debits") ||
+          rowString.includes("total credits") ||
+          rowString.includes("dr count") ||
+          rowString.includes("cr count") ||
+          rowString.includes("page no") ||
+          rowString.includes("in case your account") ||
+          rowString.includes("letter of authority") ||
+          rowString.includes("other account holder") ||
+          rowString.includes("last transaction");
+        const isDateRange = /\bto\b/.test(rowData.date) || /\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\s+to\s+\d{1,2}[-/.]\d{1,2}/i.test(rowString);
+        const dateIsAmount =
+          /,\d/.test(rowData.date) &&
+          !/\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}/.test(rowData.date);
+        if (
+          isDateRange ||
+          isNoiseRow ||
+          dateIsAmount ||
+          (headerHits >= 2 && !isStartOfDate(rowData.date))
+        ) {
+          continue;
+        }
+
+        const modeOnly =
+          /^(dep tfr|remt thru chq|cas cash cheque)$/i.test(
+            rowData.particulars.trim()
+          ) &&
+          !rowData.debit &&
+          !rowData.credit &&
+          !isStartOfDate(rowData.date);
+        if (modeOnly) {
+          carriedMode = rowData.particulars.trim();
+          continue;
+        }
+
         if (isStartOfDate(rowData.date)) {
           if (currentTxn) {
             const rawDetails = currentTxn.Particulars || "";
@@ -1359,17 +1437,21 @@ const BankStatementImport: React.FC = () => {
               name: extractedParty,
               Particulars: extractedParty,
               Narration: "",
-              Debit: Number(currentTxn.Debit.replace(/[^\d.]/g, "")) || 0,
-              Credit: Number(currentTxn.Credit.replace(/[^\d.]/g, "")) || 0,
+              Debit: parseAmountCell(currentTxn.Debit),
+              Credit: parseAmountCell(currentTxn.Credit),
               Balance: currentTxn.Balance,
               "Reference number": currentTxn.refNo,
               chequeNumber: currentTxn.refNo,
             });
           }
+          const particulars = carriedMode
+            ? `${carriedMode} ${rowData.particulars}`.trim()
+            : rowData.particulars;
+          carriedMode = "";
           currentTxn = {
             Date: rowData.date,
-            Particulars: rowData.particulars,
-            Narration: rowData.particulars,
+            Particulars: particulars,
+            Narration: particulars,
             Debit: rowData.debit,
             Credit: rowData.credit,
             Balance: rowData.balance,
@@ -1422,8 +1504,8 @@ const BankStatementImport: React.FC = () => {
         name: extractedParty,
         Particulars: extractedParty,
         Narration: "",
-        Debit: Number(currentTxn.Debit.replace(/[^\d.]/g, "")) || 0,
-        Credit: Number(currentTxn.Credit.replace(/[^\d.]/g, "")) || 0,
+        Debit: parseAmountCell(currentTxn.Debit),
+        Credit: parseAmountCell(currentTxn.Credit),
         Balance: currentTxn.Balance,
         "Reference number": currentTxn.refNo,
         chequeNumber: currentTxn.refNo,
@@ -1598,23 +1680,52 @@ const BankStatementImport: React.FC = () => {
     const parsedRows: any[] = [];
     const dateRegex =
       /(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{1,2}[-/][a-zA-Z]{3,9}[-/]\d{2,4}|\d{1,2}\s+[a-zA-Z]{3,9}\s+\d{2,4}|\d{4}[-/.]\d{1,2}[-/.]\d{1,2})/;
+    const txnStartRegex = /^(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})\b/;
+    const amountRegex =
+      /\d{1,3}(?:,\d{2})*,\d{3}(?:\.\d{2})?|\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d+(?:\.\d{2})/g;
 
+    const blocks: string[] = [];
+    let currentBlock = "";
     lines.forEach((line) => {
       const cleanLine = line.trim();
       if (!cleanLine) return;
+      const startsTxn =
+        txnStartRegex.test(cleanLine) && !/\bto\b/i.test(cleanLine);
+      if (startsTxn) {
+        if (currentBlock) blocks.push(currentBlock);
+        currentBlock = cleanLine;
+      } else if (currentBlock) {
+        currentBlock += " " + cleanLine;
+      }
+    });
+    if (currentBlock) blocks.push(currentBlock);
 
+    const txnIsCredit = (text: string): boolean => {
+      if (
+        /REMT|CASH\s+CHEQUE|CAS\s+CASH|UPI\s*\/\s*DR|WITHDRAWAL|\bWDL\b/i.test(
+          text
+        )
+      ) {
+        return false;
+      }
+      if (/DEP\s+TFR|UPI\s*\/\s*CR|CASH\s+DEPOSIT/i.test(text)) return true;
+      const withoutBalanceFlag = text.replace(/\d[\d,]*\.\d{2}\s*CR\b/gi, "");
+      return /deposit|received|refund|interest/i.test(withoutBalanceFlag);
+    };
+
+    blocks.forEach((cleanLine) => {
       const dateMatch = cleanLine.match(dateRegex);
       if (!dateMatch) return;
 
       const dateStr = dateMatch[1];
       const dateIndex = cleanLine.indexOf(dateStr);
-      const afterDate = cleanLine.substring(dateIndex + dateStr.length).trim();
+      let afterDate = cleanLine.substring(dateIndex + dateStr.length).trim();
+      afterDate = afterDate
+        .replace(/^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\s*/, "")
+        .trim();
       if (!afterDate) return;
 
-      // Extract numeric amounts at the end of the line (requiring decimals to avoid matching branch codes/account numbers)
-      const numberRegex = /(-?\d{1,3}(?:,\d{3})*(?:\.\d{2})|-?\d+(?:\.\d{2}))/g;
-      const matches = afterDate.match(numberRegex);
-
+      const matches = afterDate.match(amountRegex);
       if (!matches || matches.length < 1) return;
 
       const amounts = matches.map((m) => m.replace(/,/g, ""));
@@ -1629,8 +1740,17 @@ const BankStatementImport: React.FC = () => {
       let balance = "";
       let refNo = "";
 
+      const utrMatch = cleanLine.match(/\b([A-Z]{4}R\d{10,})\b/i);
+      const chequeMatch = cleanLine.match(/\b(\d{6})\b/);
       const refMatch = particulars.match(/\b(\d{8,18})\b/);
-      if (refMatch) {
+      if (utrMatch) {
+        refNo = utrMatch[1];
+      } else if (
+        chequeMatch &&
+        /REMT|CASH\s+CHEQUE|CHQ/i.test(cleanLine)
+      ) {
+        refNo = chequeMatch[1];
+      } else if (refMatch) {
         refNo = refMatch[1];
       }
 
@@ -1651,14 +1771,7 @@ const BankStatementImport: React.FC = () => {
       } else if (amounts.length === 2) {
         const val1 = Number(amounts[amounts.length - 2]);
         const val2 = amounts[amounts.length - 1];
-        const lowerLine = cleanLine.toLowerCase();
-        const isCredit =
-          lowerLine.includes("cr") ||
-          lowerLine.includes("deposit") ||
-          lowerLine.includes("received") ||
-          lowerLine.includes("refund") ||
-          lowerLine.includes("interest");
-        if (isCredit) {
+        if (txnIsCredit(cleanLine)) {
           credit = val1;
         } else {
           debit = val1;
@@ -1666,19 +1779,14 @@ const BankStatementImport: React.FC = () => {
         balance = val2;
       } else if (amounts.length === 1) {
         const val1 = Number(amounts[0]);
-        const lowerLine = cleanLine.toLowerCase();
-        const isCredit =
-          lowerLine.includes("cr") ||
-          lowerLine.includes("deposit") ||
-          lowerLine.includes("received") ||
-          lowerLine.includes("refund") ||
-          lowerLine.includes("interest");
-        if (isCredit) {
+        if (txnIsCredit(cleanLine)) {
           credit = val1;
         } else {
           debit = val1;
         }
       }
+
+      if (!particulars && debit === 0 && credit === 0) return;
 
       parsedRows.push({
         date: dateStr,
