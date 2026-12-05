@@ -191,7 +191,7 @@ export const generateBulkSalesXmlContent = (vouchersData: any[], companyName: st
         // Accounting Invoice mode: Use accEntries directly
         accEntries.forEach((entry: any) => {
             const l = ledgers.find((ld: any) => String(ld.id) === String(entry.ledgerId));
-            const lName = l?.name || "Unknown Ledger";
+            const lName = l?.name || entry.ledger_name || entry.ledgerName || "Unknown Ledger";
             if (lName === partyName) return; // Party is already handled
 
             const isDebit = entry.entryType === 'debit' || entry.type === 'debit';

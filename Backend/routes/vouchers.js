@@ -4,18 +4,12 @@ const db = require("../db"); // mysql2/promise pool
 
 const { getFinancialYear } = require("../utils/financialYear");
 const { generateVoucherNumber, renumberVouchers } = require("../utils/generateVoucherNumber");
-const { separateVoucherEntries } = require("../utils/separateVoucherEntries");
-
-let separateEntriesPromise = null;
-function ensureVoucherEntriesSeparated() {
-  if (!separateEntriesPromise) {
-    separateEntriesPromise = separateVoucherEntries().catch((error) => {
-      separateEntriesPromise = null;
-      console.error("Failed to separate shared voucher entries:", error.message);
-    });
-  }
-  return separateEntriesPromise;
-}
+const {
+  assertLedgersInCompany,
+  tagNewEntries,
+  deleteEntriesFor,
+  normalizeEntryType,
+} = require("../utils/voucherEntryScope");
 
 router.post("/", async (req, res) => {
   let {
@@ -30,8 +24,6 @@ router.post("/", async (req, res) => {
     owner_id,
     companyId,
   } = req.body;
-
-  entries = entries.filter((entry) => Number(entry.ledgerId) > 0);
 
   // REQUIRED validation
   if (
@@ -57,6 +49,19 @@ router.post("/", async (req, res) => {
       bankName: e.bankName || null,
       chequeNumber: e.chequeNumber || null,
       costCentreId: e.costCentreId || null,
+    });
+  }
+
+  try {
+    await assertLedgersInCompany(
+      db,
+      entries.map((e) => e.ledgerId),
+      companyId
+    );
+  } catch (err) {
+    return res.status(err.status || 400).json({
+      success: false,
+      message: err.message,
     });
   }
 
@@ -111,18 +116,19 @@ router.post("/", async (req, res) => {
       e.bankName || null,
       e.chequeNumber || null,
       e.costCentreId || null,
-      type,
     ]);
 
     await conn.query(
       `
       INSERT INTO voucher_entries
       (voucher_id, ledger_id, ledger_name, amount, entry_type,
-       narration, bank_name, cheque_number, cost_centre_id, voucher_type)
+       narration, bank_name, cheque_number, cost_centre_id)
       VALUES ?
       `,
       [entryValues]
     );
+
+    await tagNewEntries(conn, voucherId, type);
 
     await conn.commit();
     conn.release();
@@ -197,7 +203,6 @@ router.get("/", async (req, res) => {
   }
 
   try {
-    await ensureVoucherEntriesSeparated();
     // Create ledger_name column if missing (without IF NOT EXISTS for full support)
     await db
       .query(
@@ -213,7 +218,8 @@ router.get("/", async (req, res) => {
         v.voucher_number AS number, 
         v.voucher_type AS type, 
         v.date, 
-        v.reference_no, 
+        v.reference_no,
+        v.reference_no AS referenceNo,
         v.narration,
         v.supplier_invoice_date,
         v.due_date,
@@ -263,23 +269,15 @@ router.get("/", async (req, res) => {
           e.cost_centre_id
         FROM voucher_entries e
         WHERE e.voucher_id IN (${placeholders})
-          AND (
-            e.voucher_type = ?
-            OR (
-              (e.voucher_type IS NULL OR e.voucher_type = '' OR e.voucher_type = 'accounting')
-              AND NOT EXISTS (
-                SELECT 1 FROM purchase_vouchers pv
-                WHERE pv.id = e.voucher_id AND LOWER(pv.mode) = 'accounting-invoice'
-              )
-              AND NOT EXISTS (
-                SELECT 1 FROM sales_vouchers sv
-                WHERE sv.id = e.voucher_id AND LOWER(sv.mode) = 'accounting-invoice'
-              )
-            )
+          AND e.voucher_type = ?
+          AND NOT EXISTS (
+            SELECT 1 FROM ledgers l
+            WHERE l.id = e.ledger_id
+              AND l.company_id NOT IN (?, 0)
           )
         ORDER BY e.id
         `,
-        [...voucherIds, voucherType]
+        [...voucherIds, normalizeEntryType(voucherType), Number(company_id)]
       );
 
       entries = entryRows;
@@ -315,7 +313,6 @@ router.delete("/:id", async (req, res) => {
       return res.status(400).json({ message: "id is required" });
     }
 
-    await ensureVoucherEntriesSeparated();
     await conn.beginTransaction();
 
     // 1️⃣ Get voucher details before deletion
@@ -342,25 +339,7 @@ router.delete("/:id", async (req, res) => {
     const parts = deletedNumber.split("/");
     if (parts.length < 3) {
       // Normal delete if format is unexpected
-      await conn.execute(
-        `DELETE FROM voucher_entries
-         WHERE voucher_id = ?
-           AND (
-             voucher_type = ?
-             OR (
-               (voucher_type IS NULL OR voucher_type = '' OR voucher_type = 'accounting')
-               AND NOT EXISTS (
-                 SELECT 1 FROM purchase_vouchers pv
-                 WHERE pv.id = voucher_entries.voucher_id AND LOWER(pv.mode) = 'accounting-invoice'
-               )
-               AND NOT EXISTS (
-                 SELECT 1 FROM sales_vouchers sv
-                 WHERE sv.id = voucher_entries.voucher_id AND LOWER(sv.mode) = 'accounting-invoice'
-               )
-             )
-           )`,
-        [id, voucher_type]
-      );
+      await deleteEntriesFor(conn, id, voucher_type);
       await conn.execute("DELETE FROM voucher_main WHERE id = ?", [id]);
       await conn.commit();
       return res.json({ success: true, message: "Voucher deleted successfully" });
@@ -370,26 +349,8 @@ router.delete("/:id", async (req, res) => {
     const fy = parts[1];
     const deletedSeq = parseInt(parts[2]);
 
-    // 2️⃣ Delete current voucher and entries
-    await conn.execute(
-      `DELETE FROM voucher_entries
-       WHERE voucher_id = ?
-         AND (
-           voucher_type = ?
-           OR (
-             (voucher_type IS NULL OR voucher_type = '' OR voucher_type = 'accounting')
-             AND NOT EXISTS (
-               SELECT 1 FROM purchase_vouchers pv
-               WHERE pv.id = voucher_entries.voucher_id AND LOWER(pv.mode) = 'accounting-invoice'
-             )
-             AND NOT EXISTS (
-               SELECT 1 FROM sales_vouchers sv
-               WHERE sv.id = voucher_entries.voucher_id AND LOWER(sv.mode) = 'accounting-invoice'
-             )
-           )
-         )`,
-      [id, voucher_type]
-    );
+    // 2️⃣ Delete current voucher and entries of this voucher type only
+    await deleteEntriesFor(conn, id, voucher_type);
     await conn.execute("DELETE FROM voucher_main WHERE id = ?", [id]);
 
     // 3️⃣ Renumber all vouchers of this type and FY chronologically
@@ -585,10 +546,7 @@ router.post("/bulk-delete", async (req, res) => {
 
     // 2️⃣ Delete vouchers and related data
     if (voucherType === "sales" || voucherType === "purchase") {
-      await conn.query(
-        `DELETE FROM ${entriesTable} WHERE voucher_id IN (?) AND voucher_type = ?`,
-        [ids, voucherType]
-      );
+      await deleteEntriesFor(conn, ids, voucherType);
       if (itemsTable)
         await conn.query(`DELETE FROM ${itemsTable} WHERE voucherId IN (?)`, [
           ids,
@@ -615,10 +573,7 @@ router.post("/bulk-delete", async (req, res) => {
       await conn.query(`DELETE FROM delivery_entries WHERE delivery_item_id IN (?)`, [ids]);
       await conn.query(`DELETE FROM delivery_items WHERE id IN (?)`, [ids]);
     } else {
-      await conn.query(
-        `DELETE FROM voucher_entries WHERE voucher_id IN (?) AND voucher_type = ?`,
-        [ids, voucherType]
-      );
+      await deleteEntriesFor(conn, ids, voucherType);
       await conn.query(`DELETE FROM voucher_main WHERE id IN (?)`, [ids]);
     }
 
@@ -690,7 +645,7 @@ router.put("/:id", async (req, res) => {
   if (!id) {
     return res.status(400).json({ message: "Voucher ID is required" });
   }
-  let {
+  const {
     type,
     mode,
     date,
@@ -704,8 +659,6 @@ router.put("/:id", async (req, res) => {
     owner_type,
     owner_id,
   } = req.body;
-
-  entries = entries.filter((entry) => Number(entry.ledgerId) > 0);
 
   // FINAL merged owner values (जो भी आए use करो)
   const finalOwnerType = ownerType || owner_type;
@@ -736,7 +689,27 @@ router.put("/:id", async (req, res) => {
     entries.push(balancingEntry);
   }
 
-  await ensureVoucherEntriesSeparated();
+  let companyForLedgers = req.body.companyId || req.query.company_id || req.query.companyId;
+  if (!companyForLedgers) {
+    const [companyRows] = await db.execute(
+      "SELECT company_id FROM voucher_main WHERE id = ?",
+      [id]
+    );
+    companyForLedgers = companyRows[0]?.company_id;
+  }
+  try {
+    await assertLedgersInCompany(
+      db,
+      entries.map((entry) => entry.ledgerId),
+      companyForLedgers
+    );
+  } catch (err) {
+    return res.status(err.status || 400).json({
+      success: false,
+      message: err.message,
+    });
+  }
+
   const conn = await db.getConnection();
   await conn.beginTransaction();
 
@@ -765,27 +738,9 @@ router.put("/:id", async (req, res) => {
     );
 
     // ---------------------------------------
-    // 2️⃣ DELETE old entries
+    // 2️⃣ DELETE old entries of this voucher type only
     // ---------------------------------------
-    await conn.execute(
-      `DELETE FROM voucher_entries
-       WHERE voucher_id = ?
-         AND (
-           voucher_type = ?
-           OR (
-             (voucher_type IS NULL OR voucher_type = '' OR voucher_type = 'accounting')
-             AND NOT EXISTS (
-               SELECT 1 FROM purchase_vouchers pv
-               WHERE pv.id = voucher_entries.voucher_id AND LOWER(pv.mode) = 'accounting-invoice'
-             )
-             AND NOT EXISTS (
-               SELECT 1 FROM sales_vouchers sv
-               WHERE sv.id = voucher_entries.voucher_id AND LOWER(sv.mode) = 'accounting-invoice'
-             )
-           )
-         )`,
-      [id, type]
-    );
+    await deleteEntriesFor(conn, id, type);
 
     // ---------------------------------------
     // 3️⃣ INSERT updated entries
@@ -793,23 +748,25 @@ router.put("/:id", async (req, res) => {
     const entryValues = entries.map((entry) => [
       id,
       Number(entry.ledgerId),
+      entry.ledgerName || null,
       parseFloat(entry.amount || 0),
       entry.type || "debit",
       entry.narration || null,
       entry.bankName || null,
       entry.chequeNumber || null,
       entry.costCentreId || null,
-      type,
     ]);
 
     await conn.query(
       `
       INSERT INTO voucher_entries
-      (voucher_id, ledger_id, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id, voucher_type)
+      (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id)
       VALUES ?
       `,
       [entryValues]
     );
+
+    await tagNewEntries(conn, id, type);
 
     await conn.commit();
     conn.release();
@@ -854,7 +811,6 @@ router.get("/:id", async (req, res) => {
   }
 
   try {
-    await ensureVoucherEntriesSeparated();
     // ---------------------------------------
     // 1️⃣ Get voucher_main record
     // ---------------------------------------
@@ -871,6 +827,7 @@ router.get("/:id", async (req, res) => {
         v.date,
         v.narration,
         v.reference_no,
+        v.reference_no AS referenceNo,
         v.supplier_invoice_date,
         v.owner_type,
         v.owner_id,
@@ -896,6 +853,7 @@ router.get("/:id", async (req, res) => {
       SELECT 
         e.id,
         e.ledger_id,
+        e.ledger_name,
         e.amount,
         e.entry_type AS type,
         e.narration,
@@ -904,23 +862,15 @@ router.get("/:id", async (req, res) => {
         e.cost_centre_id
       FROM voucher_entries e
       WHERE e.voucher_id = ?
-        AND (
-          e.voucher_type = ?
-          OR (
-            (e.voucher_type IS NULL OR e.voucher_type = '' OR e.voucher_type = 'accounting')
-            AND NOT EXISTS (
-              SELECT 1 FROM purchase_vouchers pv
-              WHERE pv.id = e.voucher_id AND LOWER(pv.mode) = 'accounting-invoice'
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM sales_vouchers sv
-              WHERE sv.id = e.voucher_id AND LOWER(sv.mode) = 'accounting-invoice'
-            )
-          )
+        AND e.voucher_type = ?
+        AND NOT EXISTS (
+          SELECT 1 FROM ledgers l
+          WHERE l.id = e.ledger_id
+            AND l.company_id NOT IN (?, 0)
         )
       ORDER BY e.id ASC
       `,
-      [id, voucher.type]
+      [id, normalizeEntryType(voucher.type), Number(voucher.company_id)]
     );
 
     // ---------------------------------------

@@ -7,6 +7,7 @@ const {
   renumberVouchers,
 } = require("../utils/generateVoucherNumber");
 const { getFinancialYear } = require("../utils/financialYear");
+const { assertLedgersInCompany, tagNewEntries, deleteEntriesFor } = require("../utils/voucherEntryScope");
 
 // GET Ledgers
 router.get("/ledgers", async (req, res) => {
@@ -482,6 +483,7 @@ router.post("/", async (req, res) => {
     if (mode === "accounting-invoice") {
       const ledgerEntries = receivedEntries.filter((e) => e.ledgerId);
       if (ledgerEntries.length > 0) {
+        await assertLedgersInCompany(db, ledgerEntries.map((e) => e.ledgerId), companyId);
         const ledgerValues = ledgerEntries.map((e) => [
           voucherId,
           Number(e.ledgerId),
@@ -494,6 +496,7 @@ router.post("/", async (req, res) => {
           `INSERT INTO voucher_entries (voucher_id, ledger_id, amount, entry_type, narration) VALUES ?`,
           [ledgerValues]
         );
+        await tagNewEntries(db, voucherId, "sales");
       }
     } else {
       // DEFAULT: item-invoice
@@ -582,9 +585,9 @@ router.post("/", async (req, res) => {
   } catch (err) {
     console.error("❌ Sales voucher save failed:", err);
 
-    return res.status(500).json({
+    return res.status(err.status || 500).json({
       success: false,
-      message: "Server error",
+      message: err.status ? err.message : "Server error",
       error: err.message,
     });
   }
@@ -860,7 +863,7 @@ router.delete("/:id", async (req, res) => {
     // Delete current voucher and related data
     await conn.execute("DELETE FROM sale_history WHERE voucherNumber = ?", [deletedNumber]);
     await conn.execute("DELETE FROM sales_voucher_items WHERE voucherId = ?", [voucherId]);
-    await conn.execute("DELETE FROM voucher_entries WHERE voucher_id = ?", [voucherId]);
+    await deleteEntriesFor(conn, voucherId, "sales");
     await conn.execute("DELETE FROM sales_vouchers WHERE id = ?", [voucherId]);
 
     // 2️⃣ Renumber vouchers using shared utility
@@ -919,11 +922,12 @@ router.get("/:id", async (req, res) => {
     let entries = [];
 
     if (voucher.mode === "accounting-invoice") {
-      const [rows] = me = await db.execute(
+      const [rows] = await db.execute(
         `SELECT ve.*, l.name AS ledgerName 
          FROM voucher_entries ve 
          LEFT JOIN ledgers l ON l.id = ve.ledger_id
-         WHERE ve.voucher_id = ?`,
+         WHERE ve.voucher_id = ?
+           AND ve.voucher_type = 'sales'`,
         [voucherId]
       );
 
@@ -1169,8 +1173,21 @@ router.put("/:id", async (req, res) => {
     );
 
     // ---- 4) CLEAR OLD ROWS ----
+    if (mode === "accounting-invoice") {
+      const ledgerIds = (entries || []).filter((e) => e.ledgerId).map((e) => e.ledgerId);
+      let salesCompanyId = req.body.companyId || req.body.company_id;
+      if (!salesCompanyId) {
+        const [companyRows] = await db.execute(
+          "SELECT company_id FROM sales_vouchers WHERE id = ?",
+          [voucherId]
+        );
+        salesCompanyId = companyRows[0]?.company_id;
+      }
+      await assertLedgersInCompany(db, ledgerIds, salesCompanyId);
+    }
+
     await db.execute(`DELETE FROM sales_voucher_items WHERE voucherId = ?`, [voucherId]);
-    await db.execute(`DELETE FROM voucher_entries WHERE voucher_id = ?`, [voucherId]);
+    await deleteEntriesFor(db, voucherId, "sales");
 
     // ---- 5) INSERT NEW ROWS (BASED ON MODE) ----
     if (mode === "accounting-invoice") {
@@ -1185,6 +1202,7 @@ router.put("/:id", async (req, res) => {
         ]);
 
         await db.query(`INSERT INTO voucher_entries (voucher_id, ledger_id, amount, entry_type, narration) VALUES ?`, [ledgerValues]);
+        await tagNewEntries(db, voucherId, "sales");
       }
     } else {
       // DEFAULT: item-invoice
@@ -1246,7 +1264,7 @@ router.put("/:id", async (req, res) => {
     return res.json({ success: true, message: "Voucher updated successfully" });
   } catch (err) {
     console.error("❌ Update failed:", err);
-    return res.status(500).json({ success: false, message: err.message || "Update failed" });
+    return res.status(err.status || 500).json({ success: false, message: err.message || "Update failed" });
   }
 });
 

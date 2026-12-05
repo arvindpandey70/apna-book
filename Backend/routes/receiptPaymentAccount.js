@@ -236,7 +236,7 @@ router.get('/api/receipt-payment-account', async (req, res) => {
         vm.reference_no AS referenceNo,
         vm.narration AS voucherNarration
       FROM voucher_entries ve
-      INNER JOIN voucher_main vm ON vm.id = ve.voucher_id
+      INNER JOIN voucher_main vm ON vm.id = ve.voucher_id AND ve.voucher_type = vm.voucher_type
       WHERE ve.ledger_id IN (?)
         AND vm.company_id = ?
         AND LOWER(TRIM(vm.voucher_type)) IN ('receipt', 'payment', 'contra', 'journal')

@@ -370,6 +370,15 @@ app.get('/',(req, res)=>{
 
 
 if (require.main === module) {
+  const { repairSharedVoucherEntries } = require("./utils/voucherEntryScope");
+  repairSharedVoucherEntries()
+    .then((result) => {
+      if (result.removedForeignEntries) {
+        console.log(`Removed ${result.removedForeignEntries} voucher lines from another company`);
+      }
+    })
+    .catch((err) => console.error("Voucher entry repair failed:", err.message));
+
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
   });

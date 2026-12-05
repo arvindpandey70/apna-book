@@ -380,7 +380,7 @@ router.get('/consolidated-balance-sheet', async (req, res) => {
             SUM(CASE WHEN ve.entry_type = 'debit' THEN ve.amount ELSE 0 END) AS debit,
             SUM(CASE WHEN ve.entry_type = 'credit' THEN ve.amount ELSE 0 END) AS credit
           FROM voucher_entries ve
-          JOIN voucher_main vm ON ve.voucher_id = vm.id
+          JOIN voucher_main vm ON ve.voucher_id = vm.id AND ve.voucher_type = vm.voucher_type
           WHERE ve.ledger_id IN (${ledgerPlaceholders}) ${voucherDateFilter}
           GROUP BY ve.ledger_id
 
@@ -454,7 +454,7 @@ router.get('/consolidated-balance-sheet', async (req, res) => {
       // Get net profit/loss from localStorage values (stored in voucher_entries narration)
       const [transferredEntries] = await connection.query(
         `SELECT ve.narration FROM voucher_entries ve
-         JOIN voucher_main vm ON ve.voucher_id = vm.id
+         JOIN voucher_main vm ON ve.voucher_id = vm.id AND ve.voucher_type = vm.voucher_type
          WHERE (ve.narration LIKE 'PROFIT_TR:%' OR ve.narration LIKE 'LOSS_TR:%')
          AND vm.company_id = ? ${voucherDateFilter}`,
         [company.id, ...voucherDateParams]
@@ -484,7 +484,7 @@ router.get('/consolidated-balance-sheet', async (req, res) => {
       const [[expensesResult]] = await connection.query(
         `SELECT COALESCE(SUM(ve.amount), 0) AS total
          FROM voucher_entries ve
-         JOIN voucher_main vm ON ve.voucher_id = vm.id
+         JOIN voucher_main vm ON ve.voucher_id = vm.id AND ve.voucher_type = vm.voucher_type
          JOIN ledgers l ON ve.ledger_id = l.id
          JOIN ledger_groups g ON l.group_id = g.id
          WHERE l.company_id = ? 

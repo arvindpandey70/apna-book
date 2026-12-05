@@ -366,7 +366,7 @@ router.get("/api/group", async (req, res) => {
           END AS credit
 
         FROM voucher_entries ve
-        JOIN voucher_main vm ON vm.id = ve.voucher_id
+        JOIN voucher_main vm ON vm.id = ve.voucher_id AND ve.voucher_type = vm.voucher_type
 
         WHERE ve.ledger_id IN (?)
           AND vm.voucher_type IN ('journal','contra','payment','receipt')
@@ -394,7 +394,7 @@ router.get("/api/group", async (req, res) => {
           END AS credit
 
         FROM voucher_entries ve
-        JOIN purchase_vouchers pv ON pv.id = ve.voucher_id
+        JOIN purchase_vouchers pv ON pv.id = ve.voucher_id AND ve.voucher_type = 'purchase'
 
         WHERE ve.ledger_id IN (?)
           AND pv.company_id = ?
@@ -421,7 +421,7 @@ router.get("/api/group", async (req, res) => {
           END AS credit
 
         FROM voucher_entries ve
-        JOIN sales_vouchers sv ON sv.id = ve.voucher_id
+        JOIN sales_vouchers sv ON sv.id = ve.voucher_id AND ve.voucher_type = 'sales'
 
         WHERE ve.ledger_id IN (?)
           AND sv.company_id = ?
@@ -683,7 +683,7 @@ router.get("/api/capital-movements", async (req, res) => {
          SUM(CASE WHEN ve.entry_type = 'debit' THEN ve.amount ELSE 0 END) AS debit,
          SUM(CASE WHEN ve.entry_type = 'credit' THEN ve.amount ELSE 0 END) AS credit
        FROM voucher_entries ve
-       JOIN voucher_main vm ON vm.id = ve.voucher_id
+       JOIN voucher_main vm ON vm.id = ve.voucher_id AND ve.voucher_type = vm.voucher_type
        WHERE ve.ledger_id IN (?)
          AND vm.voucher_type IN ('journal', 'receipt')
          AND vm.company_id = ?

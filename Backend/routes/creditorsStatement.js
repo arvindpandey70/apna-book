@@ -139,7 +139,7 @@ router.get("/", async (req, res) => {
       `SELECT vm.id, vm.voucher_number, vm.date, vm.narration, vm.reference_no, 
               ve.ledger_id, ve.amount, ve.entry_type
        FROM voucher_main vm
-       JOIN voucher_entries ve ON ve.voucher_id = vm.id
+       JOIN voucher_entries ve ON ve.voucher_id = vm.id AND ve.voucher_type = vm.voucher_type
        WHERE vm.company_id = ? AND vm.voucher_type = 'payment'`,
       [company_id]
     );
@@ -158,7 +158,7 @@ router.get("/", async (req, res) => {
       `SELECT vm.id, vm.voucher_number, vm.date, vm.narration, vm.reference_no,
               ve.ledger_id, ve.amount, ve.entry_type
        FROM voucher_main vm
-       JOIN voucher_entries ve ON ve.voucher_id = vm.id
+       JOIN voucher_entries ve ON ve.voucher_id = vm.id AND ve.voucher_type = vm.voucher_type
        WHERE vm.company_id = ? AND vm.voucher_type = 'journal'`,
       [company_id]
     );

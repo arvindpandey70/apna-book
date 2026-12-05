@@ -116,7 +116,7 @@ router.get('/api/books-vs-ais/indirect-income', async (req, res) => {
         vm.reference_no AS referenceNo,
         vm.narration AS voucherNarration
       FROM voucher_entries ve
-      INNER JOIN voucher_main vm ON vm.id = ve.voucher_id
+      INNER JOIN voucher_main vm ON vm.id = ve.voucher_id AND ve.voucher_type = vm.voucher_type
       WHERE ve.ledger_id IN (?)
         AND vm.company_id = ?
         AND LOWER(TRIM(vm.voucher_type)) IN ('journal', 'receipt', 'payment', 'contra')
@@ -191,7 +191,7 @@ router.get('/api/books-vs-ais/indirect-income', async (req, res) => {
         DATE_FORMAT(sv.date, '%Y-%m-%d') AS date,
         lp.name AS partyName
       FROM voucher_entries ve
-      INNER JOIN sales_vouchers sv ON sv.id = ve.voucher_id
+      INNER JOIN sales_vouchers sv ON sv.id = ve.voucher_id AND ve.voucher_type = 'sales'
       LEFT JOIN ledgers lp ON lp.id = sv.partyId
       WHERE ve.ledger_id IN (?)
         AND sv.company_id = ?
@@ -237,7 +237,7 @@ router.get('/api/books-vs-ais/indirect-income', async (req, res) => {
         DATE_FORMAT(pv.date, '%Y-%m-%d') AS date,
         lp.name AS partyName
       FROM voucher_entries ve
-      INNER JOIN purchase_vouchers pv ON pv.id = ve.voucher_id
+      INNER JOIN purchase_vouchers pv ON pv.id = ve.voucher_id AND ve.voucher_type = 'purchase'
       LEFT JOIN ledgers lp ON lp.id = pv.partyId
       WHERE ve.ledger_id IN (?)
         AND pv.company_id = ?

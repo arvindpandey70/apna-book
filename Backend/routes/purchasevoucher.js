@@ -3,6 +3,7 @@ const router = express.Router();
 const db = require("../db");
 const { generateVoucherNumber, renumberVouchers } = require('../utils/generateVoucherNumber')
 const { getFinancialYear } = require("../utils/financialYear");
+const { assertLedgersInCompany, tagNewEntries, deleteEntriesFor } = require("../utils/voucherEntryScope");
 
 
 //purchase history
@@ -627,6 +628,11 @@ router.post("/", async (req, res) => {
       // accounting-invoice
       const ledgerEntries = entries.filter(e => e.ledgerId);
       if (ledgerEntries.length > 0) {
+        await assertLedgersInCompany(
+          db,
+          ledgerEntries.map((e) => e.ledgerId),
+          finalCompanyId
+        );
         const insertEntrySql = `
           INSERT INTO voucher_entries (
             voucher_id,
@@ -644,6 +650,7 @@ router.post("/", async (req, res) => {
           e.narration || null
         ]);
         await db.query(insertEntrySql, [entryValues]);
+        await tagNewEntries(db, voucherId, "purchase");
       }
     }
 
@@ -680,9 +687,9 @@ router.post("/", async (req, res) => {
   } catch (err) {
     console.error("🔥 Purchase voucher error:", err);
 
-    return res.status(500).json({
+    return res.status(err.status || 500).json({
       success: false,
-      message: "Server error",
+      message: err.status ? err.message : "Server error",
       error: err.message,
     });
   }
@@ -740,7 +747,8 @@ router.get("/", async (req, res) => {
            FROM voucher_entries ve
            LEFT JOIN ledgers l ON l.id = ve.ledger_id
            LEFT JOIN ledger_groups g ON g.id = l.group_id
-           WHERE ve.voucher_id IN (?)`,
+           WHERE ve.voucher_id IN (?)
+             AND ve.voucher_type = 'purchase'`,
           [accVoucherIds]
         );
 
@@ -897,7 +905,8 @@ router.get("/month-wise", async (req, res) => {
            FROM voucher_entries ve
            LEFT JOIN ledgers l ON l.id = ve.ledger_id
            LEFT JOIN ledger_groups g ON g.id = l.group_id
-           WHERE ve.voucher_id IN (?)`,
+           WHERE ve.voucher_id IN (?)
+             AND ve.voucher_type = 'purchase'`,
           [accVoucherIds]
         );
 
@@ -1042,7 +1051,7 @@ router.delete("/:id", async (req, res) => {
     const parts = deletedNumber.split("/");
     if (parts.length < 3) {
       // If number format is unexpected, just do a normal delete
-      await conn.execute("DELETE FROM voucher_entries WHERE voucher_id = ?", [id]);
+      await deleteEntriesFor(conn, id, "purchase");
       await conn.execute("DELETE FROM purchase_voucher_items WHERE voucherId = ?", [id]);
       await conn.execute("DELETE FROM purchase_history WHERE voucherNumber = ?", [deletedNumber]);
       await conn.execute("DELETE FROM purchase_vouchers WHERE id = ?", [id]);
@@ -1055,7 +1064,7 @@ router.delete("/:id", async (req, res) => {
     const deletedSeq = parseInt(parts[2]);
 
     // 2️⃣ Delete voucher and related entries
-    await conn.execute("DELETE FROM voucher_entries WHERE voucher_id = ?", [id]);
+    await deleteEntriesFor(conn, id, "purchase");
     await conn.execute("DELETE FROM purchase_voucher_items WHERE voucherId = ?", [id]);
     await conn.execute("DELETE FROM purchase_history WHERE voucherNumber = ?", [deletedNumber]);
     await conn.execute("DELETE FROM purchase_vouchers WHERE id = ?", [id]);
@@ -1262,7 +1271,8 @@ router.get("/:id", async (req, res) => {
       const [ledgerRows] = await db.execute(
         `SELECT id, ledger_id as ledgerId, amount, entry_type as type, narration 
          FROM voucher_entries 
-         WHERE voucher_id = ?`,
+         WHERE voucher_id = ?
+           AND voucher_type = 'purchase'`,
         [voucherId]
       );
       entries = ledgerRows;
@@ -1569,13 +1579,19 @@ router.put("/:id", async (req, res) => {
 
     // ================= UPDATE ITEMS / ENTRIES (DELETE OLD + INSERT NEW) =================
 
+    if ((mode || "item-invoice") === "accounting-invoice") {
+      await assertLedgersInCompany(
+        db,
+        (entries || []).filter((e) => e.ledgerId).map((e) => e.ledgerId),
+        finalCompanyId
+      );
+    }
+
     // 1️⃣ Delete old entries (from items, voucher_entries, and purchase_history)
     await db.execute("DELETE FROM purchase_voucher_items WHERE voucherId = ?", [
       voucherId,
     ]);
-    await db.execute("DELETE FROM voucher_entries WHERE voucher_id = ?", [
-      voucherId,
-    ]);
+    await deleteEntriesFor(db, voucherId, "purchase");
     if (existing && existing.number) {
       await db.execute("DELETE FROM purchase_history WHERE voucherNumber = ? AND companyId = ?", [
         existing.number,
@@ -1698,6 +1714,7 @@ router.put("/:id", async (req, res) => {
           e.narration || null,
         ]);
         await db.query(insertEntrySql, [entryValues]);
+        await tagNewEntries(db, voucherId, "purchase");
       }
     }
 
@@ -1727,7 +1744,11 @@ router.put("/:id", async (req, res) => {
     });
   } catch (err) {
     console.error("🔥 Update failed:", err);
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(err.status || 500).json({
+      success: false,
+      message: err.message,
+      error: err.message,
+    });
   }
 });
 

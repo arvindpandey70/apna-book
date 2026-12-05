@@ -110,7 +110,7 @@ router.get('/api/fixed-assets-schedule', async (req, res) => {
       let q1 = `
         SELECT ve.ledger_id, ve.entry_type, CAST(ve.amount AS DECIMAL(15,2)) AS amount, DATE_FORMAT(vm.date, '%Y-%m-%d') AS date_str, vm.id AS voucher_id, 'voucher_main' AS source
         FROM voucher_entries ve
-        JOIN voucher_main vm ON vm.id = ve.voucher_id
+        JOIN voucher_main vm ON vm.id = ve.voucher_id AND ve.voucher_type = vm.voucher_type
         WHERE ve.ledger_id IN (${lPlaceholders}) AND vm.company_id = ?
       `;
       params.push(...ledgerIds, company_id);
@@ -121,7 +121,7 @@ router.get('/api/fixed-assets-schedule', async (req, res) => {
       let q2 = `
         SELECT ve.ledger_id, ve.entry_type, CAST(ve.amount AS DECIMAL(15,2)) AS amount, DATE_FORMAT(pv.date, '%Y-%m-%d') AS date_str, pv.id AS voucher_id, 'purchase' AS source
         FROM voucher_entries ve
-        JOIN purchase_vouchers pv ON pv.id = ve.voucher_id
+        JOIN purchase_vouchers pv ON pv.id = ve.voucher_id AND ve.voucher_type = 'purchase'
         WHERE ve.ledger_id IN (${lPlaceholders}) AND pv.company_id = ?
       `;
       params.push(...ledgerIds, company_id);
@@ -133,7 +133,7 @@ router.get('/api/fixed-assets-schedule', async (req, res) => {
         SELECT pv.purchaseLedgerId AS ledger_id, 'debit' AS entry_type, CAST(COALESCE(pv.subtotal, pv.total) AS DECIMAL(15,2)) AS amount, DATE_FORMAT(pv.date, '%Y-%m-%d') AS date_str, pv.id AS voucher_id, 'purchase' AS source
         FROM purchase_vouchers pv
         WHERE pv.purchaseLedgerId IN (${lPlaceholders}) AND pv.company_id = ?
-          AND NOT EXISTS (SELECT 1 FROM voucher_entries ve WHERE ve.voucher_id = pv.id AND ve.ledger_id = pv.purchaseLedgerId)
+          AND NOT EXISTS (SELECT 1 FROM voucher_entries ve WHERE ve.voucher_id = pv.id AND ve.voucher_type = 'purchase' AND ve.ledger_id = pv.purchaseLedgerId)
       `;
       params.push(...ledgerIds, company_id);
       q3 = addDateFilters(q3, 'pv');
@@ -143,7 +143,7 @@ router.get('/api/fixed-assets-schedule', async (req, res) => {
       let q4 = `
         SELECT ve.ledger_id, ve.entry_type, CAST(ve.amount AS DECIMAL(15,2)) AS amount, DATE_FORMAT(sv.date, '%Y-%m-%d') AS date_str, sv.id AS voucher_id, 'sales' AS source
         FROM voucher_entries ve
-        JOIN sales_vouchers sv ON sv.id = ve.voucher_id
+        JOIN sales_vouchers sv ON sv.id = ve.voucher_id AND ve.voucher_type = 'sales'
         WHERE ve.ledger_id IN (${lPlaceholders}) AND sv.company_id = ?
       `;
       params.push(...ledgerIds, company_id);
@@ -155,7 +155,7 @@ router.get('/api/fixed-assets-schedule', async (req, res) => {
         SELECT sv.salesLedgerId AS ledger_id, 'credit' AS entry_type, CAST(COALESCE(sv.subtotal, sv.total) AS DECIMAL(15,2)) AS amount, DATE_FORMAT(sv.date, '%Y-%m-%d') AS date_str, sv.id AS voucher_id, 'sales' AS source
         FROM sales_vouchers sv
         WHERE sv.salesLedgerId IN (${lPlaceholders}) AND sv.company_id = ?
-          AND NOT EXISTS (SELECT 1 FROM voucher_entries ve WHERE ve.voucher_id = sv.id AND ve.ledger_id = sv.salesLedgerId)
+          AND NOT EXISTS (SELECT 1 FROM voucher_entries ve WHERE ve.voucher_id = sv.id AND ve.voucher_type = 'sales' AND ve.ledger_id = sv.salesLedgerId)
       `;
       params.push(...ledgerIds, company_id);
       q5 = addDateFilters(q5, 'sv');

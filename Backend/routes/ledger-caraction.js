@@ -312,10 +312,10 @@ SELECT
 FROM voucher_entries ve
 
 JOIN voucher_main vm
-  ON vm.id = ve.voucher_id
+  ON vm.id = ve.voucher_id AND ve.voucher_type = vm.voucher_type
 
 JOIN voucher_entries other
-  ON other.voucher_id = ve.voucher_id
+  ON other.voucher_id = ve.voucher_id AND other.voucher_type = ve.voucher_type
  AND other.ledger_id != ve.ledger_id
 
 LEFT JOIN ledgers l2
@@ -341,7 +341,7 @@ ORDER BY vm.date ASC
     const [pvIdRows] = await connection.execute(
       `SELECT DISTINCT pv.id AS voucher_id
        FROM purchase_vouchers pv
-       JOIN voucher_entries ve ON ve.voucher_id = pv.id
+       JOIN voucher_entries ve ON ve.voucher_id = pv.id AND ve.voucher_type = 'purchase'
        WHERE ve.ledger_id = ?
          AND pv.company_id = ?
          AND pv.owner_type = ?
@@ -360,7 +360,7 @@ ORDER BY vm.date ASC
                 pv.partyId, pv.mode, pv.total, pv.narration AS voucher_narration, l_header.name AS header_party_name
          FROM voucher_entries ve
          LEFT JOIN ledgers l ON l.id = ve.ledger_id
-         LEFT JOIN purchase_vouchers pv ON pv.id = ve.voucher_id
+         LEFT JOIN purchase_vouchers pv ON pv.id = ve.voucher_id AND ve.voucher_type = 'purchase'
          LEFT JOIN ledgers l_header ON l_header.id = pv.partyId
          WHERE ve.voucher_id IN (${placeholders})
            AND pv.mode = 'accounting-invoice'
@@ -382,7 +382,7 @@ ORDER BY vm.date ASC
     const [svIdRows] = await connection.execute(
       `SELECT DISTINCT sv.id AS voucher_id
        FROM sales_vouchers sv
-       JOIN voucher_entries ve ON ve.voucher_id = sv.id
+       JOIN voucher_entries ve ON ve.voucher_id = sv.id AND ve.voucher_type = 'sales'
        WHERE ve.ledger_id = ?
          AND sv.company_id = ?
          AND sv.owner_type = ?
@@ -401,7 +401,7 @@ ORDER BY vm.date ASC
                 sv.partyId, sv.mode, sv.total, sv.narration AS voucher_narration, l_header.name AS header_party_name
          FROM voucher_entries ve
          LEFT JOIN ledgers l ON l.id = ve.ledger_id
-         LEFT JOIN sales_vouchers sv ON sv.id = ve.voucher_id
+         LEFT JOIN sales_vouchers sv ON sv.id = ve.voucher_id AND ve.voucher_type = 'sales'
          LEFT JOIN ledgers l_header ON l_header.id = sv.partyId
          WHERE ve.voucher_id IN (${placeholders})
            AND sv.mode = 'accounting-invoice'
