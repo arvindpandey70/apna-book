@@ -163,18 +163,19 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
         const netBaseBefore = opBal + addBefore - salesBefore;
         const netBaseAfter = addAfter - salesAfter;
 
-        let depAmt = 0;
+        // Auto calculation is display-only. It is not deducted from net block.
+        let autoDep = 0;
         if (customDepAmounts[ledgerId] !== undefined) {
-          depAmt = customDepAmounts[ledgerId];
+          autoDep = Math.max(0, customDepAmounts[ledgerId] - voucherDep);
         } else {
           const depBefore = rate > 0 ? (Math.max(0, netBaseBefore) * rate) / 100 : 0;
           const depAfter = rate > 0 ? (Math.max(0, netBaseAfter) * (rate / 2)) / 100 : 0;
-          depAmt = voucherDep + depBefore + depAfter;
+          autoDep = depBefore + depAfter;
         }
 
         const totalAdditions = addBefore + addAfter;
         const totalSales = salesBefore + salesAfter;
-        const netBlock = opBal + totalAdditions - totalSales - depAmt;
+        const netBlock = opBal + totalAdditions - totalSales - voucherDep;
 
         return {
           srNo: idx + 1,
@@ -186,7 +187,7 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
           salesBefore: salesBefore,
           salesAfter: salesAfter,
           depreciationRate: rate,
-          depreciationAmount: depAmt,
+          depreciationAmount: autoDep,
           voucherDepreciation: voucherDep,
           netBlock,
         };
@@ -212,7 +213,9 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
             const ledgerId = l.id;
             const rate = customRates[ledgerId] !== undefined ? customRates[ledgerId] : parseFloat(l.depreciationRate || l.depreciation_rate || 0);
             const opBal = parseFloat(l.openingBalance || l.opening_balance) || 0;
-            const depAmt = customDepAmounts[ledgerId] || (opBal * rate) / 100;
+            const autoDep = customDepAmounts[ledgerId] !== undefined
+              ? customDepAmounts[ledgerId]
+              : (opBal * rate) / 100;
 
             return {
               srNo: idx + 1,
@@ -224,9 +227,9 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
               salesBefore: 0,
               salesAfter: 0,
               depreciationRate: rate,
-              depreciationAmount: depAmt,
+              depreciationAmount: autoDep,
               voucherDepreciation: 0,
-              netBlock: opBal - depAmt,
+              netBlock: opBal,
             };
           });
 
@@ -274,16 +277,13 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
           const depBefore = newRate > 0 ? (Math.max(0, netBaseBefore) * newRate) / 100 : 0;
           const depAfter = newRate > 0 ? (Math.max(0, netBaseAfter) * (newRate / 2)) / 100 : 0;
           const voucherDep = row.voucherDepreciation || 0;
-          const newDepAmt = voucherDep + depBefore + depAfter;
-
-          const newNetBlock =
-            row.openingBalance + row.additionBefore + row.additionAfter - (row.salesBefore + row.salesAfter) - newDepAmt;
 
           return {
             ...row,
             depreciationRate: newRate,
-            depreciationAmount: newDepAmt,
-            netBlock: newNetBlock,
+            depreciationAmount: depBefore + depAfter,
+            netBlock:
+              row.openingBalance + row.additionBefore + row.additionAfter - (row.salesBefore + row.salesAfter) - voucherDep,
           };
         }
         return row;
@@ -304,12 +304,12 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
     setRowsData((prev) =>
       prev.map((row) => {
         if (row.ledgerId === ledgerId) {
-          const newNetBlock =
-            row.openingBalance + row.additionBefore + row.additionAfter - (row.salesBefore + row.salesAfter) - newAmt;
+          const voucherDep = row.voucherDepreciation || 0;
           return {
             ...row,
             depreciationAmount: newAmt,
-            netBlock: newNetBlock,
+            netBlock:
+              row.openingBalance + row.additionBefore + row.additionAfter - (row.salesBefore + row.salesAfter) - voucherDep,
           };
         }
         return row;
@@ -321,7 +321,6 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
   const totals = useMemo(() => {
     return rowsData.reduce(
       (acc, row) => {
-        const calcDep = Math.max(0, row.depreciationAmount - (row.voucherDepreciation || 0));
         const voucherDep = row.voucherDepreciation || 0;
         return {
           openingBalance: acc.openingBalance + row.openingBalance,
@@ -329,8 +328,6 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
           additionAfter: acc.additionAfter + row.additionAfter,
           salesBefore: acc.salesBefore + row.salesBefore,
           salesAfter: acc.salesAfter + row.salesAfter,
-          depreciationAmount: acc.depreciationAmount + row.depreciationAmount,
-          calculatedDep: acc.calculatedDep + calcDep,
           voucherDepreciation: acc.voucherDepreciation + voucherDep,
           netBlock: acc.netBlock + row.netBlock,
         };
@@ -341,8 +338,6 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
         additionAfter: 0,
         salesBefore: 0,
         salesAfter: 0,
-        depreciationAmount: 0,
-        calculatedDep: 0,
         voucherDepreciation: 0,
         netBlock: 0,
       }
@@ -366,7 +361,7 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
     ];
 
     const rows = rowsData.map((r) => {
-      const calcDep = Math.max(0, r.depreciationAmount - (r.voucherDepreciation || 0));
+      const calcDep = r.depreciationAmount || 0;
       const plDep = r.voucherDepreciation || 0;
       return [
         r.srNo,
@@ -391,7 +386,7 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
       totals.additionAfter.toFixed(2),
       totals.salesBefore.toFixed(2),
       totals.salesAfter.toFixed(2),
-      totals.calculatedDep.toFixed(2),
+      "",
       "",
       totals.voucherDepreciation.toFixed(2),
       totals.netBlock.toFixed(2),
@@ -556,7 +551,7 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
                   </tr>
                 ) : (
                   rowsData.map((row) => {
-                    const calcVal = Math.max(0, row.depreciationAmount - (row.voucherDepreciation || 0));
+                    const calcVal = row.depreciationAmount || 0;
                     const plDep = row.voucherDepreciation || 0;
                     return (
                       <tr
@@ -646,11 +641,11 @@ const FixedAssetsSchedule: React.FC<FixedAssetsScheduleProps> = ({ embedded = fa
                   <td className="border border-gray-400 dark:border-gray-600 p-2 text-right font-mono">
                     {totals.salesAfter !== 0 ? formatINR(totals.salesAfter) : "-"}
                   </td>
-                  {/* DP AUTO CALCULATION TOTAL */}
+                  {/* Auto calculation is per-asset display only — not summed */}
                   <td className="border border-red-400 dark:border-red-600 p-2 text-right font-mono font-bold text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-950/20">
-                    {formatINR(totals.calculatedDep)}
+                    -
                   </td>
-                  {/* DEPRECIATION RATE — rates are not summed */}
+                  {/* Depreciation rate is per-asset display only — not summed */}
                   <td className="border border-red-400 dark:border-red-600 p-2 text-right font-mono font-bold text-red-600 dark:text-red-400 bg-red-50/50 dark:bg-red-950/20">
                     -
                   </td>
