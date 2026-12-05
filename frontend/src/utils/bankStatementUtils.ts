@@ -39,6 +39,7 @@ export const detectTransactionType = (details: string): string => {
  */
 const getNameScore = (name: string): number => {
   let score = name.length;
+  if (/\d/.test(name)) score -= 20;
   // Reward multi-word names (e.g. MANOHAR SINGH)
   if (name.includes(" ")) score += 10;
   // Reward initials with dots or spaces e.g. P.K, M S, R K
@@ -54,6 +55,60 @@ const getNameScore = (name: string): number => {
   return score;
 };
 
+/** 4-letter IFSC bank codes seen on SBI UPI lines (SBIN, UTIB, BKID, ...). */
+const IFSC_BANK_CODES = new Set([
+  "SBIN", "UTIB", "HDFC", "ICIC", "YESB", "KKBK", "BKID", "PUNB", "BARB",
+  "CNRB", "UBIN", "IDIB", "IOBA", "MAHB", "UCBA", "PSIB", "INDB", "FDRL",
+  "KARB", "CBIN", "AIRP", "IPOS", "FINO", "GBCB", "AUBL", "PYTM", "SIBL",
+  "TMBL", "HSBC", "SCBL", "CITI", "IDFB", "RATN", "DBSS", "ESFB", "CIUB",
+  "DCBL", "BDBL", "JAKA", "SRCB", "JSFB", "NKGS",
+]);
+
+/**
+ * SBI description columns wrap mid-word ("VIVE" + "K" + "KU").
+ * Glue a 1–2 letter fragment when another token still follows, and keep a trailing initial ("MANOJ P").
+ */
+const repairWrappedName = (name: string): string => {
+  const parts = name
+    .replace(/[*]+/g, " ")
+    .split(/\s+/)
+    .map((part) => part.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9.]+$/g, ""))
+    .filter(Boolean);
+  if (parts.length === 0) return "";
+
+  const out: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const token = parts[i];
+    const prev = out[out.length - 1];
+    const isLast = i === parts.length - 1;
+    const prevIsTitle = !!prev && /^(mr|mrs|ms|dr|shri|smt)\.?$/i.test(prev);
+    const prevLetters = prev ? prev.replace(/[^A-Za-z]/g, "").length : 0;
+    const glueFragment =
+      !!prev &&
+      !prevIsTitle &&
+      /^[A-Za-z]+$/.test(token) &&
+      ((token.length <= 2 && !isLast && prevLetters >= 3) ||
+        (token.length === 3 && prevLetters >= 2 && prevLetters <= 3));
+    if (glueFragment) {
+      out[out.length - 1] = prev + token;
+    } else {
+      out.push(token);
+    }
+  }
+  return out.join(" ").trim();
+};
+
+const isKeywordOnly = (value: string): boolean => {
+  const left = value
+    .replace(
+      /\b(RTGS|NEFT|IMPS|UTR|NO|REMT|THRU|THROUGH|CHQ|CHEQUE|DEP|TFR|CASH|CAS|CR|DR|PAYM|PAYMENT|SENT|UPI|INB|INF|REF|NUMBER|BY|TO|OF|THE|AND|FOR|TRANSFER|DEPOSIT|WITHDRAWAL|ATM|POS|TRF|CLG|FT|BILL|INVOICE)\b/gi,
+      " "
+    )
+    .replace(/[^A-Za-z]+/g, " ")
+    .trim();
+  return left.length < 2;
+};
+
 /**
  * Intelligently extracts the Party/Transaction Name from a Transaction Details string.
  * Handles formats for NEFT, RTGS, IMPS, TRF, CLG, UPI, and common bank statement formats.
@@ -63,10 +118,80 @@ const getNameScore = (name: string): number => {
 export const extractPartyName = (transactionDetails: string): string => {
   if (!transactionDetails) return "";
 
-  const normalized = normalizeTransactionText(transactionDetails);
+  let normalized = normalizeTransactionText(transactionDetails);
+  // SBI prints the branch under every row: "AT 03011 SURIYA"
+  normalized = normalized
+    .replace(/\s+AT\s+\d{3,8}\b(?:\s+[A-Za-z]+)*\s*$/i, "")
+    .trim();
 
-  // Split into segments by slashes first
-  let segments = normalized.split("/").map((s) => s.trim()).filter(Boolean);
+  const finish = (name: string): string => {
+    const repaired = repairWrappedName(name)
+      .replace(/\s+(?:DEP\s+TFR|REMT\s+THRU\s+CHQ|CAS\s+CASH\s+CHEQUE)\s*$/i, "")
+      .trim();
+    if (!repaired || isKeywordOnly(repaired)) return "";
+    if (/^(paym|payment|pay|sent|upi|cr|dr)$/i.test(repaired)) return "";
+    return repaired;
+  };
+
+  // UPI/CR/<ref>/<name>/<bank>/<handle>/Paym
+  const upi = normalized.match(
+    /UPI\s*\/\s*(?:CR|DR)\s*\/\s*[^/\s]+\s*\/\s*([^/]+)/i
+  );
+  if (upi?.[1]) {
+    const name = finish(upi[1]);
+    if (name) return name;
+  }
+
+  // NEFT*IFSC*UTR*NAME*  and  NEFT/IFSC/UTR/NAME
+  const neft = normalized.match(
+    /(?:NEFT|IMPS)\s*[*\/]\s*[A-Z0-9]+\s*[*\/]\s*[A-Z0-9]+\s*[*\/]\s*([A-Za-z][^*/]*?)(?:\s*[*\/]|$)/i
+  );
+  if (neft?.[1]) {
+    const name = finish(neft[1]);
+    if (name) return name;
+  }
+
+  // INB mp 0045... OF BARKATI TRADERS
+  const inb = normalized.match(
+    /\bINB\b[\s\S]*?\bOF\s+([A-Za-z][A-Za-z .&']{2,})/i
+  );
+  if (inb?.[1]) {
+    const name = finish(inb[1]);
+    if (name) return name;
+  }
+
+  // CAS CASH CHEQUE CHET LAL KUMHAR
+  const cashCheque = normalized.match(
+    /\bCASH\s+CHEQUE\s+([A-Za-z][A-Za-z .]{2,})/i
+  );
+  if (cashCheque?.[1]) {
+    const name = finish(cashCheque[1]);
+    if (name) return name;
+  }
+
+  // RTGS UTR NO: SBINR... has no beneficiary. If a name is present, keep only that.
+  if (/\bRTGS\b/i.test(normalized) && !/[/*]/.test(normalized)) {
+    const without = normalized
+      .replace(/\b[A-Z]{4}[A-Z0-9]*\d{8,}\b/gi, "")
+      .replace(
+        /\b(REMT|THRU|THROUGH|CHQ|CHEQUE|RTGS|UTR|NO|DEP|TFR|CAS|CASH)\b/gi,
+        " "
+      )
+      .replace(/[:]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return finish(without);
+  }
+
+  normalized = normalized
+    .replace(
+      /^(?:DEP(?:OSIT)?\s+TFR|DEPOSIT\s+TRANSFER|REMT\s+THRU\s+CHQ|CAS\s+CASH\s+CHEQUE)\s+/i,
+      ""
+    )
+    .trim();
+
+  // Split into segments by slashes or NEFT asterisks first
+  let segments = normalized.split(/[/*]+/).map((s) => s.trim()).filter(Boolean);
 
   if (segments.length <= 1) {
     // If no slashes, attempt splitting by dash or colon
@@ -108,6 +233,10 @@ export const extractPartyName = (transactionDetails: string): string => {
     "RECEIPT",
     "CREDIT",
     "DEBIT",
+    "CR",
+    "DR",
+    "PAYM",
+    "SENT",
   ]);
 
   // Bank name regex patterns
@@ -156,6 +285,11 @@ export const extractPartyName = (transactionDetails: string): string => {
     /^NUM$/i,
     /^\d{4}NEFT/i,
     /^MP\s+TRADERS/i,
+    /^PAYM(ENT)?$/i,
+    /^SENT$/i,
+    /^CR$/i,
+    /^DR$/i,
+    /^AT\s+\d+/i,
   ];
 
   const filteredSegments: string[] = [];
@@ -164,11 +298,17 @@ export const extractPartyName = (transactionDetails: string): string => {
     const cleanSeg = seg.trim();
     const upperSeg = cleanSeg.toUpperCase();
 
-    // A. Check type codes
+    // A. Check type codes and 4-letter IFSC bank codes (SBIN, UTIB, BKID)
     if (TYPE_CODES.has(upperSeg)) continue;
+    if (IFSC_BANK_CODES.has(upperSeg)) continue;
+    if (isKeywordOnly(cleanSeg)) continue;
 
     // B. Check pure numeric (e.g. cheque numbers, branch codes like 3252, 020580, 030826)
     if (/^\d+$/.test(cleanSeg)) continue;
+
+    const letters = (cleanSeg.match(/[A-Za-z]/g) || []).length;
+    const digits = (cleanSeg.match(/\d/g) || []).length;
+    if (digits >= 4 && digits >= letters) continue;
 
     // Filter numeric ref / account / phone numbers (e.g. 91995592...)
     const numericOnly = cleanSeg.replace(/[^0-9]/g, "");
@@ -225,7 +365,7 @@ export const extractPartyName = (transactionDetails: string): string => {
   }
 
   if (filteredSegments.length === 1) {
-    return filteredSegments[0];
+    return finish(filteredSegments[0]);
   }
 
   if (filteredSegments.length > 1) {
@@ -234,7 +374,7 @@ export const extractPartyName = (transactionDetails: string): string => {
       const currScore = getNameScore(curr);
       return currScore > accScore ? curr : acc;
     }, filteredSegments[0]);
-    return best;
+    return finish(best);
   }
 
   // Fallback: clean raw string directly
@@ -247,7 +387,8 @@ export const extractPartyName = (transactionDetails: string): string => {
     /[\/\-:]\s*(BY CHQ|FundTran|ATTN|Invoice).*$/i,
     ""
   );
-  return fallback.trim();
+  if (isKeywordOnly(fallback)) return "";
+  return finish(fallback);
 };
 
 /**
