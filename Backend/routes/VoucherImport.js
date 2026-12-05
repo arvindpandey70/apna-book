@@ -838,7 +838,6 @@ router.post("/payment_import", async (req, res) => {
                     null,
                     null,
                     null,
-                    "payment",
                 ],
 
                 // -------- Credit (Cash/Bank) --------
@@ -855,7 +854,6 @@ router.post("/payment_import", async (req, res) => {
                     bankName,
                     chequeNo,
                     null,
-                    "payment",
                 ],
             ];
 
@@ -871,8 +869,7 @@ router.post("/payment_import", async (req, res) => {
           narration,
           bank_name,
           cheque_number,
-          cost_centre_id,
-          voucher_type
+          cost_centre_id
         )
         VALUES ?
         `,
@@ -1062,7 +1059,6 @@ router.post("/receipt_import", async (req, res) => {
                     null,
                     null,
                     null,
-                    "receipt",
                 ],
 
                 // -------- Debit (Cash/Bank) --------
@@ -1079,7 +1075,6 @@ router.post("/receipt_import", async (req, res) => {
                     null,
                     null,
                     null,
-                    "receipt",
                 ],
             ];
 
@@ -1095,8 +1090,7 @@ router.post("/receipt_import", async (req, res) => {
           narration,
           bank_name,
           cheque_number,
-          cost_centre_id,
-          voucher_type
+          cost_centre_id
         )
         VALUES ?
         `,
@@ -1220,16 +1214,16 @@ router.post("/bank_import", async (req, res) => {
 
             const entryValues = [
                 // Credit (Party)
-                [voucherId, creditLedgerId, row["Paid To"], amount, "credit", null, null, null, null, "bank"],
+                [voucherId, creditLedgerId, row["Paid To"], amount, "credit", null, null, null, null],
                 // Debit (Bank)
-                [voucherId, debitLedgerId, row["Payment Mode"], amount, "debit", null, null, null, null, "bank"],
+                [voucherId, debitLedgerId, row["Payment Mode"], amount, "debit", null, null, null, null],
             ];
 
             await db.query(
                 `
                 INSERT INTO voucher_entries
                 (voucher_id, ledger_id, ledger_name, amount, entry_type,
-                 narration, bank_name, cheque_number, cost_centre_id, voucher_type)
+                 narration, bank_name, cheque_number, cost_centre_id)
                 VALUES ?
                 `,
                 [entryValues]
@@ -1313,11 +1307,11 @@ router.post("/contra_import", async (req, res) => {
             const voucherId = mainResult.insertId;
 
             const entryValues = [
-                [voucherId, debitLedgerId, row["Debit Ledger"], amount, "debit", null, null, null, null, "contra"],
-                [voucherId, creditLedgerId, row["Credit Ledger"], amount, "credit", null, null, null, null, "contra"],
+                [voucherId, debitLedgerId, row["Debit Ledger"], amount, "debit", null, null, null, null],
+                [voucherId, creditLedgerId, row["Credit Ledger"], amount, "credit", null, null, null, null],
             ];
 
-            await db.query(`INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id, voucher_type) VALUES ?`, [entryValues]);
+            await db.query(`INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id) VALUES ?`, [entryValues]);
 
             saved.push(voucherNumber);
         }
@@ -1384,11 +1378,11 @@ router.post("/journal_import", async (req, res) => {
             const voucherId = mainResult.insertId;
 
             const entryValues = [
-                [voucherId, debitLedgerId, row["Debit Ledger"], amount, "debit", null, null, null, null, "journal"],
-                [voucherId, creditLedgerId, row["Credit Ledger"], amount, "credit", null, null, null, null, "journal"],
+                [voucherId, debitLedgerId, row["Debit Ledger"], amount, "debit", null, null, null, null],
+                [voucherId, creditLedgerId, row["Credit Ledger"], amount, "credit", null, null, null, null],
             ];
 
-            await db.query(`INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id, voucher_type) VALUES ?`, [entryValues]);
+            await db.query(`INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id) VALUES ?`, [entryValues]);
 
             saved.push(voucherNumber);
         }
@@ -2067,12 +2061,12 @@ router.post("/purchase_summary_import", async (req, res) => {
         } else {
             // accounting-mode
             const entryValues = processedAccountingEntries.map(ae => [
-                voucherId, ae.ledgerId, ae.ledgerName, ae.amount, ae.type, null, null, null, null, "purchase"
+                voucherId, ae.ledgerId, ae.ledgerName, ae.amount, ae.type, null, null, null, null
             ]);
 
             if (entryValues.length > 0) {
                 await db.query(
-                    `INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id, voucher_type) VALUES ?`,
+                    `INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id) VALUES ?`,
                     [entryValues]
                 );
             }
@@ -2425,12 +2419,12 @@ router.post("/sales_summary_import", async (req, res) => {
             }
         } else {
             const entryValues = processedAccountingEntries.map(ae => [
-                voucherId, ae.ledgerId, ae.ledgerName, ae.amount, ae.type, null, null, null, null, "sales"
+                voucherId, ae.ledgerId, ae.ledgerName, ae.amount, ae.type, null, null, null, null
             ]);
 
             if (entryValues.length > 0) {
                 await db.query(
-                    `INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id, voucher_type) VALUES ?`,
+                    `INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id) VALUES ?`,
                     [entryValues]
                 );
             }
@@ -2449,8 +2443,8 @@ router.post("/sales_summary_import", async (req, res) => {
             const ledgerName = discountLedger ? discountLedger.name : (reqDiscLedger || "Discount to Customer");
 
             await db.execute(
-                `INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id, voucher_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                [voucherId, ledgerId, ledgerName, overallDiscountAmt, "debit", null, null, null, null, "sales"]
+                `INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [voucherId, ledgerId, ledgerName, overallDiscountAmt, "debit", null, null, null, null]
             );
         }
 
