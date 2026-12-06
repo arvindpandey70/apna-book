@@ -2959,7 +2959,7 @@ const PurchaseVoucher: React.FC = () => {
           const groupName = (ledger?.groupName || "").toLowerCase();
 
           // Identify if it's a tax ledger
-          const isTax = groupName.includes("duties") || groupName.includes("tax") ||
+          const isTax = groupName.includes("duties") || /\btax(es)?\b/.test(groupName) ||
             (ledgerName.includes("gst") && (ledgerName.includes("input") || ledgerName.includes("output") || ledgerName.includes("@")));
 
           if (isTax) {

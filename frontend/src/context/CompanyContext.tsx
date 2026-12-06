@@ -86,6 +86,12 @@ function normalizeBoolean(val: unknown): boolean {
   return val === true || val === 1 || val === '1' || val === 'true';
 }
 
+function normalizeBackDateMonth(val: unknown): number | null {
+  if (val === undefined || val === null || val === '') return null;
+  const n = Number(val);
+  return Number.isInteger(n) && n >= 1 && n <= 12 ? n : null;
+}
+
 /**
  * Convert company object to CompanyInfo format
  */
@@ -111,6 +117,7 @@ function convertToCompanyInfo(company: Company): CompanyInfo {
     maintainBy: (company as any).maintainBy || (company as any).maintain_by || (company as any).fdAccountType || 'self',
     accountantName: (company as any).accountantName || (company as any).accountant_name || (company as any).fdAccountantName || '',
     backDateAllowed: normalizeBoolean((company as any).backDateAllowed ?? (company as any).back_date_allowed),
+    backDateMonth: normalizeBackDateMonth((company as any).backDateMonth ?? (company as any).back_date_month),
   };
 
   // Include any additional properties from company, keeping normalized core fields
@@ -122,6 +129,7 @@ function convertToCompanyInfo(company: Company): CompanyInfo {
     maintainBy: baseInfo.maintainBy,
     accountantName: baseInfo.accountantName,
     backDateAllowed: baseInfo.backDateAllowed,
+    backDateMonth: baseInfo.backDateMonth,
   } as CompanyInfo;
 }
 

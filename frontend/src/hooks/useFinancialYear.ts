@@ -116,8 +116,10 @@ export const useVoucherDateConfig = (selectedFinYear: string) => {
     const config = useMemo(() => {
         // Default to false if undefined (based on user request: "bydefault unchek rahe ga")
         const backDateAllowed = companyInfo?.backDateAllowed === true;
+        const backDateMonth = companyInfo?.backDateMonth ?? null;
         
         let minDate = defaults.minDate;
+        let maxDate = defaults.maxDate;
         let defaultDate = defaults.defaultDate;
         const isDateReadOnly = !backDateAllowed;
         
@@ -138,16 +140,27 @@ export const useVoucherDateConfig = (selectedFinYear: string) => {
                 // if they are in the wrong FY, they can't enter at all?
                 minDate = defaults.maxDate; 
             }
+        } else if (backDateMonth && backDateMonth >= 1 && backDateMonth <= 12) {
+            const fyMatch = selectedFinYear.match(/\d{4}/);
+            const startYear = fyMatch ? parseInt(fyMatch[0], 10) : yyyy;
+            const monthYear = backDateMonth >= 4 ? startYear : startYear + 1;
+            const monthStr = String(backDateMonth).padStart(2, '0');
+            const lastDay = String(new Date(monthYear, backDateMonth, 0).getDate()).padStart(2, '0');
+            minDate = `${monthYear}-${monthStr}-01`;
+            maxDate = `${monthYear}-${monthStr}-${lastDay}`;
+            defaultDate = todayStr >= minDate && todayStr <= maxDate ? todayStr : minDate;
         }
         
         return {
             ...defaults,
             minDate,
+            maxDate,
             defaultDate,
             backDateAllowed,
+            backDateMonth,
             isDateReadOnly
         };
-    }, [defaults, companyInfo?.backDateAllowed]);
+    }, [defaults, selectedFinYear, companyInfo?.backDateAllowed, companyInfo?.backDateMonth]);
 
     return config;
 };

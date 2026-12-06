@@ -17,6 +17,11 @@ async function ensureBackDateAllowedColumn(connection) {
     await connection.query(`ALTER TABLE tbcompanies ADD COLUMN back_date_allowed TINYINT(1) DEFAULT 0`);
     console.log("✅ back_date_allowed column created");
   }
+  const [bdMonthCols] = await connection.query(`SHOW COLUMNS FROM tbcompanies LIKE 'back_date_month'`);
+  if (bdMonthCols.length === 0) {
+    await connection.query(`ALTER TABLE tbcompanies ADD COLUMN back_date_month TINYINT NULL DEFAULT NULL`);
+    console.log("✅ back_date_month column created");
+  }
 }
 
 router.post('/company', async (req, res) => {
@@ -625,7 +630,7 @@ router.put('/company/:companyId', async (req, res) => {
 
 router.patch('/company/:companyId/general-settings', async (req, res) => {
   const { companyId } = req.params;
-  const { backDateAllowed } = req.body || {};
+  const { backDateAllowed, backDateMonth } = req.body || {};
 
   if (!companyId) {
     return res.status(400).json({ message: 'Company ID is required' });
@@ -643,13 +648,25 @@ router.patch('/company/:companyId/general-settings', async (req, res) => {
       ? 1
       : 0;
 
+  const parsedMonth = Number(backDateMonth);
+  const normalizedMonth =
+    normalizedBackDate === 1 &&
+    backDateMonth !== undefined &&
+    backDateMonth !== null &&
+    backDateMonth !== '' &&
+    Number.isInteger(parsedMonth) &&
+    parsedMonth >= 1 &&
+    parsedMonth <= 12
+      ? parsedMonth
+      : null;
+
   const connection = await db.getConnection();
   try {
     await ensureBackDateAllowedColumn(connection);
 
     const [result] = await connection.query(
-      `UPDATE tbcompanies SET back_date_allowed = ? WHERE id = ?`,
-      [normalizedBackDate, companyId]
+      `UPDATE tbcompanies SET back_date_allowed = ?, back_date_month = ? WHERE id = ?`,
+      [normalizedBackDate, normalizedMonth, companyId]
     );
 
     if (!result || result.affectedRows === 0) {
@@ -659,7 +676,8 @@ router.patch('/company/:companyId/general-settings', async (req, res) => {
     return res.status(200).json({
       message: 'General settings updated successfully',
       companyId,
-      backDateAllowed: normalizedBackDate === 1
+      backDateAllowed: normalizedBackDate === 1,
+      backDateMonth: normalizedMonth
     });
   } catch (err) {
     console.error('❌ General settings update error:', err);
@@ -699,17 +717,7 @@ router.get('/company/:companyId', async (req, res) => {
       console.log("✅ tan_number column auto created (GET)");
     }
 
-    const [backDateColumns] = await connection.query(`
-      SHOW COLUMNS FROM tbcompanies LIKE 'back_date_allowed'
-    `);
-
-    if (backDateColumns.length === 0) {
-      await connection.query(`
-        ALTER TABLE tbcompanies
-        ADD COLUMN back_date_allowed TINYINT(1) DEFAULT 0
-      `);
-      console.log("✅ back_date_allowed column created");
-    }
+    await ensureBackDateAllowedColumn(connection);
 
     const [assesseeColsGet] = await connection.query(`SHOW COLUMNS FROM tbcompanies LIKE 'assessee_name'`);
     if (assesseeColsGet.length === 0) {
@@ -750,6 +758,7 @@ router.get('/company/:companyId', async (req, res) => {
         c.accountant_locked_until AS accountantLockedUntil,
         c.vault_password IS NOT NULL as vaultEnabled,
         c.back_date_allowed as backDateAllowed,
+        c.back_date_month as backDateMonth,
         u.username,
         (u.id IS NOT NULL) as accessControlEnabled,
         (SELECT cc.ca_id FROM ca_company cc INNER JOIN ca_users cu ON cc.ca_id = cu.id WHERE cc.company_id = c.id LIMIT 1) AS caId
@@ -780,6 +789,7 @@ router.get('/company/:companyId', async (req, res) => {
     }
 
     company.backDateAllowed = Boolean(company.backDateAllowed);
+    company.backDateMonth = company.backDateMonth ? Number(company.backDateMonth) : null;
     company.accountantLocked = isAccountantAssignmentLocked(company.accountantLockedUntil);
     if (company.accountantLockedUntil instanceof Date) {
       company.accountantLockedUntil = toMysqlDate(company.accountantLockedUntil);
