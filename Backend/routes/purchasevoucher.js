@@ -773,8 +773,8 @@ router.get("/", async (req, res) => {
               const gName = (e.group_name || "").toLowerCase();
 
               if (e.entry_type === "debit") {
-                const isTax = (gName && (gName.includes("duties") || gName.includes("tax") || gName.includes("gst"))) ||
-                  (lName.includes("gst") || lName.includes("tax") || lName.includes("igst") || lName.includes("cgst") || lName.includes("sgst") || lName.includes("@"));
+                const isTax = (gName && (gName.includes("duties") || /\btax(es)?\b/.test(gName) || gName.includes("gst"))) ||
+                  (lName.includes("gst") || /\btax(es)?\b/.test(lName) || lName.includes("igst") || lName.includes("cgst") || lName.includes("sgst"));
 
                 if (isTax) {
                   if (lName.includes("cgst")) cgst += amt;
@@ -931,8 +931,8 @@ router.get("/month-wise", async (req, res) => {
               const gName = (e.group_name || "").toLowerCase();
 
               if (e.entry_type === "debit") {
-                const isTax = (gName && (gName.includes("duties") || gName.includes("tax") || gName.includes("gst"))) ||
-                  (lName.includes("gst") || lName.includes("tax") || lName.includes("igst") || lName.includes("cgst") || lName.includes("sgst") || lName.includes("@"));
+                const isTax = (gName && (gName.includes("duties") || /\btax(es)?\b/.test(gName) || gName.includes("gst"))) ||
+                  (lName.includes("gst") || /\btax(es)?\b/.test(lName) || lName.includes("igst") || lName.includes("cgst") || lName.includes("sgst"));
 
                 if (isTax) {
                   if (lName.includes("cgst")) cgst += amt;
