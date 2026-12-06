@@ -42,6 +42,7 @@ export type CompanyInfo = {
   assesseeName?: string;
   companyType?: string;
   backDateAllowed?: boolean;
+  backDateMonth?: number | null;
 };
 
 export type LedgerType =
