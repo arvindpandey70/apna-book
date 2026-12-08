@@ -39,7 +39,8 @@ const AccountantLayout: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState(false);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
   const [companies, setCompanies] = useState<AuthorizedCompany[]>([]);
   const [activeCompanyId, setActiveCompanyId] = useState<string>(() => {
     return localStorage.getItem('company_id') || '';
@@ -50,6 +51,12 @@ const AccountantLayout: React.FC = () => {
   const [checkingSubscription, setCheckingSubscription] = useState(true);
 
   const isDark = theme === 'dark';
+  const sidebarExpanded = sidebarPinned || sidebarHovered;
+
+  useEffect(() => {
+    setSidebarPinned(false);
+    setSidebarHovered(false);
+  }, [location.pathname]);
 
   // Fetch live accountant subscription & trial status on load
   useEffect(() => {
@@ -251,10 +258,11 @@ const AccountantLayout: React.FC = () => {
       }`}>
         <div className="flex items-center gap-3">
           <button
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="md:hidden p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            onClick={() => setSidebarPinned((v) => !v)}
+            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            title={sidebarPinned ? 'Collapse sidebar' : 'Expand sidebar'}
           >
-            {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
+            {sidebarPinned ? <X size={20} /> : <Menu size={20} />}
           </button>
 
           <Link to="/accountant/dashboard" className="flex items-center gap-2.5">
@@ -365,22 +373,29 @@ const AccountantLayout: React.FC = () => {
 
       {/* Main Body */}
       <div className="flex flex-1 relative">
-        {/* Mobile Sidebar Backdrop */}
-        {sidebarOpen && (
+        {sidebarPinned && (
           <div
-            className="fixed inset-0 z-40 bg-black/60 md:hidden"
-            onClick={() => setSidebarOpen(false)}
+            className="fixed inset-0 z-40 bg-black/40 md:hidden"
+            onClick={() => setSidebarPinned(false)}
           />
         )}
 
-        {/* Left Navigation Sidebar */}
-        <aside className={`fixed md:sticky top-16 z-40 w-64 h-[calc(100vh-4rem)] border-r transition-transform duration-200 flex flex-col justify-between p-4 ${
-          isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
-        } ${sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}>
+        {/* Left Navigation Sidebar — collapsed by default; expand on hamburger or hover */}
+        <aside
+          onMouseEnter={() => setSidebarHovered(true)}
+          onMouseLeave={() => setSidebarHovered(false)}
+          className={`fixed md:sticky top-16 z-40 h-[calc(100vh-4rem)] border-r transition-all duration-200 flex flex-col justify-between overflow-hidden ${
+            isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+          } ${sidebarExpanded ? 'w-64 p-4' : 'w-16 p-2'} ${
+            sidebarPinned ? 'translate-x-0' : 'max-md:-translate-x-full max-md:hover:translate-x-0'
+          }`}
+        >
           <div className="space-y-1">
-            <div className="px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Accountant Workspace
-            </div>
+            {sidebarExpanded && (
+              <div className="px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 whitespace-nowrap">
+                Accountant Workspace
+              </div>
+            )}
             {navItems.map((item) => {
               const active = isActive(item.path);
               const Icon = item.icon;
@@ -388,8 +403,11 @@ const AccountantLayout: React.FC = () => {
                 <Link
                   key={item.path}
                   to={item.path}
-                  onClick={() => setSidebarOpen(false)}
-                  className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+                  title={item.label}
+                  onClick={() => setSidebarPinned(false)}
+                  className={`flex items-center rounded-xl text-xs font-semibold transition-all ${
+                    sidebarExpanded ? 'justify-between px-3.5 py-2.5' : 'justify-center px-0 py-2.5'
+                  } ${
                     active
                       ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/25'
                       : isDark
@@ -397,28 +415,29 @@ const AccountantLayout: React.FC = () => {
                         : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5">
+                  <div className={`flex items-center ${sidebarExpanded ? 'gap-2.5' : ''}`}>
                     <Icon size={16} />
-                    <span>{item.label}</span>
+                    {sidebarExpanded && <span className="whitespace-nowrap">{item.label}</span>}
                   </div>
-                  {active && <ChevronRight size={14} />}
+                  {sidebarExpanded && active && <ChevronRight size={14} />}
                 </Link>
               );
             })}
           </div>
 
-          {/* Bottom Card */}
-          <div className={`p-4 rounded-2xl border text-xs ${
-            isDark ? 'bg-slate-800/80 border-slate-700/80' : 'bg-slate-50 border-slate-200'
-          }`}>
-            <div className="flex items-center gap-2 font-bold mb-1 text-indigo-600 dark:text-indigo-400">
-              <ShieldCheck size={16} />
-              Controlled Access
+          {sidebarExpanded && (
+            <div className={`p-4 rounded-2xl border text-xs ${
+              isDark ? 'bg-slate-800/80 border-slate-700/80' : 'bg-slate-50 border-slate-200'
+            }`}>
+              <div className="flex items-center gap-2 font-bold mb-1 text-indigo-600 dark:text-indigo-400">
+                <ShieldCheck size={16} />
+                Controlled Access
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                You are authorized to manage users and access accounts for {companies.length} assigned client company(s).
+              </p>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              You are authorized to manage users and access accounts for {companies.length} assigned client company(s).
-            </p>
-          </div>
+          )}
         </aside>
 
         {/* Page Content Outlet */}

@@ -34,6 +34,7 @@ const ProfitLoss: React.FC<ProfitLossProps> = ({ showHeader = true }) => {
     localStorage.getItem("PL_SHOW_ITEM_WISE") === "true"
   );
   const [ledgerBalances, setLedgerBalances] = useState<Record<number, { debit: number; credit: number }>>({});
+  const [allLedgerIds, setAllLedgerIds] = useState("");
 
   // Persist view settings
   useEffect(() => {
@@ -412,18 +413,8 @@ const ProfitLoss: React.FC<ProfitLossProps> = ({ showHeader = true }) => {
         setIndirectIncome(indIncome);
         setStockLedgers(stockItems);
 
-        // Fetch balances for all returned ledgers to show transactions
-        const ledgerIds = ledgers.map((l: any) => l.id).join(',');
-        if (ledgerIds) {
-          fetch(`${import.meta.env.VITE_API_URL}/api/group?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}&ledgerIds=${ledgerIds}`)
-            .then((res) => res.json())
-            .then((balanceData) => {
-              if (balanceData.success) {
-                setLedgerBalances(balanceData.data);
-              }
-            })
-            .catch((err) => console.error("Failed to fetch ledger balances:", err));
-        }
+        // Store ledger IDs so balances can be fetched and re-fetched on period filter change
+        setAllLedgerIds(ledgers.map((l: any) => l.id).join(','));
       })
       .catch((err) => {
         console.error("Failed to fetch ledgers:", err);
@@ -433,6 +424,19 @@ const ProfitLoss: React.FC<ProfitLossProps> = ({ showHeader = true }) => {
       });
   }, [companyId, ownerId, ownerType, ledgerGroups]);
 
+  useEffect(() => {
+    if (!allLedgerIds || !companyId || !ownerType || !ownerId) return;
+    const dateParams = `${filterFromDate ? `&fromDate=${encodeURIComponent(filterFromDate)}` : ""}${filterToDate ? `&toDate=${encodeURIComponent(filterToDate)}` : ""}`;
+    fetch(`${import.meta.env.VITE_API_URL}/api/group?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}&ledgerIds=${allLedgerIds}${dateParams}`)
+      .then((res) => res.json())
+      .then((balanceData) => {
+        if (balanceData.success) {
+          setLedgerBalances(balanceData.data);
+        }
+      })
+      .catch((err) => console.error("Failed to fetch ledger balances:", err));
+  }, [allLedgerIds, companyId, ownerType, ownerId, filterFromDate, filterToDate]);
+
   console.log('stock', stockLedgers)
   // Calculate opening stock from Stock-in-hand ledgers
   const getOpeningStock = () => {
@@ -440,6 +444,23 @@ const ProfitLoss: React.FC<ProfitLossProps> = ({ showHeader = true }) => {
       const balance = Number(l.opening_balance || 0);
       return sum + balance;
     }, 0);
+  };
+
+  const isInFilterPeriod = (dateVal: unknown) => {
+    if (!filterFromDate && !filterToDate) return true;
+    if (!dateVal) return false;
+    const raw = String(dateVal).trim();
+    let dStr = "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      dStr = raw;
+    } else {
+      const dt = new Date(raw);
+      if (isNaN(dt.getTime())) return false;
+      dStr = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+    }
+    if (filterFromDate && dStr < filterFromDate) return false;
+    if (filterToDate && dStr > filterToDate) return false;
+    return true;
   };
 
   // Unified Inventory Calculations (Item-wise)
@@ -487,6 +508,7 @@ const ProfitLoss: React.FC<ProfitLossProps> = ({ showHeader = true }) => {
 
     // 2. Add Inwards (Purchases)
     purchaseData.forEach((p: any) => {
+      if (!isInFilterPeriod(p.purchaseDate)) return;
       const itemName = p.itemName;
       if (!itemMap[itemName]) {
         itemMap[itemName] = {
@@ -512,6 +534,7 @@ const ProfitLoss: React.FC<ProfitLossProps> = ({ showHeader = true }) => {
 
     // 3. Add Outwards (Sales)
     salesData.forEach((s: any) => {
+      if (!isInFilterPeriod(s.movementDate)) return;
       const itemName = s.itemName;
       if (!itemMap[itemName]) return;
       const q = Math.abs(Number(s.qtyChange || 0));
@@ -543,7 +566,7 @@ const ProfitLoss: React.FC<ProfitLossProps> = ({ showHeader = true }) => {
       totalOpeningValue,
       totalClosingValue
     };
-  }, [stockItems, purchaseData, salesData]);
+  }, [stockItems, purchaseData, salesData, filterFromDate, filterToDate]);
 
   // Unified Opening Stock Value Accessor
   const calculateOpeningStockValue = () => {
@@ -697,6 +720,7 @@ const ProfitLoss: React.FC<ProfitLossProps> = ({ showHeader = true }) => {
   const getSalesByItems = () => {
     const revenueMap: Record<string, any> = {};
     salesData.forEach(s => {
+      if (!isInFilterPeriod(s.movementDate)) return;
       const q = Math.abs(Number(s.qtyChange || 0));
       const v = q * Number(s.rate || 0);
       const name = s.itemName || "Unknown Item";
