@@ -813,14 +813,22 @@ router.get('/companies/:companyId/overview', async (req, res) => {
 
     // Aggregates
     const [salesStats] = await db.query(
-      'SELECT COALESCE(SUM(total), 0) AS total_sales, COUNT(*) AS sales_count FROM sales_vouchers WHERE company_id = ?',
+      `SELECT COALESCE(SUM(total), 0) AS total_sales,
+              COALESCE(SUM(subtotal), 0) AS taxable_sales,
+              COALESCE(SUM(cgstTotal + sgstTotal + igstTotal), 0) AS output_gst,
+              COUNT(*) AS sales_count
+       FROM sales_vouchers WHERE company_id = ?`,
       [companyId]
-    ).catch(() => [[{ total_sales: 0, sales_count: 0 }]]);
+    ).catch(() => [[{ total_sales: 0, taxable_sales: 0, output_gst: 0, sales_count: 0 }]]);
 
     const [purchaseStats] = await db.query(
-      'SELECT COALESCE(SUM(total), 0) AS total_purchases, COUNT(*) AS purchase_count FROM purchase_vouchers WHERE company_id = ?',
+      `SELECT COALESCE(SUM(total), 0) AS total_purchases,
+              COALESCE(SUM(subtotal), 0) AS taxable_purchases,
+              COALESCE(SUM(cgstTotal + sgstTotal + igstTotal), 0) AS input_gst,
+              COUNT(*) AS purchase_count
+       FROM purchase_vouchers WHERE company_id = ?`,
       [companyId]
-    ).catch(() => [[{ total_purchases: 0, purchase_count: 0 }]]);
+    ).catch(() => [[{ total_purchases: 0, taxable_purchases: 0, input_gst: 0, purchase_count: 0 }]]);
 
     const [voucherStats] = await db.query(
       'SELECT COUNT(*) AS total_vouchers FROM voucher_main WHERE company_id = ?',
@@ -854,7 +862,11 @@ router.get('/companies/:companyId/overview', async (req, res) => {
         totalPurchases: Number(purchaseStats[0]?.total_purchases || 0),
         purchaseCount: Number(purchaseStats[0]?.purchase_count || 0),
         totalVouchers: Number(voucherStats[0]?.total_vouchers || 0),
-        managedUsersCount: users.length
+        managedUsersCount: users.length,
+        sales: Number(salesStats[0]?.taxable_sales || 0),
+        purchase: Number(purchaseStats[0]?.taxable_purchases || 0),
+        input: Number(purchaseStats[0]?.input_gst || 0),
+        output: Number(salesStats[0]?.output_gst || 0)
       },
       metrics: {
         totalSales: Number(salesStats[0]?.total_sales || 0),
@@ -862,12 +874,77 @@ router.get('/companies/:companyId/overview', async (req, res) => {
         totalPurchases: Number(purchaseStats[0]?.total_purchases || 0),
         purchaseCount: Number(purchaseStats[0]?.purchase_count || 0),
         totalVouchers: Number(voucherStats[0]?.total_vouchers || 0),
-        managedUsersCount: users.length
+        managedUsersCount: users.length,
+        sales: Number(salesStats[0]?.taxable_sales || 0),
+        purchase: Number(purchaseStats[0]?.taxable_purchases || 0),
+        input: Number(purchaseStats[0]?.input_gst || 0),
+        output: Number(salesStats[0]?.output_gst || 0)
       },
       users
     });
   } catch (err) {
     console.error('Error fetching company overview:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// -----------------------------------------------------------------------------
+// 8. GET /api/accountant/turnover
+// All linked companies with Sales / Purchase / Input / Output totals
+// -----------------------------------------------------------------------------
+router.get('/turnover', async (req, res) => {
+  try {
+    const accountantId = req.user.id;
+
+    const [rows] = await db.query(`
+      SELECT
+        c.id,
+        c.name,
+        c.gst_number,
+        c.pan_number,
+        c.financial_year,
+        COALESCE(s.sales, 0) AS sales,
+        COALESCE(p.purchase, 0) AS purchase,
+        COALESCE(p.input_gst, 0) AS input,
+        COALESCE(s.output_gst, 0) AS output
+      FROM tbcompanies c
+      LEFT JOIN ca_company cc ON c.id = cc.company_id AND cc.ca_id = ?
+      LEFT JOIN tbusers u ON c.id = u.company_id AND u.accountant_id = ?
+      LEFT JOIN tbca a ON c.fdAccountantName = a.fdname AND a.fdSiNo = ?
+      LEFT JOIN (
+        SELECT company_id,
+               COALESCE(SUM(subtotal), 0) AS sales,
+               COALESCE(SUM(cgstTotal + sgstTotal + igstTotal), 0) AS output_gst
+        FROM sales_vouchers
+        GROUP BY company_id
+      ) s ON s.company_id = c.id
+      LEFT JOIN (
+        SELECT company_id,
+               COALESCE(SUM(subtotal), 0) AS purchase,
+               COALESCE(SUM(cgstTotal + sgstTotal + igstTotal), 0) AS input_gst
+        FROM purchase_vouchers
+        GROUP BY company_id
+      ) p ON p.company_id = c.id
+      WHERE cc.id IS NOT NULL OR u.id IS NOT NULL OR (c.fdAccountType = 'accountant' AND a.fdSiNo IS NOT NULL)
+      GROUP BY c.id, c.name, c.gst_number, c.pan_number, c.financial_year, s.sales, p.purchase, p.input_gst, s.output_gst
+      ORDER BY c.name ASC
+    `, [accountantId, accountantId, accountantId]);
+
+    const companies = rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      gst_number: r.gst_number,
+      pan_number: r.pan_number,
+      financial_year: r.financial_year,
+      sales: Number(r.sales || 0),
+      purchase: Number(r.purchase || 0),
+      input: Number(r.input || 0),
+      output: Number(r.output || 0),
+    }));
+
+    res.json({ success: true, companies });
+  } catch (err) {
+    console.error('Error fetching accountant turnover:', err);
     res.status(500).json({ success: false, error: err.message });
   }
 });
