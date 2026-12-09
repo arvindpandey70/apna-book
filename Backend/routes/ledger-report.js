@@ -63,6 +63,10 @@ router.get("/report", async (req, res) => {
     }
 
     const ledger = ledRows[0];
+    const companyId = req.query.company_id || ledger.company_id;
+    const ownerType = req.query.owner_type || ledger.owner_type;
+    const ownerId = req.query.owner_id || ledger.owner_id;
+    const ledgerCompanyId = Number(ledger.company_id) || 0;
     const lNameLower = String(ledger.name || "").toLowerCase();
     const isCgstLedger = lNameLower.includes("cgst");
     const isSgstLedger = lNameLower.includes("sgst") || lNameLower.includes("utgst");
@@ -73,6 +77,14 @@ router.get("/report", async (req, res) => {
     if (isGstLedger && pctMatch) {
       ledgerGstPct = parseFloat(pctMatch[1]);
     }
+    // Only allow % rate matching when selected ledger belongs to active company (or shared template)
+    const allowGstPctMatch =
+      isGstLedger &&
+      ledgerGstPct > 0 &&
+      (ledgerCompanyId === 0 || String(ledgerCompanyId) === String(companyId));
+    const allowCgstPct = allowGstPctMatch && isCgstLedger;
+    const allowSgstPct = allowGstPctMatch && isSgstLedger;
+    const allowIgstPct = allowGstPctMatch && isIgstLedger;
 
     /* ===============================
        2️⃣ PURCHASE VOUCHERS → DEBIT/CREDIT
@@ -115,24 +127,29 @@ LEFT JOIN ledgers l_party
 LEFT JOIN ledgers l_purchase
   ON l_purchase.id = pvi.purchaseLedgerId
 
-WHERE
+WHERE pv.company_id = ?
+  AND pv.owner_type = ?
+  AND pv.owner_id = ?
+  AND (
      pv.partyId = ?
   OR pvi.purchaseLedgerId = ?
-  OR pvi.cgstRate = ? OR (${isCgstLedger && ledgerGstPct > 0 ? "pvi.cgstRate = ?" : "1=0"})
-  OR pvi.sgstRate = ? OR (${isSgstLedger && ledgerGstPct > 0 ? "pvi.sgstRate = ?" : "1=0"})
-  OR pvi.igstRate = ? OR (${isIgstLedger && ledgerGstPct > 0 ? "pvi.igstRate = ?" : "1=0"})
+  OR pvi.cgstRate = ? OR (${allowCgstPct ? "pvi.cgstRate = ?" : "1=0"})
+  OR pvi.sgstRate = ? OR (${allowSgstPct ? "pvi.sgstRate = ?" : "1=0"})
+  OR pvi.igstRate = ? OR (${allowIgstPct ? "pvi.igstRate = ?" : "1=0"})
   OR pvi.tdsRate = ?
   OR pvi.discountLedgerId = ?
+  )
 
 GROUP BY pv.id
 
 ORDER BY pv.date ASC
 `,
       [
+        companyId, ownerType, ownerId,
         ledgerId, ledgerId, 
-        ledgerId, ...(isCgstLedger && ledgerGstPct > 0 ? [ledgerGstPct] : []),
-        ledgerId, ...(isSgstLedger && ledgerGstPct > 0 ? [ledgerGstPct] : []),
-        ledgerId, ...(isIgstLedger && ledgerGstPct > 0 ? [ledgerGstPct] : []),
+        ledgerId, ...(allowCgstPct ? [ledgerGstPct] : []),
+        ledgerId, ...(allowSgstPct ? [ledgerGstPct] : []),
+        ledgerId, ...(allowIgstPct ? [ledgerGstPct] : []),
         ledgerId, ledgerId
       ]
     );
@@ -318,15 +335,26 @@ ORDER BY vm.date ASC
     =============================== */
 
     // 1) Find purchase voucher IDs (company/owner scoped) that include this ledger
+    //    Also match CGST/SGST/IGST by ledger name+rate when entry used a different tax ledger id
+    const gstNameMatchSql = allowCgstPct
+      ? `OR (LOWER(COALESCE(l.name,'')) LIKE '%cgst%' AND LOWER(COALESCE(l.name,'')) LIKE ?)`
+      : allowSgstPct
+      ? `OR ((LOWER(COALESCE(l.name,'')) LIKE '%sgst%' OR LOWER(COALESCE(l.name,'')) LIKE '%utgst%') AND LOWER(COALESCE(l.name,'')) LIKE ?)`
+      : allowIgstPct
+      ? `OR (LOWER(COALESCE(l.name,'')) LIKE '%igst%' AND LOWER(COALESCE(l.name,'')) LIKE ?)`
+      : "";
+    const gstNameMatchParams = allowGstPctMatch ? [`%${ledgerGstPct}%`] : [];
+
     const [pvIdRows] = await connection.execute(
       `SELECT DISTINCT pv.id AS voucher_id
        FROM purchase_vouchers pv
        JOIN voucher_entries ve ON ve.voucher_id = pv.id AND ve.voucher_type = 'purchase'
-       WHERE ve.ledger_id = ?
-         AND pv.company_id = ?
+       LEFT JOIN ledgers l ON l.id = ve.ledger_id
+       WHERE pv.company_id = ?
          AND pv.owner_type = ?
-         AND pv.owner_id = ?`,
-      [ledgerId, ledger.company_id, ledger.owner_type, ledger.owner_id]
+         AND pv.owner_id = ?
+         AND (ve.ledger_id = ? ${gstNameMatchSql})`,
+      [companyId, ownerType, ownerId, ledgerId, ...gstNameMatchParams]
     );
 
     let purchaseAccountingEntries = [];
@@ -367,7 +395,7 @@ ORDER BY vm.date ASC
          AND sv.company_id = ?
          AND sv.owner_type = ?
          AND sv.owner_id = ?`,
-      [ledgerId, ledger.company_id, ledger.owner_type, ledger.owner_id]
+      [ledgerId, companyId, ownerType, ownerId]
     );
 
     let salesAccountingEntries = [];
@@ -419,7 +447,7 @@ ORDER BY vm.date ASC
         AND cv.owner_id = ?
       ORDER BY date ASC, id ASC
       `,
-      [ledger.company_id, ledger.owner_type, ledger.owner_id]
+      [companyId, ownerType, ownerId]
     );
 
     /* ===============================
@@ -562,19 +590,19 @@ ORDER BY vm.date ASC
       }
 
       /* ========= IGST ========= */
-      else if (currentLedger === Number(pv.igstRate) || (isIgstLedger && ledgerGstPct > 0 && Number(pv.igstRate) === ledgerGstPct)) {
+      else if (currentLedger === Number(pv.igstRate) || (allowIgstPct && Number(pv.igstRate) === ledgerGstPct)) {
         debit = Number(pv.igstTotal || 0);
         particulars = pv.partyName;
       }
 
       /* ========= CGST ========= */
-      else if (currentLedger === Number(pv.cgstRate) || (isCgstLedger && ledgerGstPct > 0 && Number(pv.cgstRate) === ledgerGstPct)) {
+      else if (currentLedger === Number(pv.cgstRate) || (allowCgstPct && Number(pv.cgstRate) === ledgerGstPct)) {
         debit = Number(pv.cgstTotal || 0);
         particulars = pv.partyName;
       }
 
       /* ========= SGST ========= */
-      else if (currentLedger === Number(pv.sgstRate) || (isSgstLedger && ledgerGstPct > 0 && Number(pv.sgstRate) === ledgerGstPct)) {
+      else if (currentLedger === Number(pv.sgstRate) || (allowSgstPct && Number(pv.sgstRate) === ledgerGstPct)) {
         debit = Number(pv.sgstTotal || 0);
         particulars = pv.partyName;
       }
@@ -616,11 +644,11 @@ ORDER BY vm.date ASC
         currentLedger === Number(pv.partyId) ||
         currentLedger === Number(pv.purchaseLedgerId) ||
         currentLedger === Number(pv.cgstRate) ||
-        (isCgstLedger && ledgerGstPct > 0 && Number(pv.cgstRate) === ledgerGstPct) ||
+        (allowCgstPct && Number(pv.cgstRate) === ledgerGstPct) ||
         currentLedger === Number(pv.sgstRate) ||
-        (isSgstLedger && ledgerGstPct > 0 && Number(pv.sgstRate) === ledgerGstPct) ||
+        (allowSgstPct && Number(pv.sgstRate) === ledgerGstPct) ||
         currentLedger === Number(pv.igstRate) ||
-        (isIgstLedger && ledgerGstPct > 0 && Number(pv.igstRate) === ledgerGstPct) ||
+        (allowIgstPct && Number(pv.igstRate) === ledgerGstPct) ||
         currentLedger === Number(pv.tdsRate) ||
         Number(pv.specificDiscount) > 0
       ) {
@@ -729,8 +757,20 @@ ORDER BY vm.date ASC
       });
 
       Object.values(pvMap).forEach((entries) => {
-        // Find the selected ledger's entry in this voucher
-        const sel = entries.find((x) => String(x.ledger_id) === String(ledgerId));
+        // Find the selected ledger's entry in this voucher (by id, or CGST/SGST/IGST name+rate)
+        const sel = entries.find((x) => String(x.ledger_id) === String(ledgerId))
+          || (allowCgstPct && entries.find((x) => {
+              const n = String(x.ledger_name || "").toLowerCase();
+              return n.includes("cgst") && n.includes(String(ledgerGstPct));
+            }))
+          || (allowSgstPct && entries.find((x) => {
+              const n = String(x.ledger_name || "").toLowerCase();
+              return (n.includes("sgst") || n.includes("utgst")) && n.includes(String(ledgerGstPct));
+            }))
+          || (allowIgstPct && entries.find((x) => {
+              const n = String(x.ledger_name || "").toLowerCase();
+              return n.includes("igst") && n.includes(String(ledgerGstPct));
+            }));
         if (!sel) return;
 
         const mainVoucher = entries[0]; // All entries have the same pv.total, pv.partyId, etc.
