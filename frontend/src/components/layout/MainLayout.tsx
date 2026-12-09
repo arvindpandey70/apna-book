@@ -61,9 +61,14 @@ const MainLayout: React.FC = () => {
 
     // Role-based route protection
     if (!isLoading && isAuthenticated) {
-      // Block non-owners from owner-only routes (company creation, company config)
+      // Company creation stays owner-only.
+      // Config is allowed for accountants (back-date entry) and owners.
       if (!isOwner) {
-        if (location.pathname.startsWith('/app/company') || location.pathname.startsWith('/app/config')) {
+        const isCompanyPath = location.pathname.startsWith('/app/company');
+        const isConfigPath = location.pathname.startsWith('/app/config');
+        const blockedPath = isCompanyPath || (isConfigPath && !isAccountant);
+
+        if (blockedPath) {
           console.warn(`Access denied to ${location.pathname} for non-owner role`);
           if (isAccountant) {
             navigate('/accountant/dashboard');
