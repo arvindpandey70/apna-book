@@ -210,9 +210,9 @@ router.get("/", async (req, res) => {
          LEFT JOIN ledger_groups lg ON pl.group_id = lg.id
          LEFT JOIN ledgers dl ON pvi.discountLedgerId = dl.id
 
-         LEFT JOIN ledgers l_cgst ON pvi.cgstRate = l_cgst.id
-         LEFT JOIN ledgers l_sgst ON pvi.sgstRate = l_sgst.id
-         LEFT JOIN ledgers l_igst ON pvi.igstRate = l_igst.id
+         LEFT JOIN ledgers l_cgst ON pvi.cgstRate = l_cgst.id AND pvi.cgstRate > 40
+         LEFT JOIN ledgers l_sgst ON pvi.sgstRate = l_sgst.id AND pvi.sgstRate > 40
+         LEFT JOIN ledgers l_igst ON pvi.igstRate = l_igst.id AND pvi.igstRate > 40
          LEFT JOIN ledgers l_tds  ON pvi.tdsRate  = l_tds.id
 
          WHERE pvi.voucherId IN (?)`,
@@ -236,10 +236,47 @@ router.get("/", async (req, res) => {
            FROM voucher_entries ve
            LEFT JOIN ledgers l ON ve.ledger_id = l.id
            LEFT JOIN ledger_groups lg ON l.group_id = lg.id
-           WHERE ve.voucher_id IN (?)`,
+           WHERE ve.voucher_id IN (?)
+             AND ve.voucher_type = 'purchase'`,
           [accVoucherIds]
         );
         accEntries = entriesResult;
+      }
+
+      // Resolve legacy percentage-stored tax rates to ledger names
+      const needsPctResolve = items.some((i) =>
+        (!i.cgstLedgerName && Number(i.cgstRate) > 0 && Number(i.cgstRate) <= 40) ||
+        (!i.sgstLedgerName && Number(i.sgstRate) > 0 && Number(i.sgstRate) <= 40) ||
+        (!i.igstLedgerName && Number(i.igstRate) > 0 && Number(i.igstRate) <= 40)
+      );
+      if (needsPctResolve) {
+        const [taxLedgers] = await pool.execute(
+          `SELECT id, name FROM ledgers
+           WHERE company_id = ?
+             AND (LOWER(name) LIKE '%cgst%' OR LOWER(name) LIKE '%sgst%'
+                  OR LOWER(name) LIKE '%utgst%' OR LOWER(name) LIKE '%igst%')`,
+          [finalCompanyId]
+        );
+        const findTaxByPct = (prefix, pct) => {
+          const p = Number(pct);
+          return taxLedgers.find((l) => {
+            const n = String(l.name || "").toLowerCase();
+            if (!n.includes(prefix)) return false;
+            return n.includes(`${p}%`) || n.includes(`${p} %`) || n.includes(`@${p}`) || n.includes(` ${p}`);
+          });
+        };
+        items.forEach((item) => {
+          if (!item.cgstLedgerName && Number(item.cgstRate) > 0 && Number(item.cgstRate) <= 40) {
+            item.cgstLedgerName = findTaxByPct("cgst", item.cgstRate)?.name || null;
+          }
+          if (!item.sgstLedgerName && Number(item.sgstRate) > 0 && Number(item.sgstRate) <= 40) {
+            item.sgstLedgerName = findTaxByPct("sgst", item.sgstRate)?.name ||
+              findTaxByPct("utgst", item.sgstRate)?.name || null;
+          }
+          if (!item.igstLedgerName && Number(item.igstRate) > 0 && Number(item.igstRate) <= 40) {
+            item.igstLedgerName = findTaxByPct("igst", item.igstRate)?.name || null;
+          }
+        });
       }
 
       // Attach items to their respective vouchers with numeric conversion
@@ -278,29 +315,44 @@ router.get("/", async (req, res) => {
           let purchaseEntries = [];
           let taxEntries = { cgst: [], sgst: [], igst: [], tds: [], discount: [] };
 
+          let subtotal = 0;
+          let cgst = 0;
+          let sgst = 0;
+          let igst = 0;
+          let discount = 0;
+
           vEntries.forEach(e => {
             const amt = Number(e.amount || 0);
             const lName = (e.ledgerName || "").toLowerCase();
             const gName = (e.groupName || "").toLowerCase();
 
             if (e.entry_type === "debit") {
-              const isTax = (gName && (gName.includes("duties") || gName.includes("tax") || gName.includes("gst"))) ||
-                            (lName.includes("gst") || lName.includes("tax") || lName.includes("igst") || lName.includes("cgst") || lName.includes("sgst") || lName.includes("@"));
+              const isTax = (gName && (gName.includes("duties") || /\btax(es)?\b/.test(gName) || gName.includes("gst"))) ||
+                            (lName.includes("cgst") || lName.includes("sgst") || lName.includes("utgst") || lName.includes("igst") || (lName.includes("gst") && !lName.includes("purchase")));
 
               if (isTax) {
-                if (lName.includes("cgst")) taxEntries.cgst.push(e);
-                else if (lName.includes("sgst") || lName.includes("utgst")) taxEntries.sgst.push(e);
-                else if (lName.includes("igst")) taxEntries.igst.push(e);
-                else taxEntries.cgst.push(e);
+                if (lName.includes("cgst")) {
+                  taxEntries.cgst.push(e);
+                  cgst += amt;
+                } else if (lName.includes("sgst") || lName.includes("utgst")) {
+                  taxEntries.sgst.push(e);
+                  sgst += amt;
+                } else if (lName.includes("igst")) {
+                  taxEntries.igst.push(e);
+                  igst += amt;
+                }
               } else {
                 purchaseEntries.push(e);
+                subtotal += amt;
               }
             } else {
               const isDiscount = lName.includes("discount") || (gName && gName.includes("discount"));
               const isTds = lName.includes("tds") || (gName && gName.includes("tds"));
               
-              if (isDiscount) taxEntries.discount.push(e);
-              else if (isTds) taxEntries.tds.push(e);
+              if (isDiscount) {
+                taxEntries.discount.push(e);
+                discount += amt;
+              } else if (isTds) taxEntries.tds.push(e);
             }
           });
 
@@ -340,6 +392,12 @@ router.get("/", async (req, res) => {
                discountLedgerName: taxEntries.discount[0]?.ledgerName
              });
           }
+
+          row.taxableAmount = subtotal;
+          row.cgstAmount = cgst;
+          row.sgstAmount = sgst;
+          row.igstAmount = igst;
+          row.discountTotal = discount;
         }
 
         row.netAmount = Number(row.netAmount) || 0;

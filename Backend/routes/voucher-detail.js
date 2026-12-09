@@ -116,6 +116,7 @@ router.get("/:id", async (req, res) => {
                     FROM voucher_entries ve
                     LEFT JOIN ledgers l ON l.id = ve.ledger_id
                     WHERE ve.voucher_id = ?
+                      AND ve.voucher_type = 'purchase'
                     ORDER BY ve.id ASC
                 `, [voucherId]);
 
