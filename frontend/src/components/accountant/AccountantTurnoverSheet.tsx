@@ -18,6 +18,10 @@ interface TurnoverRow {
 const fmt = (n: number) =>
   n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
+/** output > input → output − input; otherwise blank / 0 */
+const payableDiff = (input: number, output: number) =>
+  output > input ? output - input : 0;
+
 const AccountantTurnoverSheet: React.FC = () => {
   const { theme } = useAppContext();
   const navigate = useNavigate();
@@ -60,8 +64,9 @@ const AccountantTurnoverSheet: React.FC = () => {
           purchase: acc.purchase + c.purchase,
           input: acc.input + c.input,
           output: acc.output + c.output,
+          payable: acc.payable + payableDiff(c.input, c.output),
         }),
-        { sales: 0, purchase: 0, input: 0, output: 0 }
+        { sales: 0, purchase: 0, input: 0, output: 0, payable: 0 }
       ),
     [filtered]
   );
@@ -152,7 +157,7 @@ const AccountantTurnoverSheet: React.FC = () => {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left min-w-[780px]">
+            <table className="w-full text-left min-w-[900px]">
               <thead>
                 <tr className={`text-[10px] uppercase tracking-wider font-bold ${isDark ? 'bg-slate-900/70 text-slate-400' : 'bg-slate-50 text-slate-500'}`}>
                   <th className="px-4 py-3 font-bold">Company</th>
@@ -160,10 +165,13 @@ const AccountantTurnoverSheet: React.FC = () => {
                   <th className="px-4 py-3 font-bold text-right">Purchase</th>
                   <th className="px-4 py-3 font-bold text-right">Input</th>
                   <th className="px-4 py-3 font-bold text-right">Output</th>
+                  <th className="px-4 py-3 font-bold text-right">Payable</th>
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((c) => (
+                {filtered.map((c) => {
+                  const payable = payableDiff(c.input, c.output);
+                  return (
                   <tr
                     key={c.id}
                     className={`border-t transition-colors ${
@@ -190,8 +198,12 @@ const AccountantTurnoverSheet: React.FC = () => {
                     <td className="px-4 py-3.5 text-right text-sm font-semibold text-rose-600 dark:text-rose-400">
                       ₹ {fmt(c.output)}
                     </td>
+                    <td className="px-4 py-3.5 text-right text-sm font-semibold text-violet-600 dark:text-violet-400">
+                      {payable > 0 ? `₹ ${fmt(payable)}` : '—'}
+                    </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
               <tfoot>
                 <tr className={`border-t-2 text-sm font-black ${isDark ? 'border-slate-600 bg-slate-900/50' : 'border-slate-200 bg-slate-50'}`}>
@@ -200,6 +212,9 @@ const AccountantTurnoverSheet: React.FC = () => {
                   <td className="px-4 py-3.5 text-right text-indigo-600 dark:text-indigo-400">₹ {fmt(grand.purchase)}</td>
                   <td className="px-4 py-3.5 text-right text-amber-600 dark:text-amber-400">₹ {fmt(grand.input)}</td>
                   <td className="px-4 py-3.5 text-right text-rose-600 dark:text-rose-400">₹ {fmt(grand.output)}</td>
+                  <td className="px-4 py-3.5 text-right text-violet-600 dark:text-violet-400">
+                    {grand.payable > 0 ? `₹ ${fmt(grand.payable)}` : '—'}
+                  </td>
                 </tr>
               </tfoot>
             </table>
