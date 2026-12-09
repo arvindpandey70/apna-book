@@ -86,21 +86,6 @@ router.patch('/:id/limit', authMiddleware, async (req, res) => {
     }
 });
 
-// Delete trader
-router.delete('/:id', authMiddleware, async (req, res) => {
-    const { id } = req.params;
-    try {
-        if (req.user.role !== 'super_admin') {
-            return res.status(403).json({ error: 'Unauthorized.' });
-        }
-        await db.query('DELETE FROM tbemployees WHERE id = ?', [id]);
-        res.json({ message: 'Trader deleted successfully', id });
-    } catch (err) {
-        console.error('Error deleting trader:', err);
-        res.status(500).json({ error: err.message });
-    }
-});
-
 // Get specific trader details, companies, and credentials
 router.get('/:id', authMiddleware, async (req, res) => {
     const { id } = req.params;
@@ -510,6 +495,185 @@ router.delete('/company/:companyId/entries', authMiddleware, async (req, res) =>
         if (conn) await conn.rollback();
         console.error('Error deleting company entries:', err);
         res.status(500).json({ error: err.message });
+    } finally {
+        if (conn) conn.release();
+    }
+});
+
+const VOUCHER_SOURCES = [
+    ['sales', 'sales_vouchers'],
+    ['purchase', 'purchase_vouchers'],
+    ['voucher', 'voucher_main'],
+    ['debit_note', 'debit_note_vouchers'],
+    ['credit_note', 'credit_vouchers'],
+    ['stock_journal', 'stock_journal_vouchers'],
+    ['sales_order', 'sales_orders'],
+    ['purchase_order', 'purchase_orders'],
+];
+
+const COMPANY_REF_COLUMNS = [
+    'company_id',
+    'companyId',
+    'source_company_id',
+    'target_company_id',
+    'synced_from_company_id',
+    'synced_to_company_id',
+];
+
+const purgeCompanyData = async (conn, companyId) => {
+    const idNum = Number(companyId);
+    const idStr = String(companyId);
+    const cleared = [];
+
+    // 1) Remove voucher children first (tables that often lack company_id)
+    for (const [source, table] of VOUCHER_SOURCES) {
+        try {
+            const [rows] = await conn.query(`SELECT id FROM \`${table}\` WHERE company_id = ?`, [idNum]);
+            const ids = rows.map((row) => row.id);
+            if (ids.length) {
+                await deleteOwnedEntries(conn, idNum, source, ids);
+                cleared.push(`${source}:${ids.length}`);
+            }
+        } catch (err) {
+            console.warn(`Company purge skipped ${source}:`, err.message);
+        }
+    }
+
+    // 2) Wipe every table that stores this company id (covers masters, GST, TDS, users, etc.)
+    const [columns] = await conn.query(
+        `SELECT TABLE_NAME AS tableName, COLUMN_NAME AS columnName
+         FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND COLUMN_NAME IN (?)
+           AND TABLE_NAME <> 'tbcompanies'`,
+        [COMPANY_REF_COLUMNS]
+    );
+
+    await conn.query('SET FOREIGN_KEY_CHECKS = 0');
+    try {
+        for (const { tableName, columnName } of columns) {
+            try {
+                const [result] = await conn.query(
+                    `DELETE FROM \`${tableName}\` WHERE \`${columnName}\` = ? OR \`${columnName}\` = ?`,
+                    [idNum, idStr]
+                );
+                if (result.affectedRows > 0) {
+                    cleared.push(`${tableName}.${columnName}:${result.affectedRows}`);
+                }
+            } catch (err) {
+                console.warn(`Company purge skipped ${tableName}.${columnName}:`, err.message);
+            }
+        }
+
+        // 3) Finally remove the company row
+        const [companyResult] = await conn.query('DELETE FROM tbcompanies WHERE id = ?', [idNum]);
+        if (!companyResult.affectedRows) {
+            const error = new Error('Company not found');
+            error.status = 404;
+            throw error;
+        }
+    } finally {
+        await conn.query('SET FOREIGN_KEY_CHECKS = 1');
+    }
+
+    return cleared;
+};
+
+// Hard-delete a company: related books/data first, then tbcompanies
+router.delete('/company/:companyId', authMiddleware, async (req, res) => {
+    const { companyId } = req.params;
+    if (!requireAdmin(req, res)) return;
+
+    const idNum = Number(companyId);
+    if (!idNum) return res.status(400).json({ error: 'Invalid company id' });
+
+    let conn;
+    try {
+        const [existing] = await db.query('SELECT id, name FROM tbcompanies WHERE id = ?', [idNum]);
+        if (!existing.length) return res.status(404).json({ error: 'Company not found' });
+
+        conn = await db.getConnection();
+        await conn.beginTransaction();
+        const cleared = await purgeCompanyData(conn, idNum);
+        await conn.commit();
+
+        res.json({
+            success: true,
+            message: 'Company and related data deleted',
+            id: idNum,
+            name: existing[0].name,
+            cleared,
+        });
+    } catch (err) {
+        if (conn) await conn.rollback();
+        console.error('Error deleting company:', err);
+        res.status(err.status || 500).json({ error: err.message || 'Delete failed' });
+    } finally {
+        if (conn) conn.release();
+    }
+});
+
+const findTraderCompanies = async (traderId) => {
+    const [rows] = await db.query(
+        `SELECT c.id, c.name
+         FROM tbcompanies c
+         WHERE c.employee_id = ?
+            OR (
+                (c.employee_id IS NULL OR c.employee_id = 0)
+                AND EXISTS (
+                    SELECT 1 FROM tbemployees e
+                    WHERE e.id = ?
+                      AND e.email IS NOT NULL
+                      AND TRIM(e.email) <> ''
+                      AND LOWER(TRIM(c.email)) = LOWER(TRIM(e.email))
+                )
+            )
+         ORDER BY c.name ASC`,
+        [traderId, traderId]
+    );
+    return rows;
+};
+
+// Delete trader + every owned company (related data first, then company, then trader login)
+router.delete('/:id', authMiddleware, async (req, res) => {
+    const { id } = req.params;
+    if (!requireAdmin(req, res)) return;
+
+    const traderId = Number(id);
+    if (!traderId) return res.status(400).json({ error: 'Invalid trader id' });
+
+    let conn;
+    try {
+        const [traders] = await db.query(
+            'SELECT id, firstName, lastName, email FROM tbemployees WHERE id = ?',
+            [traderId]
+        );
+        if (!traders.length) return res.status(404).json({ error: 'Trader not found' });
+
+        const companies = await findTraderCompanies(traderId);
+
+        conn = await db.getConnection();
+        await conn.beginTransaction();
+
+        const deletedCompanies = [];
+        for (const company of companies) {
+            await purgeCompanyData(conn, company.id);
+            deletedCompanies.push({ id: company.id, name: company.name });
+        }
+
+        await conn.query('DELETE FROM tbemployees WHERE id = ?', [traderId]);
+        await conn.commit();
+
+        res.json({
+            success: true,
+            message: 'Trader, companies, and related data deleted',
+            id: traderId,
+            deletedCompanies,
+        });
+    } catch (err) {
+        if (conn) await conn.rollback();
+        console.error('Error deleting trader:', err);
+        res.status(err.status || 500).json({ error: err.message || 'Delete failed' });
     } finally {
         if (conn) conn.release();
     }

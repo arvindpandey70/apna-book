@@ -47,6 +47,14 @@ const initialsOf = (first?: string, last?: string) => {
     return (a + b).toUpperCase() || 'T';
 };
 
+const escapeHtml = (value?: string | null) =>
+    String(value || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
 const Traders: React.FC = () => {
     const { theme } = useTheme();
     const isDark = theme === 'dark';
@@ -125,29 +133,118 @@ const Traders: React.FC = () => {
     };
 
     const handleDeleteTrader = async (trader: Trader) => {
+        const companies = trader.companies || [];
+        const companyList = companies.length
+            ? companies
+                .map((company) => `<li><strong>${escapeHtml(company.name || 'Unnamed company')}</strong>${company.gst_number ? ` (GST ${escapeHtml(company.gst_number)})` : ''}</li>`)
+                .join('')
+            : '<li>No company linked</li>';
+
         const result = await Swal.fire({
-            title: `Delete ${trader.firstName || 'trader'}?`,
-            text: 'The trader login is removed. Companies already created stay in the books.',
+            title: `Delete ${trader.firstName || 'trader'} ${trader.lastName || ''}?`.trim(),
+            html: `
+                <div style="text-align:left;font-size:14px;line-height:1.5">
+                    <p style="margin:0 0 10px"><strong>This is a permanent delete.</strong> Not only the trader login — every company under this trader and all related data will also be deleted.</p>
+                    <p style="margin:0 0 6px"><strong>What will be deleted:</strong></p>
+                    <ul style="margin:0 0 10px;padding-left:18px">
+                        <li>Trader login / account</li>
+                        <li>All companies under this trader (${companies.length})</li>
+                        <li>Vouchers, masters, GST/TDS data, users, and subscriptions for each company</li>
+                    </ul>
+                    <p style="margin:0 0 6px"><strong>Companies:</strong></p>
+                    <ul style="margin:0 0 12px;padding-left:18px">${companyList}</ul>
+                    <p style="margin:0;padding:10px 12px;border-radius:8px;background:#fef2f2;color:#991b1b;font-weight:600">
+                        Warning: Once companies are deleted, the data cannot be recovered. Restore is not possible.
+                    </p>
+                </div>
+            `,
             icon: 'warning',
             showCancelButton: true,
             confirmButtonColor: '#dc2626',
             cancelButtonColor: '#64748b',
-            confirmButtonText: 'Delete trader'
+            confirmButtonText: 'Delete trader + all companies',
+            cancelButtonText: 'Cancel',
+            showLoaderOnConfirm: true,
+            allowOutsideClick: () => !Swal.isLoading(),
+            preConfirm: async () => {
+                try {
+                    await api.delete(`/api/traders/${trader.id}`);
+                    return true;
+                } catch (err: any) {
+                    Swal.showValidationMessage(err.response?.data?.error || err.message || 'Delete failed');
+                    return false;
+                }
+            },
         });
 
-        if (result.isConfirmed) {
-            try {
-                await api.delete(`/api/traders/${trader.id}`);
-                setTraders(prev => prev.filter(t => t.id !== trader.id));
-                Swal.fire({ icon: 'success', title: 'Trader deleted', timer: 1400, showConfirmButton: false });
-            } catch (err: any) {
-                Swal.fire({
-                    icon: 'error',
-                    title: 'Delete failed',
-                    text: err.response?.data?.error || err.message,
-                });
-            }
+        if (!result.isConfirmed) return;
+
+        setTraders((prev) => prev.filter((item) => item.id !== trader.id));
+        if (viewCompany && companies.some((company) => company.id === viewCompany.id)) {
+            setViewCompany(null);
         }
+        Swal.fire({
+            icon: 'success',
+            title: 'Trader and companies deleted',
+            text: companies.length
+                ? `${companies.length} company and related data were permanently removed.`
+                : 'Trader was permanently removed.',
+            timer: 2200,
+            showConfirmButton: false,
+        });
+    };
+
+    const handleDeleteCompany = async (traderId: number, company: CompanyPreview) => {
+        const result = await Swal.fire({
+            title: `Delete ${company.name || 'company'}?`,
+            html: `
+                <div style="text-align:left;font-size:14px;line-height:1.5">
+                    <p style="margin:0 0 10px"><strong>This is a permanent delete.</strong> Related data for this company will be removed first, then the company itself.</p>
+                    <ul style="margin:0 0 12px;padding-left:18px">
+                        <li>All vouchers, masters, and GST/TDS data</li>
+                        <li>Company users and subscription</li>
+                        <li>Then the company itself</li>
+                    </ul>
+                    <p style="margin:0 0 10px">Other companies under this trader will stay untouched.</p>
+                    <p style="margin:0;padding:10px 12px;border-radius:8px;background:#fef2f2;color:#991b1b;font-weight:600">
+                        Warning: Once this company is deleted, the data cannot be recovered. Restore is not possible.
+                    </p>
+                </div>
+            `,
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#dc2626',
+            cancelButtonColor: '#64748b',
+            confirmButtonText: 'Delete related data & company',
+            cancelButtonText: 'Cancel',
+            showLoaderOnConfirm: true,
+            allowOutsideClick: () => !Swal.isLoading(),
+            preConfirm: async () => {
+                try {
+                    await api.delete(`/api/traders/company/${company.id}`);
+                    return true;
+                } catch (err: any) {
+                    Swal.showValidationMessage(err.response?.data?.error || err.message || 'Delete failed');
+                    return false;
+                }
+            },
+        });
+
+        if (!result.isConfirmed) return;
+
+        setTraders((prev) =>
+            prev.map((trader) => {
+                if (trader.id !== traderId) return trader;
+                const nextCompanies = (trader.companies || []).filter((item) => item.id !== company.id);
+                return {
+                    ...trader,
+                    companies: nextCompanies,
+                    company_count: nextCompanies.length,
+                };
+            })
+        );
+        if (viewCompany?.id === company.id) setViewCompany(null);
+        Swal.fire({ icon: 'success', title: 'Company deleted', timer: 1600, showConfirmButton: false });
     };
 
     const filteredTraders = useMemo(() => {
@@ -397,14 +494,25 @@ const Traders: React.FC = () => {
                                                                         GST {company.gst_number || 'not set'} · FY {company.financial_year || '—'}
                                                                     </p>
                                                                     <p className={`text-xs ${muted}`}>{company.state || 'State not set'}</p>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => setViewCompany(company)}
-                                                                        className="mt-3 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm font-medium text-indigo-600 hover:bg-indigo-50"
-                                                                    >
-                                                                        <Eye className="h-4 w-4" />
-                                                                        View books
-                                                                    </button>
+                                                                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setViewCompany(company)}
+                                                                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm font-medium text-indigo-600 hover:bg-indigo-50"
+                                                                        >
+                                                                            <Eye className="h-4 w-4" />
+                                                                            View books
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            title="Delete company"
+                                                                            onClick={() => handleDeleteCompany(trader.id, company)}
+                                                                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm font-medium text-red-600 hover:bg-red-50"
+                                                                        >
+                                                                            <Trash2 className="h-4 w-4" />
+                                                                            Delete company
+                                                                        </button>
+                                                                    </div>
                                                                 </div>
                                                             ))}
                                                         </div>

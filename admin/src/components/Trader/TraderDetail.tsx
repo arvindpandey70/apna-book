@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Building2, Mail, Phone, CreditCard, MapPin, Search, Settings2, Calendar, X, Eye } from 'lucide-react';
+import { ArrowLeft, Building2, Mail, Phone, CreditCard, MapPin, Search, Settings2, Calendar, X, Eye, Trash2 } from 'lucide-react';
 import CompanyUsageModal from './CompanyUsageModal';
 import { useTheme } from '../../context/ThemeContext';
 import api from '../../services/api';
@@ -95,6 +95,60 @@ const TraderDetail: React.FC = () => {
         } finally {
             setUpdating(false);
         }
+    };
+
+    const handleDeleteCompany = async (company: any) => {
+        const result = await Swal.fire({
+            title: `Delete ${company.name || 'company'}?`,
+            html: `
+                <div style="text-align:left;font-size:14px;line-height:1.5">
+                    <p style="margin:0 0 10px"><strong>This is a permanent delete.</strong> Related data for this company will be removed first, then the company itself.</p>
+                    <ul style="margin:0 0 12px;padding-left:18px">
+                        <li>All vouchers, masters, and GST/TDS data</li>
+                        <li>Company users and subscription</li>
+                        <li>Then the company itself</li>
+                    </ul>
+                    <p style="margin:0 0 10px">Other companies under this trader will stay untouched.</p>
+                    <p style="margin:0;padding:10px 12px;border-radius:8px;background:#fef2f2;color:#991b1b;font-weight:600">
+                        Warning: Once this company is deleted, the data cannot be recovered. Restore is not possible.
+                    </p>
+                </div>
+            `,
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#dc2626',
+            cancelButtonColor: '#64748b',
+            confirmButtonText: 'Delete related data & company',
+            cancelButtonText: 'Cancel',
+            showLoaderOnConfirm: true,
+            allowOutsideClick: () => !Swal.isLoading(),
+            preConfirm: async () => {
+                try {
+                    await api.delete(`/api/traders/company/${company.id}`);
+                    return true;
+                } catch (err: any) {
+                    Swal.showValidationMessage(err.response?.data?.error || err.message || 'Delete failed');
+                    return false;
+                }
+            },
+        });
+
+        if (!result.isConfirmed) return;
+
+        setDetails((prev) =>
+            prev
+                ? {
+                    ...prev,
+                    companies: (prev.companies || []).filter((item) => item.id !== company.id),
+                }
+                : prev
+        );
+        if (viewCompany?.id === company.id) setViewCompany(null);
+        if (selectedCompany?.id === company.id) {
+            setShowManageModal(false);
+            setSelectedCompany(null);
+        }
+        Swal.fire({ icon: 'success', title: 'Company deleted', timer: 1600, showConfirmButton: false });
     };
 
     const setFYDate = (endYear: number) => {
@@ -295,6 +349,15 @@ const TraderDetail: React.FC = () => {
                                                 >
                                                     <Settings2 className="h-4 w-4" />
                                                     Edit
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    title="Delete company"
+                                                    onClick={() => handleDeleteCompany(company)}
+                                                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50"
+                                                >
+                                                    <Trash2 className="h-4 w-4" />
+                                                    Delete
                                                 </button>
                                             </div>
                                         </td>
