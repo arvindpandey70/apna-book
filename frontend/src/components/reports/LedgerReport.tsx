@@ -768,7 +768,7 @@ const LedgerReport: React.FC = () => {
 
     fetch(
       `${import.meta.env.VITE_API_URL
-      }/api/ledger-report/report?ledgerId=${ledgerId}&fromDate=${fromDate}&toDate=${toDate}&includeOpening=${includeOpening}&includeClosing=${includeClosing}`
+      }/api/ledger-report/report?ledgerId=${ledgerId}&fromDate=${fromDate}&toDate=${toDate}&includeOpening=${includeOpening}&includeClosing=${includeClosing}&company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}`
     )
       .then((res) => res.json())
       .then((data: LedgerApiResponse) => {
@@ -780,7 +780,7 @@ const LedgerReport: React.FC = () => {
       })
       .catch((err) => setError(err.message || "Network error"))
       .finally(() => setLoading(false));
-  }, [ledgerId, fromDate, toDate, includeOpening, includeClosing]);
+  }, [ledgerId, fromDate, toDate, includeOpening, includeClosing, companyId, ownerType, ownerId]);
 
   interface MonthlyEntry {
     debit: number;
