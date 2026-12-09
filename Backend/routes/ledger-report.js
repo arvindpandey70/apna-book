@@ -616,8 +616,11 @@ ORDER BY vm.date ASC
         currentLedger === Number(pv.partyId) ||
         currentLedger === Number(pv.purchaseLedgerId) ||
         currentLedger === Number(pv.cgstRate) ||
+        (isCgstLedger && ledgerGstPct > 0 && Number(pv.cgstRate) === ledgerGstPct) ||
         currentLedger === Number(pv.sgstRate) ||
+        (isSgstLedger && ledgerGstPct > 0 && Number(pv.sgstRate) === ledgerGstPct) ||
         currentLedger === Number(pv.igstRate) ||
+        (isIgstLedger && ledgerGstPct > 0 && Number(pv.igstRate) === ledgerGstPct) ||
         currentLedger === Number(pv.tdsRate) ||
         Number(pv.specificDiscount) > 0
       ) {

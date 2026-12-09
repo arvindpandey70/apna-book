@@ -356,8 +356,9 @@ const PurchaseReport1: React.FC = () => {
           
           let itemGroupName = item.purchaseLedgerGroupName || "Purchase Account";
           
-          const isTax = gName.includes("duties") || gName.includes("tax") || 
-                        lName.includes("cgst") || lName.includes("sgst") || lName.includes("igst") || lName.includes("utgst");
+          const isTax = gName.includes("duties") || /\btax(es)?\b/.test(gName) || gName.includes("gst") ||
+                        lName.includes("cgst") || lName.includes("sgst") || lName.includes("utgst") || lName.includes("igst") ||
+                        (lName.includes("gst") && !lName.includes("purchase"));
           
           if (isTax) {
             itemGroupName = "Duties & Taxes";

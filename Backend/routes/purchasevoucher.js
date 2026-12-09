@@ -555,20 +555,11 @@ router.post("/", async (req, res) => {
         `;
 
         const itemValues = validItems.map((e) => {
-          const totalGst = Number(e.gstRate || 0);
-          let cRate = Number(e.cgstRate || 0);
-          let sRate = Number(e.sgstRate || 0);
-          let iRate = Number(e.igstRate || 0);
-
-          if (cRate > 40) cRate = 0;
-          if (sRate > 40) sRate = 0;
-          if (iRate > 40) iRate = 0;
+          const cRate = Number(e.cgstLedgerId || e.cgstRate || 0);
+          const sRate = Number(e.sgstLedgerId || e.sgstRate || 0);
+          const iRate = Number(e.igstLedgerId || e.igstRate || e.gstLedgerId || 0);
 
           if (isIntra) {
-            if (cRate === 0 && sRate === 0 && totalGst > 0) {
-              cRate = totalGst / 2;
-              sRate = totalGst / 2;
-            }
             return [
               voucherId,
               e.itemId,
@@ -587,9 +578,6 @@ router.post("/", async (req, res) => {
             ];
           }
 
-          if (iRate === 0 && totalGst > 0) {
-            iRate = totalGst;
-          }
           return [
             voucherId,
             e.itemId,
@@ -1195,20 +1183,39 @@ router.get("/:id", async (req, res) => {
         let sgstLedgerId = item.sgstLedgerId || null;
         let gstLedgerId = item.gstLedgerId || null;
 
+        const findTaxLedgerByPct = (prefix, pct) => {
+          const p = Number(pct);
+          if (!p) return null;
+          return ledgers.find((ld) => {
+            const n = String(ld.name || "").toLowerCase();
+            if (!n.includes(prefix)) return false;
+            return n.includes(`${p}%`) || n.includes(`${p} %`) || n.includes(`@${p}`) || n.includes(` ${p}`);
+          });
+        };
+
         if (rawCgst > 40) {
           cgstLedgerId = Math.round(rawCgst);
           const l = ledgers.find(ld => String(ld.id) === String(cgstLedgerId));
           rawCgst = l ? extractGstPct(l.name) : 0;
+        } else if (rawCgst > 0 && !cgstLedgerId) {
+          const l = findTaxLedgerByPct("cgst", rawCgst);
+          if (l) cgstLedgerId = l.id;
         }
         if (rawSgst > 40) {
           sgstLedgerId = Math.round(rawSgst);
           const l = ledgers.find(ld => String(ld.id) === String(sgstLedgerId));
           rawSgst = l ? extractGstPct(l.name) : 0;
+        } else if (rawSgst > 0 && !sgstLedgerId) {
+          const l = findTaxLedgerByPct("sgst", rawSgst) || findTaxLedgerByPct("utgst", rawSgst);
+          if (l) sgstLedgerId = l.id;
         }
         if (rawIgst > 40) {
           gstLedgerId = Math.round(rawIgst);
           const l = ledgers.find(ld => String(ld.id) === String(gstLedgerId));
           rawIgst = l ? extractGstPct(l.name) : 0;
+        } else if (rawIgst > 0 && !gstLedgerId) {
+          const l = findTaxLedgerByPct("igst", rawIgst);
+          if (l) gstLedgerId = l.id;
         }
 
         if (rawCgst > 14 && (rawCgst === rawSgst || rawSgst === 0)) {
@@ -1624,20 +1631,11 @@ router.put("/:id", async (req, res) => {
         `;
 
         const itemValues = validItems.map((e) => {
-          const totalGst = Number(e.gstRate || 0);
-          let cRate = Number(e.cgstRate || 0);
-          let sRate = Number(e.sgstRate || 0);
-          let iRate = Number(e.igstRate || 0);
-
-          if (cRate > 40) cRate = 0;
-          if (sRate > 40) sRate = 0;
-          if (iRate > 40) iRate = 0;
+          const cRate = Number(e.cgstLedgerId || e.cgstRate || 0);
+          const sRate = Number(e.sgstLedgerId || e.sgstRate || 0);
+          const iRate = Number(e.igstLedgerId || e.igstRate || e.gstLedgerId || 0);
 
           if (isIntra) {
-            if (cRate === 0 && sRate === 0 && totalGst > 0) {
-              cRate = totalGst / 2;
-              sRate = totalGst / 2;
-            }
             return [
               voucherId,
               e.itemId,
@@ -1656,9 +1654,6 @@ router.put("/:id", async (req, res) => {
             ];
           }
 
-          if (iRate === 0 && totalGst > 0) {
-            iRate = totalGst;
-          }
           return [
             voucherId,
             e.itemId,
