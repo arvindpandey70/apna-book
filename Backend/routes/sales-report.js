@@ -115,6 +115,8 @@ router.get("/", async (req, res) => {
             svi.discount, 
             svi.salesLedgerId,
             svi.discountLedgerId,
+            i.name AS itemName,
+            i.hsnCode,
             u.symbol AS unit,
             
             sl.name AS salesLedgerName, 
