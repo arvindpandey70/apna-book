@@ -4,7 +4,7 @@ import { useAppContext } from "../../context/AppContext";
 import { ArrowLeft, Printer, Download, Settings, ChevronDown, ChevronRight, User, Calendar } from "lucide-react";
 import { useAuth } from "../../home/context/AuthContext";
 import { useFinancialYear, getFinancialYearRange, getAvailableFinYears } from "../../hooks/useFinancialYear";
-import FixedAssetsSchedule from "./FixedAssetsSchedule";
+import ConsolidationAnnexure from "./ConsolidationAnnexure";
 
 interface Company {
   id: number;
@@ -838,8 +838,14 @@ const ConsolidatedFinancialReport: React.FC = () => {
         </div>
       </div>
 
-      {/* SCHEDULE OF FIXED ASSETS AT BOTTOM OF CONSOLIDATION */}
-      <FixedAssetsSchedule embedded={true} />
+      {/* Consolidated Schedule Annexures — side-by-side company columns */}
+      <ConsolidationAnnexure
+        theme={theme}
+        companies={companies}
+        ledgers={ledgers}
+        ledgerGroups={ledgerGroups}
+        calculateClosingBalance={calculateClosingBalance}
+      />
 
     </div>
   );
