@@ -15,7 +15,8 @@ import {
   AlertCircle,
   Clock,
   Sparkles,
-  UserMinus
+  UserMinus,
+  Trash2
 } from 'lucide-react';
 
 interface DashboardData {
@@ -79,6 +80,67 @@ const AccountantDashboard: React.FC = () => {
     localStorage.setItem("supplier", "employee");
     localStorage.setItem("employee_id", String(company.employee_id || 0));
     navigate('/app');
+  };
+
+  const handleDeleteCompany = async (company: any) => {
+    const result = await Swal.fire({
+      title: `Delete ${company.name || 'company'}?`,
+      html: `
+        <div style="text-align:left;font-size:14px;line-height:1.5">
+          <p style="margin:0 0 10px"><strong>This is a permanent delete.</strong> All data for this company will be removed in this order:</p>
+          <ul style="margin:0 0 12px;padding-left:18px">
+            <li>Ledgers and chart of accounts</li>
+            <li>Items, stock, and inventory masters</li>
+            <li>All vouchers and transaction history</li>
+            <li>GST and TDS records</li>
+            <li>Company users and access</li>
+            <li>Then the company itself</li>
+          </ul>
+          <p style="margin:0;padding:10px 12px;border-radius:8px;background:#fef2f2;color:#991b1b;font-weight:600">
+            Warning: Once this company is deleted, the data cannot be recovered. Restore is not possible.
+          </p>
+        </div>
+      `,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#dc2626',
+      cancelButtonColor: '#64748b',
+      confirmButtonText: 'Delete company & all data',
+      cancelButtonText: 'Cancel',
+      showLoaderOnConfirm: true,
+      allowOutsideClick: () => !Swal.isLoading(),
+      preConfirm: async () => {
+        try {
+          const token = localStorage.getItem('token');
+          const res = await fetch(
+            `${import.meta.env.VITE_API_URL}/api/accountant/companies/${company.id}`,
+            {
+              method: 'DELETE',
+              headers: { Authorization: `Bearer ${token}` },
+            }
+          );
+          const resData = await res.json();
+          if (!res.ok || !resData.success) {
+            throw new Error(resData.error || resData.message || 'Delete failed');
+          }
+          return resData;
+        } catch (err: any) {
+          Swal.showValidationMessage(err?.message || 'Delete failed');
+          return false;
+        }
+      },
+    });
+
+    if (!result.isConfirmed) return;
+
+    await Swal.fire({
+      title: 'Company deleted',
+      text: result.value?.message || 'Company and all related data were removed permanently.',
+      icon: 'success',
+      timer: 1800,
+      showConfirmButton: false,
+    });
+    fetchDashboard();
   };
 
   const handleReleaseCompany = async (company: any) => {
@@ -358,6 +420,15 @@ const AccountantDashboard: React.FC = () => {
                       <UserPlus size={13} /> Add User
                     </Link>
                   </div>
+                  {!!comp.is_self_created && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCompany(comp)}
+                      className="w-full px-3 py-1.5 text-xs font-semibold border border-red-300 dark:border-red-900/60 text-red-700 dark:text-red-400 rounded-xl hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 size={13} /> Delete Company
+                    </button>
+                  )}
                   {!!comp.is_client_allotted && (
                     <button
                       type="button"

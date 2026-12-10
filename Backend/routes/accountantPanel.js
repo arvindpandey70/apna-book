@@ -7,6 +7,7 @@ const {
   assignCompanyToAccountant,
   revokeAccountantCompanyAccess
 } = require('../utils/accountantCompanyAccess');
+const { purgeCompanyData } = require('../utils/purgeCompanyData');
 
 // Middleware: ensure caller has accountant role
 function ensureAccountant(req, res, next) {
@@ -181,8 +182,8 @@ router.get('/dashboard', async (req, res) => {
     const accountantInfo = accRows[0] || { id: accountantId, name: 'Accountant', email: req.user.email };
 
     // Authorized companies query
-    // is_client_allotted: company owned by a trader (employee_id > 0) who allotted this accountant
-    // Accountant-created companies use employee_id = 0 — no Remove button for those
+    // is_client_allotted: trader-owned company allotted to this accountant (release only)
+    // is_self_created: accountant-owned company (employee_id = 0) — permanent delete allowed
     const [companies] = await db.query(`
       SELECT DISTINCT c.id, c.name, c.financial_year, c.address, c.pan_number, c.gst_number, c.email, c.phone_number, c.employee_id,
         c.fdAccountType,
@@ -191,7 +192,12 @@ router.get('/dashboard', async (req, res) => {
           WHEN c.employee_id IS NOT NULL AND c.employee_id > 0
                AND c.fdAccountType = 'accountant'
           THEN 1 ELSE 0
-        END AS is_client_allotted
+        END AS is_client_allotted,
+        CASE
+          WHEN (c.employee_id IS NULL OR c.employee_id = 0)
+               AND c.fdAccountType = 'accountant'
+          THEN 1 ELSE 0
+        END AS is_self_created
       FROM tbcompanies c
       LEFT JOIN ca_company cc ON c.id = cc.company_id AND cc.ca_id = ?
       LEFT JOIN tbusers u ON c.id = u.company_id AND u.accountant_id = ?
@@ -503,18 +509,55 @@ router.put('/companies/:companyId', ensureActiveTrialOrSubscription, async (req,
 
 // -----------------------------------------------------------------------------
 // 2d. DELETE /api/accountant/companies/:companyId
-// Accountant releases a client company (clears FY lock so the user can re-assign)
+// Self-created accountant companies: permanent purge. Client-allotted: release access only.
 // -----------------------------------------------------------------------------
 router.delete('/companies/:companyId', ensureActiveTrialOrSubscription, async (req, res) => {
+  let conn;
   try {
     const accountantId = req.user.id;
     const { companyId } = req.params;
+    const idNum = Number(companyId);
+    if (!idNum) {
+      return res.status(400).json({ success: false, error: 'Invalid company id' });
+    }
 
     const isAuthorized = await checkAccountantCompanyAccess(accountantId, companyId);
     if (!isAuthorized) {
       return res.status(403).json({
         success: false,
         error: 'Forbidden: You do not have access to this company.'
+      });
+    }
+
+    const [companyRows] = await db.query(
+      'SELECT id, name, employee_id, fdAccountType FROM tbcompanies WHERE id = ?',
+      [idNum]
+    );
+    if (!companyRows.length) {
+      return res.status(404).json({ success: false, error: 'Company not found' });
+    }
+
+    const company = companyRows[0];
+    const traderOwned =
+      company.employee_id != null && Number(company.employee_id) > 0;
+
+    const isSelfCreated =
+      !traderOwned &&
+      company.fdAccountType === 'accountant' &&
+      (company.employee_id == null || Number(company.employee_id) === 0);
+
+    if (isSelfCreated) {
+      conn = await db.getConnection();
+      await conn.beginTransaction();
+      const cleared = await purgeCompanyData(conn, idNum);
+      await conn.commit();
+
+      return res.json({
+        success: true,
+        message: 'Company and all related data deleted permanently',
+        deleted: true,
+        name: company.name,
+        cleared,
       });
     }
 
@@ -525,8 +568,11 @@ router.delete('/companies/:companyId', ensureActiveTrialOrSubscription, async (r
       message: 'Company released successfully. The client can now assign another accountant.'
     });
   } catch (err) {
-    console.error('Error releasing company from accountant:', err);
-    res.status(500).json({ success: false, error: err.message });
+    if (conn) await conn.rollback();
+    console.error('Error deleting/releasing company from accountant:', err);
+    res.status(err.status || 500).json({ success: false, error: err.message });
+  } finally {
+    if (conn) conn.release();
   }
 });
 
