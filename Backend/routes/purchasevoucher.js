@@ -967,6 +967,128 @@ router.get("/month-wise", async (req, res) => {
   }
 });
 
+// ========== Quantity Correction: update item qty/rate ==========
+router.patch("/items/:itemId/quantity-correction", async (req, res) => {
+  try {
+    const itemId = Number(req.params.itemId);
+    const quantity = Number(req.body.quantity);
+    const rate = Number(req.body.rate);
+    const companyId = req.body.company_id || req.body.companyId || req.query.company_id;
+    const ownerType = req.body.owner_type || req.body.ownerType || req.query.owner_type;
+    const ownerId = req.body.owner_id || req.body.ownerId || req.query.owner_id;
+
+    if (!itemId || Number.isNaN(quantity) || Number.isNaN(rate)) {
+      return res.status(400).json({
+        success: false,
+        message: "itemId, quantity and rate are required",
+      });
+    }
+    if (quantity < 0 || rate < 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Quantity and rate cannot be negative",
+      });
+    }
+    if (!companyId || !ownerType || !ownerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized: Missing company or owner info",
+      });
+    }
+
+    const [itemRows] = await db.execute(
+      `SELECT pvi.*, si.name AS itemName, pv.number AS voucherNumber,
+              pv.company_id, pv.owner_type, pv.owner_id,
+              pv.subtotal, pv.cgstTotal, pv.sgstTotal, pv.igstTotal,
+              pv.discountTotal, pv.tdsTotal, pv.total
+       FROM purchase_voucher_items pvi
+       JOIN purchase_vouchers pv ON pv.id = pvi.voucherId
+       LEFT JOIN stock_items si ON si.id = pvi.itemId
+       WHERE pvi.id = ?`,
+      [itemId]
+    );
+
+    if (!itemRows.length) {
+      return res.status(404).json({ success: false, message: "Item line not found" });
+    }
+
+    const item = itemRows[0];
+    if (
+      String(item.company_id) !== String(companyId) ||
+      String(item.owner_type) !== String(ownerType) ||
+      String(item.owner_id) !== String(ownerId)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not allowed to update this voucher item",
+      });
+    }
+
+    const discount = Number(item.discount || 0);
+    const newAmount = Math.max(0, quantity * rate - discount);
+    const oldAmount = Number(item.amount || 0);
+
+    await db.execute(
+      `UPDATE purchase_voucher_items
+       SET quantity = ?, rate = ?, amount = ?
+       WHERE id = ?`,
+      [quantity, rate, newAmount, itemId]
+    );
+
+    const [allItems] = await db.execute(
+      `SELECT amount FROM purchase_voucher_items WHERE voucherId = ?`,
+      [item.voucherId]
+    );
+    const newSubtotal = allItems.reduce((sum, row) => sum + Number(row.amount || 0), 0);
+    const oldSubtotal = Number(item.subtotal || 0);
+    const ratio = oldSubtotal > 0 ? newSubtotal / oldSubtotal : 1;
+
+    const newCgst = Number(item.cgstTotal || 0) * ratio;
+    const newSgst = Number(item.sgstTotal || 0) * ratio;
+    const newIgst = Number(item.igstTotal || 0) * ratio;
+    const discountTotal = Number(item.discountTotal || 0);
+    const tdsTotal = Number(item.tdsTotal || 0);
+    const newTotal = newSubtotal + newCgst + newSgst + newIgst - discountTotal - tdsTotal;
+
+    await db.execute(
+      `UPDATE purchase_vouchers
+       SET subtotal = ?, cgstTotal = ?, sgstTotal = ?, igstTotal = ?, total = ?
+       WHERE id = ?`,
+      [newSubtotal, newCgst, newSgst, newIgst, newTotal, item.voucherId]
+    );
+
+    if (item.voucherNumber && item.itemName) {
+      await db.execute(
+        `UPDATE purchase_history
+         SET purchaseQuantity = ?, rate = ?
+         WHERE voucherNumber = ? AND itemName = ? AND companyId = ?`,
+        [quantity, rate, item.voucherNumber, item.itemName, String(companyId)]
+      );
+    }
+
+    return res.json({
+      success: true,
+      message: "Quantity corrected successfully",
+      data: {
+        itemId,
+        voucherId: item.voucherId,
+        quantity,
+        rate,
+        amount: newAmount,
+        oldAmount,
+        subtotal: newSubtotal,
+        total: newTotal,
+      },
+    });
+  } catch (err) {
+    console.error("Purchase quantity correction failed:", err);
+    return res.status(500).json({
+      success: false,
+      message: err.message || "Quantity correction failed",
+    });
+  }
+});
+
 router.delete("/:id", async (req, res) => {
   const id = parseInt(req.params.id);
   const conn = await db.getConnection();
