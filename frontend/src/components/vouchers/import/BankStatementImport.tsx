@@ -243,24 +243,24 @@ const BankStatementImport: React.FC = () => {
     return Array.from(uniqueMap.values());
   }, [importedRows, ledgers]);
 
-  const findSundryCreditorsGroup = () => {
+  const findSundryDebtorsGroup = () => {
     const dbGroup = ledgerGroups.find(
       (g) =>
         g.name &&
-        g.name.toLowerCase().trim() === "sundry creditors" &&
+        g.name.toLowerCase().trim() === "sundry debtors" &&
         Number(g.id) > 0
     );
     if (dbGroup) return dbGroup;
 
     const anyGroup = ledgerGroups.find(
-      (g) => g.name && g.name.toLowerCase().trim() === "sundry creditors"
+      (g) => g.name && g.name.toLowerCase().trim() === "sundry debtors"
     );
     if (anyGroup) return anyGroup;
 
     return (
       allSystemGroups.find(
-        (g) => g.name.toLowerCase().trim() === "sundry creditors"
-      ) || { id: -109, name: "Sundry Creditors" }
+        (g) => g.name.toLowerCase().trim() === "sundry debtors"
+      ) || { id: -110, name: "Sundry Debtors" }
     );
   };
 
@@ -1902,7 +1902,7 @@ const BankStatementImport: React.FC = () => {
     });
   };
 
-  const handleSaveToSundryCreditors = async () => {
+  const handleSaveToSundryDebtors = async () => {
     if (isSavingToCreditors || isProcessing) return;
 
     if (unmappedTraderNames.length === 0) {
@@ -1932,12 +1932,12 @@ const BankStatementImport: React.FC = () => {
       : ledgers.find((l) => isBankLedgerMatch(l.name, excelBankName))?.name ||
         excelBankName;
 
-    const sundryCreditorsGroup = findSundryCreditorsGroup();
-    if (!sundryCreditorsGroup) {
+    const sundryDebtorsGroup = findSundryDebtorsGroup();
+    if (!sundryDebtorsGroup) {
       Swal.fire({
         icon: "error",
         title: "Group Not Found",
-        text: "Sundry Creditors group could not be found. Please check your Group Master.",
+        text: "Sundry Debtors group could not be found. Please check your Group Master.",
       });
       return;
     }
@@ -1962,8 +1962,8 @@ const BankStatementImport: React.FC = () => {
               `${import.meta.env.VITE_API_URL}/api/ledger`,
               {
                 name: traderName,
-                groupId: sundryCreditorsGroup.id,
-                balanceType: "credit",
+                groupId: sundryDebtorsGroup.id,
+                balanceType: "debit",
                 openingBalance: 0,
                 companyId,
                 ownerType,
@@ -2165,10 +2165,10 @@ const BankStatementImport: React.FC = () => {
       if (savedCount > 0) {
         Swal.fire({
           icon: "success",
-          title: "Saved to Sundry Creditors!",
+          title: "Saved to Sundry Debtors!",
           html: `Trader ledger <b>${savedTraderNames.join(
             ", "
-          )}</b> was saved under <b>Sundry Creditors</b> and <b>${savedCount}</b> transaction entries were imported successfully!${
+          )}</b> was saved under <b>Sundry Debtors</b> and <b>${savedCount}</b> transaction entries were imported successfully!${
             errorCount > 0
               ? `<br/><span style="color:#e53e3e">${errorCount} rows had errors.</span>`
               : ""
@@ -2185,7 +2185,7 @@ const BankStatementImport: React.FC = () => {
         });
       }
     } catch (globalErr: any) {
-      console.error("Error in handleSaveToSundryCreditors:", globalErr);
+      console.error("Error in handleSaveToSundryDebtors:", globalErr);
       Swal.fire({
         icon: "error",
         title: "Unexpected Error",
@@ -2972,7 +2972,7 @@ const BankStatementImport: React.FC = () => {
                 </button>
                 {unmappedTraderNames.length > 0 && (
                   <button
-                    onClick={handleSaveToSundryCreditors}
+                    onClick={handleSaveToSundryDebtors}
                     disabled={isSavingToCreditors || isProcessing}
                     className="flex items-center space-x-2 px-5 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 disabled:bg-gray-300 transition-colors font-medium shadow"
                   >
@@ -2984,7 +2984,7 @@ const BankStatementImport: React.FC = () => {
                     ) : (
                       <>
                         <UserPlus className="h-4 w-4" />
-                        <span>Save to Sundry Creditors</span>
+                        <span>Save to Sundry Debtors</span>
                       </>
                     )}
                   </button>
@@ -3093,7 +3093,7 @@ const BankStatementImport: React.FC = () => {
                 </div>
               </div>
 
-              {/* Unmapped Trader - Save to Sundry Creditors Banner */}
+              {/* Unmapped Trader - Save to Sundry Debtors Banner */}
               {unmappedTraderNames.length > 0 && (
                 <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
                   <div className="flex items-start space-x-3">
@@ -3108,24 +3108,24 @@ const BankStatementImport: React.FC = () => {
                         </span>
                       </div>
                       <p className="text-xs text-amber-700 mt-1">
-                        The extracted trader name does not exist in your ledger master. You can save it under the existing <strong>Sundry Creditors</strong> group and import all associated transactions now.
+                        The extracted trader name does not exist in your ledger master. You can save it under the existing <strong>Sundry Debtors</strong> group and import all associated transactions now.
                       </p>
                     </div>
                   </div>
                   <button
-                    onClick={handleSaveToSundryCreditors}
+                    onClick={handleSaveToSundryDebtors}
                     disabled={isSavingToCreditors || isProcessing}
                     className="flex items-center space-x-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-sm rounded-lg shadow transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed flex-shrink-0"
                   >
                     {isSavingToCreditors ? (
                       <>
                         <RefreshCw className="h-4 w-4 animate-spin" />
-                        <span>Saving to Sundry Creditors...</span>
+                        <span>Saving to Sundry Debtors...</span>
                       </>
                     ) : (
                       <>
                         <UserPlus className="h-4 w-4" />
-                        <span>Save to Sundry Creditors</span>
+                        <span>Save to Sundry Debtors</span>
                       </>
                     )}
                   </button>
