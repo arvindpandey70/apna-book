@@ -2,7 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const multer = require('multer');
-const { extractPartyName, detectTransactionType, validateStatementTotals } = require('../utils/bankStatementParser');
+const { extractPartyName, detectTransactionType, validateStatementTotals, limitNarrationWords } = require('../utils/bankStatementParser');
 
 // Configure multer for memory storage
 const upload = multer({ storage: multer.memoryStorage() });
@@ -101,7 +101,7 @@ router.post('/extract-bank-statement', upload.single('statementFile'), async (re
           name: partyName,
           transactionType: row.transactionType || detectTransactionType(rawDetails),
           transactionDetails: rawDetails,
-          Narration: ""
+          Narration: limitNarrationWords(row.Narration || rawDetails, 20)
         };
       });
 

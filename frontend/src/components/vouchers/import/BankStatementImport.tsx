@@ -27,6 +27,7 @@ import {
   detectTransactionType,
   validateStatementTotals,
   normalizeTransactionText,
+  limitNarrationWords,
 } from "../../../utils/bankStatementUtils";
 
 // Set up PDF.js worker
@@ -694,14 +695,21 @@ const BankStatementImport: React.FC = () => {
         ? matchedParticulars.name
         : particularsName;
 
-      const narrationVal = String(
-        row.Narration || row.narration || row.transactionDetails || rawParticulars
-      ).trim();
+      const narrationVal = limitNarrationWords(
+        String(
+          row.Narration ||
+            row.narration ||
+            row.transactionDetails ||
+            rawParticulars ||
+            ""
+        ).trim(),
+        20
+      );
 
       return {
         Date: formatDate(row.Date || row.date),
         Particulars: displayParticulars,
-        Narration: String(row.Narration || row.narration || "").trim(),
+        Narration: narrationVal,
         Debit: debit,
         Credit: credit,
         Balance: row.Balance || row.balance || "",
@@ -1857,6 +1865,10 @@ const BankStatementImport: React.FC = () => {
         row.Particulars = matchedParticulars
           ? matchedParticulars.name
           : particularsName;
+      }
+
+      if (updatedFields.Narration !== undefined) {
+        row.Narration = limitNarrationWords(String(updatedFields.Narration || ""), 20);
       }
 
       const selectedBankLedger = ledgers.find(
