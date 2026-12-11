@@ -100,6 +100,7 @@ function extractPartyName(transactionDetails) {
 
   const finish = (name) => {
     const repaired = repairWrappedName(name)
+      .replace(/^(?:TO|BY)\s+(?:CASH\s+)?/i, "")
       .replace(/\s+(?:DEP\s+TFR|REMT\s+THRU\s+CHQ|CAS\s+CASH\s+CHEQUE)\s*$/i, "")
       .trim();
     if (!repaired || isKeywordOnly(repaired)) return "";
@@ -139,6 +140,15 @@ function extractPartyName(transactionDetails) {
     if (name) return name;
   }
 
+  // TO CASH CHETLAL KUMHAR / BY CASH RAMESH KUMAR
+  const toByCash = normalized.match(
+    /\b(?:TO|BY)\s+CASH\s+([A-Za-z][A-Za-z .]{2,})/i
+  );
+  if (toByCash && toByCash[1]) {
+    const name = finish(toByCash[1]);
+    if (name) return name;
+  }
+
   if (/\bRTGS\b/i.test(normalized) && !/[/*]/.test(normalized)) {
     const without = normalized
       .replace(/\b[A-Z]{4}[A-Z0-9]*\d{8,}\b/gi, "")
@@ -154,7 +164,7 @@ function extractPartyName(transactionDetails) {
 
   normalized = normalized
     .replace(
-      /^(?:DEP(?:OSIT)?\s+TFR|DEPOSIT\s+TRANSFER|REMT\s+THRU\s+CHQ|CAS\s+CASH\s+CHEQUE)\s+/i,
+      /^(?:DEP(?:OSIT)?\s+TFR|DEPOSIT\s+TRANSFER|REMT\s+THRU\s+CHQ|CAS\s+CASH\s+CHEQUE|(?:TO|BY)\s+CASH)\s+/i,
       ""
     )
     .trim();
@@ -341,6 +351,18 @@ function extractPartyName(transactionDetails) {
   return finish(fallback);
 }
 
+/** Keep narration short (default max 20 words). */
+function limitNarrationWords(text, maxWords = 20) {
+  if (!text) return "";
+  const words = String(text)
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length <= maxWords) return words.join(" ");
+  return words.slice(0, maxWords).join(" ");
+}
+
 function validateStatementTotals(rows) {
   let totalDebit = 0;
   let totalCredit = 0;
@@ -373,5 +395,6 @@ module.exports = {
   normalizeTransactionText,
   detectTransactionType,
   extractPartyName,
+  limitNarrationWords,
   validateStatementTotals,
 };

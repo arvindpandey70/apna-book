@@ -126,6 +126,7 @@ export const extractPartyName = (transactionDetails: string): string => {
 
   const finish = (name: string): string => {
     const repaired = repairWrappedName(name)
+      .replace(/^(?:TO|BY)\s+(?:CASH\s+)?/i, "")
       .replace(/\s+(?:DEP\s+TFR|REMT\s+THRU\s+CHQ|CAS\s+CASH\s+CHEQUE)\s*$/i, "")
       .trim();
     if (!repaired || isKeywordOnly(repaired)) return "";
@@ -169,6 +170,15 @@ export const extractPartyName = (transactionDetails: string): string => {
     if (name) return name;
   }
 
+  // TO CASH CHETLAL KUMHAR / BY CASH RAMESH KUMAR
+  const toByCash = normalized.match(
+    /\b(?:TO|BY)\s+CASH\s+([A-Za-z][A-Za-z .]{2,})/i
+  );
+  if (toByCash?.[1]) {
+    const name = finish(toByCash[1]);
+    if (name) return name;
+  }
+
   // RTGS UTR NO: SBINR... has no beneficiary. If a name is present, keep only that.
   if (/\bRTGS\b/i.test(normalized) && !/[/*]/.test(normalized)) {
     const without = normalized
@@ -185,7 +195,7 @@ export const extractPartyName = (transactionDetails: string): string => {
 
   normalized = normalized
     .replace(
-      /^(?:DEP(?:OSIT)?\s+TFR|DEPOSIT\s+TRANSFER|REMT\s+THRU\s+CHQ|CAS\s+CASH\s+CHEQUE)\s+/i,
+      /^(?:DEP(?:OSIT)?\s+TFR|DEPOSIT\s+TRANSFER|REMT\s+THRU\s+CHQ|CAS\s+CASH\s+CHEQUE|(?:TO|BY)\s+CASH)\s+/i,
       ""
     )
     .trim();
@@ -396,6 +406,21 @@ export const extractPartyName = (transactionDetails: string): string => {
  */
 export const removeBankAndRefInfo = (details: string): string => {
   return extractPartyName(details);
+};
+
+/** Keep narration short (default max 20 words). */
+export const limitNarrationWords = (
+  text: string,
+  maxWords = 20
+): string => {
+  if (!text) return "";
+  const words = String(text)
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length <= maxWords) return words.join(" ");
+  return words.slice(0, maxWords).join(" ");
 };
 
 /**

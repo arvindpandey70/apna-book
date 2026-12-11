@@ -5,6 +5,10 @@ import { useAppContext } from "../../../context/AppContext";
 import { Save, Plus, Trash2, ArrowLeft, Printer, Settings, ChevronDown, X } from "lucide-react";
 import type { VoucherEntry, Ledger } from "../../../types";
 import { useFinancialYear, getFinancialYearDefaults, useVoucherDateConfig } from "../../../hooks/useFinancialYear";
+import {
+  distributeDebitEquallyToCredits,
+  equalizeEntriesFromEdit,
+} from "../../../utils/voucherEqualSplit";
 
 const LedgerCombobox: React.FC<{
   value: string;
@@ -393,7 +397,7 @@ const JournalVoucher: React.FC = () => {
     >
   ) => {
     const { name, value, type } = e.target;
-    let updatedEntries = [...formData.entries];
+    let updatedEntries = formData.entries.map((entry) => ({ ...entry }));
 
     const newValue = type === "number" ? parseFloat(value) || 0 : value;
 
@@ -402,19 +406,9 @@ const JournalVoucher: React.FC = () => {
       [name]: newValue,
     };
 
-    // Auto-fill logic for 2-field entry
-    if (index === 0 && updatedEntries.length === 2) {
-      if (name === "amount") {
-        updatedEntries[1] = {
-          ...updatedEntries[1],
-          amount: newValue as number,
-        };
-      } else if (name === "type") {
-        updatedEntries[1] = {
-          ...updatedEntries[1],
-          type: newValue === "debit" ? "credit" : "debit",
-        };
-      }
+    // Every Dr equal + every Cr equal (Total Dr === Total Cr)
+    if (name === "amount" || name === "type") {
+      equalizeEntriesFromEdit(updatedEntries, index, name);
     }
 
     setFormData((prev) => ({ ...prev, entries: updatedEntries }));
@@ -426,25 +420,25 @@ const JournalVoucher: React.FC = () => {
   };
 
   const addEntry = () => {
-    setFormData((prev) => ({
-      ...prev,
-      entries: [
-        ...prev.entries,
-        {
-          id: (prev.entries.length + 1).toString(),
-          ledgerId: "",
-          amount: 0,
-          type: "credit",
-          narration: "",
-        },
-      ],
-    }));
+    setFormData((prev) => {
+      const entries = prev.entries.map((e) => ({ ...e }));
+      entries.push({
+        id: (entries.length + 1).toString(),
+        ledgerId: "",
+        amount: 0,
+        type: "credit",
+        narration: "",
+      });
+      distributeDebitEquallyToCredits(entries);
+      return { ...prev, entries };
+    });
   };
 
   const removeEntry = (index: number) => {
     if (formData.entries.length <= 2) return; // Minimum 2 entries
-    const updatedEntries = [...formData.entries];
+    const updatedEntries = formData.entries.map((e) => ({ ...e }));
     updatedEntries.splice(index, 1);
+    distributeDebitEquallyToCredits(updatedEntries);
     setFormData((prev) => ({ ...prev, entries: updatedEntries }));
     setErrors((prev) => ({
       ...prev,

@@ -5,6 +5,10 @@ import { Save, Plus, Trash2, ArrowLeft, Printer, Settings, ChevronDown, X } from
 import type { VoucherEntry, Ledger } from "../../../types";
 import Swal from "sweetalert2";
 import { useFinancialYear, getFinancialYearDefaults, useVoucherDateConfig } from "../../../hooks/useFinancialYear";
+import {
+  distributeDebitEquallyToCredits,
+  equalizeEntriesFromEdit,
+} from "../../../utils/voucherEqualSplit";
 interface Ledgers {
   id: number;
   name: string;
@@ -515,7 +519,9 @@ const PaymentVoucher: React.FC = () => {
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
   ) => {
     const { name, value, type } = e.target;
-    let updatedEntries = [...formData.entries];
+
+    // Deep-ish copy so we never mutate previous state objects in place
+    let updatedEntries = formData.entries.map((entry) => ({ ...entry }));
 
     const newValue = type === "number" ? (value === "" ? 0 : parseFloat(value)) : value;
 
@@ -523,6 +529,11 @@ const PaymentVoucher: React.FC = () => {
       ...updatedEntries[index],
       [name]: newValue,
     };
+
+    // Row 0 is always Debit in double-entry UI
+    if (formData.mode === "double-entry" && index === 0 && name === "type") {
+      updatedEntries[0].type = "debit";
+    }
 
     // SINGLE ENTRY FIXED LOGIC
     if (formData.mode === "single-entry") {
@@ -547,19 +558,12 @@ const PaymentVoucher: React.FC = () => {
       updatedEntries[0].amount = Number(updatedEntries[1].amount) || 0;
     }
 
-    // Auto-fill logic for double-entry mode with 2-field entry
-    if (formData.mode === "double-entry" && index === 0 && updatedEntries.length === 2) {
-      if (name === "amount") {
-        updatedEntries[1] = {
-          ...updatedEntries[1],
-          amount: newValue as number,
-        };
-      } else if (name === "type") {
-        updatedEntries[1] = {
-          ...updatedEntries[1],
-          type: newValue === "debit" ? "credit" : "debit",
-        };
-      }
+    // Double-entry: every Dr equal + every Cr equal (Total Dr === Total Cr)
+    if (
+      formData.mode === "double-entry" &&
+      (name === "amount" || name === "type")
+    ) {
+      equalizeEntriesFromEdit(updatedEntries, index, name);
     }
 
     setFormData((prev) => ({ ...prev, entries: updatedEntries }));
@@ -571,23 +575,25 @@ const PaymentVoucher: React.FC = () => {
   };
 
   const addEntry = () => {
-    setFormData((prev) => ({
-      ...prev,
-      entries: [
-        ...prev.entries,
-        {
-          id: (prev.entries.length + 1).toString(),
-          ledgerId: "",
-          amount: 0,
-          type: "credit",
-          narration: "",
-        },
-      ],
-    }));
+    setFormData((prev) => {
+      const entries = prev.entries.map((e) => ({ ...e }));
+
+      // New line as Credit, then equal-split total Dr across all Cr
+      entries.push({
+        id: (entries.length + 1).toString(),
+        ledgerId: "",
+        amount: 0,
+        type: "credit",
+        narration: "",
+      });
+
+      distributeDebitEquallyToCredits(entries);
+      return { ...prev, entries };
+    });
   };
 
   const removeEntry = (index: number) => {
-    const updatedEntries = [...formData.entries];
+    const updatedEntries = formData.entries.map((e) => ({ ...e }));
 
     // 🟢 Single-entry → kam se kam 1 entry rehni chahiye
     if (formData.mode === "single-entry") {
@@ -599,6 +605,8 @@ const PaymentVoucher: React.FC = () => {
     else if (formData.mode === "double-entry") {
       if (updatedEntries.length <= 2) return; // stop if only two left
       updatedEntries.splice(index, 1);
+      // Re-split Dr across remaining Cr lines
+      distributeDebitEquallyToCredits(updatedEntries);
     }
 
     setFormData((prev) => ({

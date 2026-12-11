@@ -181,6 +181,7 @@ const QuantityCorrection: React.FC = () => {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
+  const [activeSide, setActiveSide] = useState<Side>("inward");
 
   const [inwardRows, setInwardRows] = useState<QuantityRow[]>([]);
   const [outwardRows, setOutwardRows] = useState<QuantityRow[]>([]);
@@ -614,7 +615,7 @@ const QuantityCorrection: React.FC = () => {
               Quantity Correction
             </h1>
             <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-              Compare purchase vs sales qty — edit quantity/rate where needed
+              Open Inward or Outward full page — edit quantity/rate where needed
             </p>
           </div>
         </div>
@@ -672,11 +673,17 @@ const QuantityCorrection: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
-        <div
-          className={`px-4 py-2.5 rounded-lg border flex items-center justify-between gap-3 ${
-            theme === "dark"
-              ? "bg-blue-950/30 border-blue-900/60"
-              : "bg-blue-50 border-blue-200"
+        <button
+          type="button"
+          onClick={() => setActiveSide("inward")}
+          className={`px-4 py-2.5 rounded-lg border flex items-center justify-between gap-3 text-left transition-all ${
+            activeSide === "inward"
+              ? theme === "dark"
+                ? "bg-blue-950/50 border-blue-500 ring-2 ring-blue-500/40"
+                : "bg-blue-50 border-blue-500 ring-2 ring-blue-200"
+              : theme === "dark"
+              ? "bg-gray-800 border-gray-700 hover:border-blue-700"
+              : "bg-white border-gray-200 hover:border-blue-300 shadow-sm"
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
@@ -693,13 +700,19 @@ const QuantityCorrection: React.FC = () => {
           <div className="text-xl font-extrabold text-blue-600 dark:text-blue-400 tabular-nums">
             {formatNumber(inwardQty, 0)}
           </div>
-        </div>
+        </button>
 
-        <div
-          className={`px-4 py-2.5 rounded-lg border flex items-center justify-between gap-3 ${
-            theme === "dark"
-              ? "bg-green-950/30 border-green-900/60"
-              : "bg-green-50 border-green-200"
+        <button
+          type="button"
+          onClick={() => setActiveSide("outward")}
+          className={`px-4 py-2.5 rounded-lg border flex items-center justify-between gap-3 text-left transition-all ${
+            activeSide === "outward"
+              ? theme === "dark"
+                ? "bg-green-950/50 border-green-500 ring-2 ring-green-500/40"
+                : "bg-green-50 border-green-500 ring-2 ring-green-200"
+              : theme === "dark"
+              ? "bg-gray-800 border-gray-700 hover:border-green-700"
+              : "bg-white border-gray-200 hover:border-green-300 shadow-sm"
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
@@ -716,32 +729,33 @@ const QuantityCorrection: React.FC = () => {
           <div className="text-xl font-extrabold text-green-600 dark:text-green-400 tabular-nums">
             {formatNumber(outwardQty, 0)}
           </div>
-        </div>
+        </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {renderPanel({
-          title: "Inward (Purchase)",
-          subtitle: "Item-invoice purchase — edit qty/rate",
-          accent: "blue",
-          icon: <ArrowDownCircle size={16} />,
-          rows: filteredInward,
-          totalQty: inwardQty,
-          loading: loadingInward,
-          error: inwardError,
-          onRetry: fetchInward,
-        })}
-        {renderPanel({
-          title: "Outward (Sales)",
-          subtitle: "Item-invoice sales — edit qty/rate",
-          accent: "green",
-          icon: <ArrowUpCircle size={16} />,
-          rows: filteredOutward,
-          totalQty: outwardQty,
-          loading: loadingOutward,
-          error: outwardError,
-          onRetry: fetchOutward,
-        })}
+      <div className="w-full">
+        {activeSide === "inward"
+          ? renderPanel({
+              title: "Inward (Purchase)",
+              subtitle: "Item-invoice purchase — edit qty/rate",
+              accent: "blue",
+              icon: <ArrowDownCircle size={16} />,
+              rows: filteredInward,
+              totalQty: inwardQty,
+              loading: loadingInward,
+              error: inwardError,
+              onRetry: fetchInward,
+            })
+          : renderPanel({
+              title: "Outward (Sales)",
+              subtitle: "Item-invoice sales — edit qty/rate",
+              accent: "green",
+              icon: <ArrowUpCircle size={16} />,
+              rows: filteredOutward,
+              totalQty: outwardQty,
+              loading: loadingOutward,
+              error: outwardError,
+              onRetry: fetchOutward,
+            })}
       </div>
 
       {editState && (
