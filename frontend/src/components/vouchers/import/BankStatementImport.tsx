@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import {
   Upload,
   FileText,
@@ -185,6 +185,11 @@ const BankStatementImport: React.FC = () => {
     localStorage.getItem(
       ownerType === "employee" ? "employee_id" : "user_id"
     ) || "";
+
+  // Always open this page from the top (route changes keep previous scroll)
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  }, []);
 
   useEffect(() => {
     fetchLedgers();
