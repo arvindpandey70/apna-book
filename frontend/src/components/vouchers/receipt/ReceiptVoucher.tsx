@@ -5,6 +5,10 @@ import { useAppContext } from "../../../context/AppContext";
 import { Save, Plus, Trash2, ArrowLeft, Printer, Settings, ChevronDown, X } from "lucide-react";
 import type { VoucherEntry, Ledger } from "../../../types";
 import { useFinancialYear, getFinancialYearDefaults, useVoucherDateConfig } from "../../../hooks/useFinancialYear";
+import {
+  distributeCreditEquallyToDebits,
+  equalizeEntriesFromEdit,
+} from "../../../utils/voucherEqualSplit";
 
 const LedgerCombobox: React.FC<{
   value: string;
@@ -430,7 +434,7 @@ const ReceiptVoucher: React.FC = () => {
   ) => {
     const { name, value, type } = e.target;
 
-    const updatedEntries = [...formData.entries];
+    const updatedEntries = formData.entries.map((entry) => ({ ...entry }));
 
     const newValue = type === "number" ? parseFloat(value) || 0 : value;
 
@@ -445,7 +449,10 @@ const ReceiptVoucher: React.FC = () => {
       updatedEntries[index].ledgerName = ledger?.name || "";
     } else {
       // Normal update (amount, type, narration, costCentre, etc.)
-      updatedEntries[index][name] = newValue;
+      updatedEntries[index] = {
+        ...updatedEntries[index],
+        [name]: newValue,
+      };
     }
 
     // 🟡 FIRST ENTRY ALWAYS CREDIT — Both modes
@@ -457,19 +464,12 @@ const ReceiptVoucher: React.FC = () => {
       updatedEntries[0].type = "credit";
     }
 
-    // Auto-fill logic for double-entry mode with 2-field entry
-    if (formData.mode === "double-entry" && index === 0 && updatedEntries.length === 2) {
-      if (name === "amount") {
-        updatedEntries[1] = {
-          ...updatedEntries[1],
-          amount: newValue as number,
-        };
-      } else if (name === "type") {
-        updatedEntries[1] = {
-          ...updatedEntries[1],
-          type: newValue === "debit" ? "credit" : "debit",
-        };
-      }
+    // Double-entry: every Dr equal + every Cr equal (Total Dr === Total Cr)
+    if (
+      formData.mode === "double-entry" &&
+      (name === "amount" || name === "type")
+    ) {
+      equalizeEntriesFromEdit(updatedEntries, index, name);
     }
 
     // Update State
@@ -606,35 +606,33 @@ const ReceiptVoucher: React.FC = () => {
       return;
     }
 
-    // (existing double entry logic)
-    setFormData((prev) => ({
-      ...prev,
-      entries: [
-        ...prev.entries,
-        {
-          id: (prev.entries.length + 1).toString(),
-          ledgerId: "",
-          amount: 0,
-          type: "credit",
-          narration: "",
-        },
-      ],
-    }));
+    // Double-entry: add Dr line, then equal-split total Cr across all Dr
+    setFormData((prev) => {
+      const entries = prev.entries.map((e) => ({ ...e }));
+      entries.push({
+        id: (entries.length + 1).toString(),
+        ledgerId: "",
+        amount: 0,
+        type: "debit",
+        narration: "",
+      });
+      distributeCreditEquallyToDebits(entries);
+      return { ...prev, entries };
+    });
   };
 
   const removeEntry = (index: number) => {
     if (index === 0) return;
 
-    const updated = [...formData.entries];
+    const updated = formData.entries.map((e) => ({ ...e }));
 
     if (updated.length <= 2) return;
 
     updated.splice(index, 1);
 
-    // Recalculate debit total
-    const totalCredit = updated.slice(1).reduce((sum, e) => sum + e.amount, 0);
-
-    updated[0].amount = totalCredit;
+    if (formData.mode === "double-entry") {
+      distributeCreditEquallyToDebits(updated);
+    }
 
     setFormData((prev) => ({
       ...prev,

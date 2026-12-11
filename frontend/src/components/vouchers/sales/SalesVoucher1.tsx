@@ -33,6 +33,10 @@ import {
   getFinancialYearDefaults,
   useVoucherDateConfig,
 } from "../../../hooks/useFinancialYear";
+import {
+  distributeDebitEquallyToCredits,
+  equalizeEntriesFromEdit,
+} from "../../../utils/voucherEqualSplit";
 
 // DRY Constants for Tailwind Classes
 const FORM_STYLES = {
@@ -2436,8 +2440,19 @@ const SalesVoucher: React.FC = () => {
       }
     }
 
-    updatedEntries[index][name] =
-      type === "number" ? Number(value) || 0 : value;
+    updatedEntries[index] = {
+      ...updatedEntries[index],
+      [name]: type === "number" ? Number(value) || 0 : value,
+    };
+
+    // Accounting mode: every Dr equal + every Cr equal (Total Dr === Total Cr)
+    if (
+      formData.mode === "accounting-invoice" &&
+      (name === "amount" || name === "type")
+    ) {
+      equalizeEntriesFromEdit(updatedEntries, index, name);
+    }
+
     setFormData((p) => ({ ...p, entries: updatedEntries }));
   };
 
@@ -2462,10 +2477,12 @@ const SalesVoucher: React.FC = () => {
       } as any;
 
       if (prev.mode === "accounting-invoice") {
-        return {
-          ...prev,
-          entries: [...prev.entries, { ...newEntry, type: "debit" }],
-        };
+        const entries = [
+          ...prev.entries.map((e) => ({ ...e })),
+          { ...newEntry, type: "credit" },
+        ];
+        distributeDebitEquallyToCredits(entries);
+        return { ...prev, entries };
       }
 
       return { ...prev, entries: [...prev.entries, newEntry] };
@@ -2474,8 +2491,11 @@ const SalesVoucher: React.FC = () => {
 
   const removeEntry = (index: number) => {
     if (formData.entries.length <= 1) return;
-    const updatedEntries = [...formData.entries];
+    const updatedEntries = formData.entries.map((e) => ({ ...e }));
     updatedEntries.splice(index, 1);
+    if (formData.mode === "accounting-invoice") {
+      distributeDebitEquallyToCredits(updatedEntries);
+    }
     setFormData((prev) => ({ ...prev, entries: updatedEntries }));
   };
 

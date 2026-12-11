@@ -8,6 +8,10 @@ import { Save, Plus, Trash2, ArrowLeft, Printer, Settings, Upload, ChevronDown, 
 import Swal from "sweetalert2";
 import type { StockItem } from "../../../types";
 import { useFinancialYear, getFinancialYearDefaults, useVoucherDateConfig } from "../../../hooks/useFinancialYear";
+import {
+  distributeDebitEquallyToCredits,
+  equalizeEntriesFromEdit,
+} from "../../../utils/voucherEqualSplit";
 
 // DRY Principle - Reusable constants and styles
 const TABLE_STYLES = {
@@ -2666,6 +2670,11 @@ const PurchaseVoucher: React.FC = () => {
         };
       }
 
+      // Every Dr equal + every Cr equal (Total Dr === Total Cr)
+      if (name === "amount" || name === "type") {
+        equalizeEntriesFromEdit(updatedEntries as any, index, name);
+      }
+
       setFormData((prev) => ({ ...prev, entries: updatedEntries }));
     }
   };
@@ -2736,9 +2745,14 @@ const PurchaseVoucher: React.FC = () => {
         purchaseLedgerId: "",
       } as any;
 
-      // In accounting mode, insert the new ledger entry just below the first entry
+      // Accounting mode: new Cr line + equal-split total Dr across all Cr
       if (prev.mode === "accounting-invoice") {
-        return { ...prev, entries: [...prev.entries, { ...newEntry, type: "debit" }] };
+        const entries = [
+          ...prev.entries.map((e) => ({ ...e })),
+          { ...newEntry, type: "credit" },
+        ];
+        distributeDebitEquallyToCredits(entries as any);
+        return { ...prev, entries };
       }
 
       return { ...prev, entries: [...prev.entries, newEntry] };
@@ -2778,8 +2792,11 @@ const PurchaseVoucher: React.FC = () => {
 
   const removeEntry = (index: number) => {
     if (formData.entries.length <= 1) return;
-    const updatedEntries = [...formData.entries];
+    const updatedEntries = formData.entries.map((e) => ({ ...e }));
     updatedEntries.splice(index, 1);
+    if (formData.mode === "accounting-invoice") {
+      distributeDebitEquallyToCredits(updatedEntries as any);
+    }
     setFormData((prev) => ({ ...prev, entries: updatedEntries }));
   };
   const validateForm = () => {
