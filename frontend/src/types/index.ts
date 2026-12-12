@@ -37,6 +37,10 @@ export type CompanyInfo = {
   accountantLocked?: boolean;
   /** YYYY-MM-DD lock expiry (typically 31 March) */
   accountantLockedUntil?: string | null;
+  /** True during the 15-day unlock window after FY end */
+  accountantUnlockGraceActive?: boolean;
+  /** YYYY-MM-DD last day of post-FY unlock window */
+  accountantUnlockGraceUntil?: string | null;
   caId?: number | string;
   godowns?: Godown[];
   assesseeName?: string;

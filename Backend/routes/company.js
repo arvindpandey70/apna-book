@@ -6,6 +6,9 @@ const {
   assignCompanyToAccountant,
   unassignCompanyFromAccountants,
   isAccountantAssignmentLocked,
+  isAccountantUnlockGraceActive,
+  getAccountantGraceEndDate,
+  renewAccountantLockAfterGraceIfNeeded,
   ensureAccountantLockColumn,
   getIndianFyEndDate,
   toMysqlDate
@@ -426,6 +429,20 @@ router.put('/company/:companyId', async (req, res) => {
       current.accountant_locked_until = fyEnd;
     }
 
+    // After 15-day post-FY window, auto-extend lock to next FY end
+    if (
+      current.fdAccountType === 'accountant' &&
+      current.fdAccountantName &&
+      current.accountant_locked_until
+    ) {
+      current.accountant_locked_until = await renewAccountantLockAfterGraceIfNeeded(
+        connection,
+        companyId,
+        current.accountant_locked_until
+      );
+    }
+
+    const inUnlockGrace = isAccountantUnlockGraceActive(current.accountant_locked_until);
     const assignmentLocked = isAccountantAssignmentLocked(current.accountant_locked_until);
 
     if (assignmentLocked) {
@@ -548,9 +565,14 @@ router.put('/company/:companyId', async (req, res) => {
         }
 
         if (targetAccountantId && !isNaN(targetAccountantId) && targetAccountantId > 0) {
+          const currentName = (current.fdAccountantName || '').trim();
+          const nextName = String(effectiveAccountantName || '').trim();
+          const keepingSameDuringGrace =
+            inUnlockGrace && currentName && nextName && currentName === nextName;
           await assignCompanyToAccountant(connection, companyId, targetAccountantId, {
             accountantName: effectiveAccountantName || null,
-            lockForFinancialYear: true
+            // Keep FY-end date during grace so the 15-day window is not cut short by a normal save
+            lockForFinancialYear: !keepingSameDuringGrace
           });
         } else {
           await unassignCompanyFromAccountants(connection, companyId);
@@ -788,9 +810,28 @@ router.get('/company/:companyId', async (req, res) => {
       company.accountantLockedUntil = fyEnd;
     }
 
+    // After 15-day post-FY window, auto-extend lock to next FY end
+    if (
+      company.maintainBy === 'accountant' &&
+      company.accountantName &&
+      company.accountantLockedUntil
+    ) {
+      company.accountantLockedUntil = await renewAccountantLockAfterGraceIfNeeded(
+        connection,
+        companyId,
+        company.accountantLockedUntil
+      );
+    }
+
     company.backDateAllowed = Boolean(company.backDateAllowed);
     company.backDateMonth = company.backDateMonth ? Number(company.backDateMonth) : null;
     company.accountantLocked = isAccountantAssignmentLocked(company.accountantLockedUntil);
+    company.accountantUnlockGraceActive = isAccountantUnlockGraceActive(
+      company.accountantLockedUntil
+    );
+    const graceEnd = getAccountantGraceEndDate(company.accountantLockedUntil);
+    company.accountantUnlockGraceUntil =
+      company.accountantUnlockGraceActive && graceEnd ? toMysqlDate(graceEnd) : null;
     if (company.accountantLockedUntil instanceof Date) {
       company.accountantLockedUntil = toMysqlDate(company.accountantLockedUntil);
     } else if (company.accountantLockedUntil) {
