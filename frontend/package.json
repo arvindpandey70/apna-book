@@ -6,9 +6,6 @@
   "engines": {
     "node": ">=18.0.0"
   },
-  "overrides": {
-    "@esbuild/win32-x64": "npm:@esbuild/linux-x64@latest"
-  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useAppContext } from '../../context/AppContext';
 import Header from './Header';
@@ -219,7 +219,15 @@ const MainLayout: React.FC = () => {
         <main className={`flex-1 min-w-0 max-w-full overflow-x-hidden transition-all duration-300 print:ml-0 print:pt-0 ${sidebarOpen ? 'ml-60' : 'ml-0 md:ml-16'} pt-14 md:pt-24`}>
           <div className="p-4 sm:p-6 pt-2 sm:pt-4 print:p-0 h-full min-w-0 max-w-full">
             <ErrorBoundary>
-              <Outlet />
+              <Suspense
+                fallback={
+                  <div className="flex items-center justify-center h-64">
+                    <div className="text-sm text-gray-500">Loading...</div>
+                  </div>
+                }
+              >
+                <Outlet />
+              </Suspense>
             </ErrorBoundary>
           </div>
         </main>
