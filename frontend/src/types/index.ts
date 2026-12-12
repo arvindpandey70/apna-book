@@ -120,6 +120,8 @@ export type Ledger = {
   ownerId?: number;
   companyId?: number | string;
   ownerType?: string;
+  /** True when ledger is used in vouchers / sales / purchase docs */
+  hasEntries?: boolean | number;
 };
 export interface LedgerWithGroup extends Ledger {
   groupName?: string;

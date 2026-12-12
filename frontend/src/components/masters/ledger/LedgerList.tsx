@@ -419,18 +419,24 @@ const LedgerList: React.FC = () => {
     const isGlobalAdminTemplate =
       (ledger.companyId !== undefined && Number(ledger.companyId) === 0) ||
       ledger.ownerType === "admin";
+    const hasEntries = Boolean(Number(ledger.hasEntries));
 
     return (
       <tr
         key={ledger.id}
+        title={hasEntries ? "Entry already passed on this ledger" : "No entry yet"}
         className={`hover:bg-opacity-10 hover:bg-blue-500 transition-colors ${
-          isGlobalAdminTemplate
+          hasEntries
             ? theme === "dark"
-              ? "bg-blue-900/10 border-b border-blue-900/30"
-              : "bg-blue-50/40 border-b border-blue-100"
-            : theme === "dark"
-              ? "border-b border-gray-700"
-              : "border-b border-gray-200"
+              ? "bg-green-900/35 border-b border-green-800/50"
+              : "bg-green-50 border-b border-green-100"
+            : isGlobalAdminTemplate
+              ? theme === "dark"
+                ? "bg-blue-900/10 border-b border-blue-900/30"
+                : "bg-blue-50/40 border-b border-blue-100"
+              : theme === "dark"
+                ? "border-b border-gray-700"
+                : "border-b border-gray-200"
         }`}
       >
         <td className="px-4 py-3">
@@ -721,6 +727,40 @@ const LedgerList: React.FC = () => {
 
             {/* stats */}
             <div className="flex items-center space-x-4 text-sm">
+              <span
+                className={`inline-flex items-center gap-1.5 px-2 py-1 rounded ${
+                  theme === "dark"
+                    ? "bg-green-900/40 text-green-200"
+                    : "bg-green-100 text-green-900"
+                }`}
+                title="Ledgers with voucher / transaction entries"
+              >
+                <span
+                  className={`inline-block w-2.5 h-2.5 rounded-sm ${
+                    theme === "dark" ? "bg-green-500" : "bg-green-400"
+                  }`}
+                />
+                With Entry:{" "}
+                {userLedgers.filter((l) => Boolean(Number(l.hasEntries))).length}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2 py-1 rounded ${
+                  theme === "dark"
+                    ? "bg-gray-700 text-gray-200"
+                    : "bg-gray-100 text-gray-700"
+                }`}
+                title="Ledgers with no voucher entries yet"
+              >
+                <span
+                  className={`inline-block w-2.5 h-2.5 rounded-sm border ${
+                    theme === "dark"
+                      ? "bg-transparent border-gray-400"
+                      : "bg-white border-gray-300"
+                  }`}
+                />
+                No Entry:{" "}
+                {userLedgers.filter((l) => !Boolean(Number(l.hasEntries))).length}
+              </span>
               <span
                 className={`${theme === "dark"
                   ? "bg-blue-900 text-blue-200"

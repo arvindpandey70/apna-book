@@ -186,7 +186,15 @@ router.get("/", async (req, res) => {
         l.owner_id AS ownerId,
         g.name AS groupName,
         g.type AS groupType,
-        g.nature AS groupNature
+        g.nature AS groupNature,
+        CASE
+          WHEN EXISTS (SELECT 1 FROM voucher_entries ve WHERE ve.ledger_id = l.id LIMIT 1)
+            OR EXISTS (SELECT 1 FROM sales_vouchers sv WHERE sv.partyId = l.id LIMIT 1)
+            OR EXISTS (SELECT 1 FROM purchase_orders po WHERE po.party_id = l.id LIMIT 1)
+            OR EXISTS (SELECT 1 FROM sales_orders so WHERE so.partyId = l.id LIMIT 1)
+          THEN 1
+          ELSE 0
+        END AS hasEntries
       FROM ledgers l
       LEFT JOIN ledger_groups g ON l.group_id = g.id
       WHERE l.company_id = ?
