@@ -74,6 +74,9 @@ interface LedgerTransaction {
   isOpening?: boolean;
   isClosing?: boolean;
   isQuotation?: boolean;
+  /** B2B / B2C for Sales vouchers (from party GSTIN) */
+  invoiceType?: string;
+  salesTypeId?: string | null;
 }
 interface LedgerApiResponse {
   success: boolean;
@@ -370,10 +373,15 @@ const LedgerReport: React.FC = () => {
     // Transactions
     const filteredTxns = ledgerTransactions.filter(t => !t.isOpening && !t.isClosing);
     filteredTxns.forEach(txn => {
+      const vchType = txn.isQuotation
+        ? "Quotation"
+        : txn.invoiceType
+          ? `${txn.invoiceType} (${txn.voucherType})`
+          : txn.voucherType;
       wsData.push([
         formatDate(txn.date),
         ledgerIdNameMap[String(txn.particulars)] || txn.particulars,
-        txn.isQuotation ? "Quotation" : txn.voucherType,
+        vchType,
         txn.voucherNo,
         txn.debit > 0 ? txn.debit : '',
         txn.credit > 0 ? txn.credit : ''
@@ -1675,8 +1683,23 @@ const LedgerReport: React.FC = () => {
                                 {ledgerIdNameMap[String(txn.particulars)] || txn.particulars}
                               </td>
 
-                              {/* Voucher Type */}
-                              <td className="px-4 py-3 text-sm">{txn.isQuotation ? "Quotation" : txn.voucherType}</td>
+                              {/* Voucher Type — B2B/B2C larger, Sales smaller; same colour */}
+                              <td className="px-4 py-3 text-sm">
+                                {txn.isQuotation ? (
+                                  "Quotation"
+                                ) : txn.invoiceType ? (
+                                  <span className="inline-flex flex-col leading-tight">
+                                    <span className="text-base font-normal">
+                                      {txn.invoiceType}
+                                    </span>
+                                    <span className="text-[10px] font-normal">
+                                      {txn.voucherType}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  txn.voucherType
+                                )}
+                              </td>
 
                               {/* Voucher No */}
                               <td className="px-4 py-3 text-sm font-mono">{txn.voucherNo}</td>
