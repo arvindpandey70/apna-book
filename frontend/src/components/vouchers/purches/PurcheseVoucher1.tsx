@@ -1683,9 +1683,23 @@ const PurchaseVoucher: React.FC = () => {
   }, [companyId, ownerType, ownerId]);
 
   // Safe fallbacks for context data
-  const safeStockItems = stockItems;
+  const safeStockItems = stockItems || [];
   // Purchase-specific suppliers (sundry-creditors)
-  const safeLedgers = ledgers;
+  const safeLedgers = useMemo(
+    () => deduplicateLedgers(ledgers || []),
+    [ledgers]
+  );
+
+  const stockItemsById = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const item of safeStockItems) {
+      map.set(String(item.id), {
+        ...item,
+        attributes: (item as any).attributes || [],
+      });
+    }
+    return map;
+  }, [safeStockItems]);
 
   const discount = safeLedgers.filter(
     (l) =>
@@ -1919,14 +1933,19 @@ const PurchaseVoucher: React.FC = () => {
     setIsReadyToSave(true);
   }, [isEditMode]);
 
-  // 2. SAVE DRAFT (Only after restore attempt)
+  // 2. SAVE DRAFT — debounced to avoid keystroke lag
   useEffect(() => {
     if (!isEditMode && isReadyToSave && formData) {
-      // Check if there's actual data to save to avoid saving empty defaults
-      const hasData = formData.partyId || formData.entries.some(e => e.itemId || e.quantity > 0);
-      if (hasData) {
+      const hasData =
+        formData.partyId ||
+        formData.entries.some((e) => e.itemId || e.quantity > 0);
+      if (!hasData) return;
+
+      const timer = window.setTimeout(() => {
         localStorage.setItem(DRAFT_KEY, JSON.stringify(formData));
-      }
+      }, 600);
+
+      return () => window.clearTimeout(timer);
     }
   }, [formData, isEditMode, isReadyToSave]);
 
@@ -2049,21 +2068,6 @@ const PurchaseVoucher: React.FC = () => {
       }
     `,
   });
-  if (!safeStockItems || !safeLedgers) {
-    console.warn("Stock items or ledgers are undefined in AppContext");
-    return (
-      <div
-        className={`p-6 rounded-lg ${theme === "dark" ? "bg-gray-800" : "bg-white shadow"
-          }`}
-      >
-        <h1 className="text-2xl font-bold mb-4">Purchase Voucher</h1>
-        <p className="text-red-500">
-          Error: Stock items or ledgers are not available. Please configure them
-          in the application.
-        </p>
-      </div>
-    );
-  }
   const handlePartyChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     if (e.target.value === "add-new") {
       navigate("/app/masters/ledger/create"); // Redirect to ledger creation page
@@ -2683,9 +2687,9 @@ const PurchaseVoucher: React.FC = () => {
   useEffect(() => {
     if (!supplierState) return;
 
-    setFormData((prev) => ({
-      ...prev,
-      entries: prev.entries.map((e) => {
+    setFormData((prev) => {
+      let hasChanges = false;
+      const entries = prev.entries.map((e) => {
         if (!e.itemId) return e;
 
         const item = safeStockItems.find(
@@ -2693,27 +2697,38 @@ const PurchaseVoucher: React.FC = () => {
         );
 
         const gst = Number(item?.gstRate) || 0;
+        const gstFields = resolvePurchaseGst(
+          gst,
+          companyState || "",
+          supplierState
+        );
+        const calculated = calculateEntryValues(
+          Number(e.quantity || 0),
+          Number(e.rate || 0),
+          gst,
+          companyState || "",
+          supplierState
+        );
 
+        if (
+          e.cgstRate === gstFields.cgstRate &&
+          e.sgstRate === gstFields.sgstRate &&
+          e.igstRate === gstFields.igstRate &&
+          Number(e.amount) === Number(calculated.amount)
+        ) {
+          return e;
+        }
+
+        hasChanges = true;
         return {
           ...e,
-          ...resolvePurchaseGst(
-            gst,
-            companyState || "",
-            supplierState
-          ),
-          amount: (() => {
-            const calculated = calculateEntryValues(
-              Number(e.quantity || 0),
-              Number(e.rate || 0),
-              gst,
-              companyState || "",
-              supplierState
-            );
-            return calculated.amount;
-          })()
+          ...gstFields,
+          amount: calculated.amount,
         };
-      }),
-    }));
+      });
+
+      return hasChanges ? { ...prev, entries } : prev;
+    });
   }, [supplierState, safeStockItems, companyState]);
 
   // Auto-hide batch column if no item in entries supports batches
@@ -2866,9 +2881,9 @@ const PurchaseVoucher: React.FC = () => {
     !cleanState(supplierState) ||
     cleanState(companyState) === cleanState(supplierState);
 
-  const calculateTotals = () => {
+  const totals = useMemo(() => {
     if (formData.mode === "item-invoice") {
-      const totals = formData.entries.reduce(
+      const calc = formData.entries.reduce(
         (acc, entry) => {
           const qty = Number(entry.quantity || 0);
           const rate = Number(entry.rate || 0);
@@ -2939,24 +2954,20 @@ const PurchaseVoucher: React.FC = () => {
         getLedgerNameById(formData.tdsLedgerId, ledgers)
       );
 
-      const discountRatePercent = extractGstPercent(
-        getLedgerNameById(formData.discountLedgerId, ledgers)
-      );
-
-      const tdsAmount = (totals.subtotal * tdsRatePercent) / 100;
+      const tdsAmount = (calc.subtotal * tdsRatePercent) / 100;
       const discountAmount = Number(formData.discountAmount || 0);
 
       return {
-        ...totals,
-        gstTotal: totals.cgstTotal + totals.sgstTotal + totals.igstTotal,
+        ...calc,
+        gstTotal: calc.cgstTotal + calc.sgstTotal + calc.igstTotal,
         tdsAmount,
         tdsTotal: tdsAmount,
         tdsRate: tdsRatePercent,
         discountTotal: discountAmount,
         discountAmount: discountAmount,
         total: (visibleColumns.enableTdsCredit
-          ? totals.total - tdsAmount
-          : totals.total + tdsAmount) - discountAmount,
+          ? calc.total - tdsAmount
+          : calc.total + tdsAmount) - discountAmount,
       };
     }
     else {
@@ -3020,10 +3031,22 @@ const PurchaseVoucher: React.FC = () => {
         tdsRate: tdsRatePercent,
       };
     }
-  };
+  }, [
+    formData.mode,
+    formData.entries,
+    formData.tdsLedgerId,
+    formData.discountAmount,
+    formData.discountLedgerId,
+    isIntraState,
+    ledgers,
+    stockItems,
+    visibleColumns.enableTdsCredit,
+  ]);
+
+  const calculateTotals = useCallback(() => totals, [totals]);
 
   // Update entries GST based on state
-  const fixedEntries = formData.entries.map((entry) => {
+  const fixedEntries = useMemo(() => formData.entries.map((entry) => {
     if (!entry.itemId) return entry;
 
     if (isIntraState) {
@@ -3050,7 +3073,7 @@ const PurchaseVoucher: React.FC = () => {
         igstRate: entry.igstRate || entry.gstRate || 0,
       };
     }
-  });
+  }), [formData.entries, isIntraState]);
 
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -3079,7 +3102,7 @@ const PurchaseVoucher: React.FC = () => {
 
     try {
       setIsSubmitting(true);
-      const totals = calculateTotals();
+      // use memoized totals
 
       // Extract partyId from first credit entry when in accounting mode (In Purchase, Party is Credit)
       let finalPartyId = formData.partyId;
@@ -3143,176 +3166,189 @@ const PurchaseVoucher: React.FC = () => {
       }
 
       const finalVoucherNumber = data.voucherNumber || formData.number;
+      const entriesSnapshot = formData.entries;
+      const dateSnapshot = formData.date;
+      const originalSnapshot = originalEntries;
+      const modeSnapshot = formData.mode;
 
-      // 🔥 3. NOW save Batches
-      if (formData.mode === "item-invoice") {
-        const patchPromises: Promise<any>[] = [];
+      // Stock + history off critical path — UI responds as soon as voucher is saved
+      void (async () => {
+        try {
+          if (modeSnapshot !== "item-invoice") return;
 
-        // Group entries by [itemId + batchNumber] to avoid duplicate PATCH calls
-        const groupedEntries: Record<string, any> = {};
-        formData.entries.forEach(e => {
-          if (!e.itemId) return;
-          const bName = (e.batchNumber && e.batchNumber.trim() !== "") ? e.batchNumber : "";
-          const key = `${e.itemId}_${bName}`;
-          if (!groupedEntries[key]) {
-            groupedEntries[key] = { ...e, _totalQty: 0, _batchName: bName };
-          }
-          groupedEntries[key]._totalQty += Number(e.quantity || 0);
-        });
-
-        for (const key in groupedEntries) {
-          const entry = groupedEntries[key];
-          const hasExplicitBatch = entry._batchName !== "";
-          const isInlineNewBatch = entry.batchMeta?.isNew === true;
-
-          if (isInlineNewBatch) {
-            // ✅ Case A: User explicitly created a new batch inline → POST it with mode=purchase
-            patchPromises.push(
-              fetch(`${import.meta.env.VITE_API_URL}/api/stock-items/${entry.itemId}/batches`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  batchName: entry.batchMeta.batchName,
-                  batchQuantity: entry._totalQty,
-                  batchRate: entry.batchMeta.rate ?? entry.rate,
-                  batchExpiryDate: entry.batchMeta?.expDate || null,
-                  batchManufacturingDate: entry.batchMeta?.mfgDate || null,
-                  mrp: entry.batchMeta?.mrp || 0,
-                  mode: "purchase",
-                  company_id: companyId,
-                  owner_type: ownerType,
-                  owner_id: ownerId,
-                }),
-              }).catch(err => console.error(`⚠️ Batch creation failed:`, err))
-            );
-          } else if (hasExplicitBatch) {
-            // ✅ Case B: Existing named batch → PATCH to update quantity
-            let diffQuantity = entry._totalQty;
-
-            if (isEditMode && originalEntries.length > 0) {
-              const oldQuantity = originalEntries
-                .filter(oe => String(oe.itemId) === String(entry.itemId) && (oe.batchNumber || "") === entry._batchName)
-                .reduce((sum, oe) => sum + Number(oe.quantity || 0), 0);
-              diffQuantity -= oldQuantity;
+          const patchPromises: Promise<any>[] = [];
+          const groupedEntries: Record<string, any> = {};
+          entriesSnapshot.forEach((e) => {
+            if (!e.itemId) return;
+            const bName =
+              e.batchNumber && e.batchNumber.trim() !== "" ? e.batchNumber : "";
+            const key = `${e.itemId}_${bName}`;
+            if (!groupedEntries[key]) {
+              groupedEntries[key] = { ...e, _totalQty: 0, _batchName: bName };
             }
+            groupedEntries[key]._totalQty += Number(e.quantity || 0);
+          });
 
-            if (diffQuantity !== 0) {
-              const patchUrl = `${import.meta.env.VITE_API_URL}/api/stock-items/${entry.itemId}/batches?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}`;
+          for (const key in groupedEntries) {
+            const entry = groupedEntries[key];
+            const hasExplicitBatch = entry._batchName !== "";
+            const isInlineNewBatch = entry.batchMeta?.isNew === true;
+
+            if (isInlineNewBatch) {
               patchPromises.push(
-                fetch(patchUrl, {
-                  method: "PATCH",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    batchName: entry._batchName,
-                    quantity: diffQuantity,
-                    mode: "add",
-                  }),
-                }).catch(err => console.error(`⚠️ Stock update failed:`, err))
+                fetch(
+                  `${import.meta.env.VITE_API_URL}/api/stock-items/${entry.itemId}/batches`,
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      batchName: entry.batchMeta.batchName,
+                      batchQuantity: entry._totalQty,
+                      batchRate: entry.batchMeta.rate ?? entry.rate,
+                      batchExpiryDate: entry.batchMeta?.expDate || null,
+                      batchManufacturingDate: entry.batchMeta?.mfgDate || null,
+                      mrp: entry.batchMeta?.mrp || 0,
+                      mode: "purchase",
+                      company_id: companyId,
+                      owner_type: ownerType,
+                      owner_id: ownerId,
+                    }),
+                  }
+                ).catch((err) => console.error(`⚠️ Batch creation failed:`, err))
               );
-            }
-          } else {
-            // ✅ Case C: No batch item → POST a new purchase batch with batchName=null
-            // This creates a mode="purchase" entry in the batches array (visible in Batch Management)
-            const postUrl = `${import.meta.env.VITE_API_URL}/api/stock-items/${entry.itemId}/batches`;
-            patchPromises.push(
-              fetch(postUrl, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  batchName: null,          // no batch name for non-batch items
-                  batchQuantity: entry._totalQty,
-                  batchRate: entry.rate,
-                  batchExpiryDate: null,
-                  batchManufacturingDate: null,
-                  mrp: 0,
-                  mode: "purchase",
-                  company_id: companyId,
-                  owner_type: ownerType,
-                  owner_id: ownerId,
-                }),
-              }).catch(err => console.error(`⚠️ No-batch purchase save failed:`, err))
-            );
-          }
-        }
-
-        // 2. Process REMOVED entries (were in original, not in form now)
-        if (isEditMode && originalEntries.length > 0) {
-          for (const oldEntry of originalEntries) {
-            if (!oldEntry.itemId) continue;
-            const bName = oldEntry.batchNumber || "";
-
-            const stillExists = formData.entries.find(
-              e => String(e.itemId) === String(oldEntry.itemId) && (e.batchNumber || "") === bName
-            );
-
-            if (!stillExists) {
-              const patchUrl = `${import.meta.env.VITE_API_URL}/api/stock-items/${oldEntry.itemId}/batches?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}`;
+            } else if (hasExplicitBatch) {
+              let diffQuantity = entry._totalQty;
+              if (isEditMode && originalSnapshot.length > 0) {
+                const oldQuantity = originalSnapshot
+                  .filter(
+                    (oe) =>
+                      String(oe.itemId) === String(entry.itemId) &&
+                      (oe.batchNumber || "") === entry._batchName
+                  )
+                  .reduce((sum, oe) => sum + Number(oe.quantity || 0), 0);
+                diffQuantity -= oldQuantity;
+              }
+              if (diffQuantity !== 0) {
+                patchPromises.push(
+                  fetch(
+                    `${import.meta.env.VITE_API_URL}/api/stock-items/${entry.itemId}/batches?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}`,
+                    {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        batchName: entry._batchName,
+                        quantity: diffQuantity,
+                        mode: "add",
+                      }),
+                    }
+                  ).catch((err) => console.error(`⚠️ Stock update failed:`, err))
+                );
+              }
+            } else {
               patchPromises.push(
-                fetch(patchUrl, {
-                  method: "PATCH",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    batchName: bName,
-                    quantity: -Number(oldEntry.quantity || 0),
-                    mode: "add",
-                  }),
-                }).catch(err => console.error(`⚠️ Revert stock failed:`, err))
+                fetch(
+                  `${import.meta.env.VITE_API_URL}/api/stock-items/${entry.itemId}/batches`,
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      batchName: null,
+                      batchQuantity: entry._totalQty,
+                      batchRate: entry.rate,
+                      batchExpiryDate: null,
+                      batchManufacturingDate: null,
+                      mrp: 0,
+                      mode: "purchase",
+                      company_id: companyId,
+                      owner_type: ownerType,
+                      owner_id: ownerId,
+                    }),
+                  }
+                ).catch((err) =>
+                  console.error(`⚠️ No-batch purchase save failed:`, err)
+                )
               );
             }
           }
-        }
 
-        await Promise.all(patchPromises);
-      }
-
-      // 🔥 4. Purchase history (updated to include auto-generated batch names)
-      if (formData.mode === "item-invoice") {
-        const historyData = formData.entries
-          .filter((e) => e.itemId && e.quantity > 0)
-          .map((e) => ({
-            itemName:
-              stockItems.find((i) => String(i.id) === String(e.itemId))?.name ||
-              "",
-            hsnCode: e.hsnCode || "",
-            batchNumber: (e.batchNumber && e.batchNumber.trim() !== "") ? e.batchNumber : null,
-            purchaseQuantity: Number(e.quantity),
-            rate: Number(e.rate),
-            purchaseDate: formData.date,
-
-            voucherNumber: finalVoucherNumber,
-
-            godownId: e.godownId ? Number(e.godownId) : null,
-            companyId,
-            ownerType,
-            ownerId,
-          }));
-
-
-        if (historyData.length > 0) {
-          await fetch(
-            `${import.meta.env.VITE_API_URL
-            }/api/purchase-vouchers/purchase-history`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(historyData),
+          if (isEditMode && originalSnapshot.length > 0) {
+            for (const oldEntry of originalSnapshot) {
+              if (!oldEntry.itemId) continue;
+              const bName = oldEntry.batchNumber || "";
+              const stillExists = entriesSnapshot.find(
+                (e) =>
+                  String(e.itemId) === String(oldEntry.itemId) &&
+                  (e.batchNumber || "") === bName
+              );
+              if (!stillExists) {
+                patchPromises.push(
+                  fetch(
+                    `${import.meta.env.VITE_API_URL}/api/stock-items/${oldEntry.itemId}/batches?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}`,
+                    {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        batchName: bName,
+                        quantity: -Number(oldEntry.quantity || 0),
+                        mode: "add",
+                      }),
+                    }
+                  ).catch((err) => console.error(`⚠️ Revert stock failed:`, err))
+                );
+              }
             }
-          ).catch((err) => console.warn("Purchase history save warning:", err));
-        }
-      }
-      if (!isEditMode) {
-        localStorage.removeItem(DRAFT_KEY);
-      }
+          }
 
-      await Swal.fire(
+          await Promise.all(patchPromises);
+
+          const historyData = entriesSnapshot
+            .filter((e) => e.itemId && e.quantity > 0)
+            .map((e) => ({
+              itemName: stockItemsById.get(String(e.itemId))?.name || "",
+              hsnCode: e.hsnCode || "",
+              batchNumber:
+                e.batchNumber && e.batchNumber.trim() !== ""
+                  ? e.batchNumber
+                  : null,
+              purchaseQuantity: Number(e.quantity),
+              rate: Number(e.rate),
+              purchaseDate: dateSnapshot,
+              voucherNumber: finalVoucherNumber,
+              godownId: e.godownId ? Number(e.godownId) : null,
+              companyId,
+              ownerType,
+              ownerId,
+            }));
+
+          if (historyData.length > 0) {
+            await fetch(
+              `${import.meta.env.VITE_API_URL}/api/purchase-vouchers/purchase-history`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(historyData),
+              }
+            ).catch((err) =>
+              console.warn("Purchase history save warning:", err)
+            );
+          }
+        } catch (err) {
+          console.error("⚠️ Post-save stock/history failed:", err);
+        }
+      })();
+
+      Swal.fire(
         "Success",
         isEditMode
           ? "Voucher updated successfully!"
           : "Voucher saved successfully!",
         "success"
-      );
-
-      navigate(new URLSearchParams(window.location.search).get("returnUrl") || "/app/vouchers");
+      ).then(() => {
+        navigate(
+          new URLSearchParams(window.location.search).get("returnUrl") ||
+            "/app/vouchers"
+        );
+      });
     } catch (err) {
       console.error("Submit error:", err);
       Swal.fire("Error", "Network or server issue", "error");
@@ -3333,17 +3369,21 @@ const PurchaseVoucher: React.FC = () => {
     total = 0,
     debitTotal = 0,
     creditTotal = 0,
-  } = calculateTotals();
+  } = totals;
 
   // Helper functions for print layout
-  const getItemDetails = (itemId: string) => {
-    const item = safeStockItems.find((item) => String(item.id) === String(itemId));
-    if (!item) return { name: "-", hsnCode: "-", unit: "-", gstRate: 0, rate: 0, attributes: [] };
-    return {
-      ...item,
-      attributes: (item as any).attributes || [],
-    };
-  };
+  const getItemDetails = useCallback(
+    (itemId: string) =>
+      stockItemsById.get(String(itemId)) || {
+        name: "-",
+        hsnCode: "-",
+        unit: "-",
+        gstRate: 0,
+        rate: 0,
+        attributes: [],
+      },
+    [stockItemsById]
+  );
 
   const getPartyName = (partyId: string) => {
     const party = safeLedgers.find((l) => String(l.id) === String(partyId));

@@ -254,7 +254,9 @@ async function ensureColumnsOnce() {
 }
 
 // ================= SAVE SALES VOUCHER =================
+let trackingIdColumnChecked = false;
 const ensureTrackingIdColumn = async () => {
+  if (trackingIdColumnChecked) return;
   try {
     const [cols] = await db.execute(
       `SHOW COLUMNS FROM sales_voucher_items LIKE 'tracking_id'`
@@ -265,6 +267,7 @@ const ensureTrackingIdColumn = async () => {
       );
       console.log("✅ tracking_id column created in sales_voucher_items");
     }
+    trackingIdColumnChecked = true;
   } catch (err) {
     console.error("🔥 Error ensuring tracking_id column:", err);
   }
@@ -564,24 +567,28 @@ router.post("/", async (req, res) => {
       }
     }
 
-    // ================= DONE =================
-    // ================= CHRONOLOGICAL RENUMBERING =================
-    await renumberVouchers({
-      companyId,
-      ownerType,
-      ownerId,
-      voucherType: "sales",
-      date,
-      salesTypeId: selectedSalesTypeId,
-    });
-
-    return res.status(200).json({
+    // Respond first — renumber in background so save feels instant
+    res.status(200).json({
       success: true,
       message: "Sales voucher saved successfully",
       id: voucherId,
       voucherNumber: finalNumber,
       gstType: isIntra ? "INTRA" : "INTER",
     });
+
+    setImmediate(() => {
+      renumberVouchers({
+        companyId,
+        ownerType,
+        ownerId,
+        voucherType: "sales",
+        date,
+        salesTypeId: selectedSalesTypeId,
+      }).catch((err) =>
+        console.error("⚠️ Background sales renumber failed:", err)
+      );
+    });
+    return;
   } catch (err) {
     console.error("❌ Sales voucher save failed:", err);
 
@@ -1373,17 +1380,22 @@ router.put("/:id", async (req, res) => {
     // ---- 6) CLEAR OLD HISTORY (The frontend will POST new history) ----
     await db.execute(`DELETE FROM sale_history WHERE voucherNumber = ?`, [number]);
 
-    // ---- 7) CHRONOLOGICAL RENUMBERING ----
-    await renumberVouchers({
-      companyId: req.body.companyId || req.query.company_id,
-      ownerType: req.body.ownerType || req.query.owner_type,
-      ownerId: req.body.ownerId || req.query.owner_id,
-      voucherType: "sales",
-      date,
-      salesTypeId: sales_type_id,
-    });
+    // Respond first — renumber in background
+    res.json({ success: true, message: "Voucher updated successfully" });
 
-    return res.json({ success: true, message: "Voucher updated successfully" });
+    setImmediate(() => {
+      renumberVouchers({
+        companyId: req.body.companyId || req.query.company_id,
+        ownerType: req.body.ownerType || req.query.owner_type,
+        ownerId: req.body.ownerId || req.query.owner_id,
+        voucherType: "sales",
+        date,
+        salesTypeId: sales_type_id,
+      }).catch((err) =>
+        console.error("⚠️ Background sales renumber (PUT) failed:", err)
+      );
+    });
+    return;
   } catch (err) {
     console.error("❌ Update failed:", err);
     return res.status(err.status || 500).json({ success: false, message: err.message || "Update failed" });
