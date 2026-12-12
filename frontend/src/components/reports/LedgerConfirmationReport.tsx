@@ -51,10 +51,15 @@ interface LedgerApiResponse {
 
 const LedgerConfirmationReport: React.FC = () => {
   const { theme } = useAppContext();
-  const { companyInfo } = useCompany();
+  const { companyInfo, companies, activeCompanyId } = useCompany();
   const navigate = useNavigate();
   const { id } = useParams();
   const [searchParams] = useSearchParams();
+
+  const activeCompany = useMemo(() => {
+    if (!activeCompanyId || !companies?.length) return null;
+    return companies.find((c) => String(c.id) === String(activeCompanyId)) || null;
+  }, [companies, activeCompanyId]);
 
   // Selected Ledger ID
   const urlLedgerId = id || searchParams.get("ledgerId") || "";
@@ -262,26 +267,42 @@ const LedgerConfirmationReport: React.FC = () => {
       }
     }
 
-    // Process each transaction according to double-entry accounting rules for party confirmation
+    // Sales (debit) + Receipt/Cash (credit) only — no fabricated Bank/Sales padding
     rawTxns.forEach((txn) => {
       if (txn.isOpening || txn.isClosing) return;
 
-      const vType = String(txn.voucherType || "").toLowerCase();
+      const vTypeRaw = String(txn.voucherType || "").toLowerCase().trim();
+      const vTypeNorm = vTypeRaw.replace(/[\s_-]+/g, "");
 
-      // Checkpoint: Only include Sales vouchers (Debit) and Bank/Receipt vouchers (Credit).
-      // Exclude Purchase, Contra, Journal, Payment vouchers from confirmation statement.
-      const isSales = vType.includes("sale") && !vType.includes("salereturn") && !vType.includes("credit note");
-      const isBankReceipt = vType.includes("receipt") || vType.includes("bank") || vType.includes("cash");
+      // Exact-ish voucher filters: exclude sales order/return, payment, bank payment, etc.
+      const isSales =
+        (vTypeNorm.includes("sale") || vTypeNorm === "sales") &&
+        !vTypeNorm.includes("salereturn") &&
+        !vTypeNorm.includes("salesreturn") &&
+        !vTypeNorm.includes("salesorder") &&
+        !vTypeNorm.includes("saleorder") &&
+        !vTypeNorm.includes("creditnote");
 
-      if (!isSales && !isBankReceipt) {
-        return; // Exclude purchase, contra, journal, payment
+      const isCashReceipt =
+        vTypeNorm === "cash" ||
+        vTypeNorm.startsWith("cashreceipt") ||
+        (vTypeNorm.includes("receipt") && vTypeNorm.includes("cash"));
+
+      const isBankOrReceipt =
+        !isCashReceipt &&
+        (vTypeNorm.includes("receipt") ||
+          vTypeNorm === "bankreceipt" ||
+          vTypeNorm.startsWith("bankreceipt"));
+
+      // Do NOT treat generic "bank" / "payment" vouchers as receipts
+      if (!isSales && !isCashReceipt && !isBankOrReceipt) {
+        return;
       }
 
-      let d = Number(txn.debit || 0);
-      let c = Number(txn.credit || 0);
+      const d = Number(txn.debit || 0);
+      const c = Number(txn.credit || 0);
       const amt = Number((txn as any).amount || 0);
 
-      // Clean Particulars label matching reference format (e.g. Sales - MPT/58/25-26 or Bank)
       let particularsLabel = txn.particulars || "";
       if (!particularsLabel || particularsLabel === "Particulars") {
         if (txn.voucherType) {
@@ -300,56 +321,53 @@ const LedgerConfirmationReport: React.FC = () => {
       }
 
       if (isSales) {
-        // Sales Voucher is ALWAYS a Debit entry on a customer/party ledger statement
-        const val = d > 0 ? d : (c > 0 ? c : amt);
+        const val = d > 0 ? d : c > 0 ? c : amt;
+        if (val <= 0) return;
         debits.push({
           date: txn.date,
           particulars: particularsLabel,
           amount: val,
         });
-      } else if (isBankReceipt) {
-        // Bank / Receipt payment from party is ALWAYS a Credit entry
-        const val = c > 0 ? c : (d > 0 ? d : amt);
-        const creditParticulars = vType.includes("cash") ? "Cash" : "Bank";
+      } else if (isCashReceipt || isBankOrReceipt) {
+        const val = c > 0 ? c : d > 0 ? d : amt;
+        if (val <= 0) return;
         credits.push({
           date: txn.date,
-          particulars: creditParticulars,
+          particulars: isCashReceipt ? "Cash" : "Bank",
           amount: val,
         });
       }
     });
 
-    // Match / balance Credit side entries with 'Bank' counterpart instead of 'Closing Balance' text
-    if (debits.length > credits.length) {
-      for (let i = credits.length; i < debits.length; i++) {
-        credits.push({
-          date: debits[i].date,
-          particulars: "Bank",
-          amount: debits[i].amount,
-        });
-      }
-    } else if (credits.length > debits.length) {
-      for (let i = debits.length; i < credits.length; i++) {
-        debits.push({
-          date: credits[i].date,
-          particulars: "Sales",
-          amount: credits[i].amount,
-        });
-      }
-    }
-
     const sumDebit = debits.reduce((acc, row) => acc + row.amount, 0);
     const sumCredit = credits.reduce((acc, row) => acc + row.amount, 0);
+    const diff = Math.round((sumDebit - sumCredit) * 100) / 100;
 
-    const finalTotal = Math.max(sumDebit, sumCredit);
+    // Balance with Closing Balance only — never invent fake Bank/Sales lines
+    if (diff > 0) {
+      credits.push({
+        date: toDate || statementDate,
+        particulars: "Closing Balance",
+        amount: diff,
+      });
+    } else if (diff < 0) {
+      debits.push({
+        date: toDate || statementDate,
+        particulars: "Closing Balance",
+        amount: Math.abs(diff),
+      });
+    }
+
+    const balancedTotal =
+      Math.round(Math.max(sumDebit, sumCredit) * 100) / 100;
 
     return {
       debitRows: debits,
       creditRows: credits,
-      totalDebit: finalTotal,
-      totalCredit: finalTotal,
+      totalDebit: balancedTotal,
+      totalCredit: balancedTotal,
     };
-  }, [ledgerData, fromDate, toDate]);
+  }, [ledgerData, fromDate, toDate, statementDate]);
 
   // Combine rows side by side for left (Debit) and right (Credit) columns
   const combinedTableRows = useMemo(() => {
@@ -409,12 +427,57 @@ const LedgerConfirmationReport: React.FC = () => {
     }
   };
 
-  // Party and Company details
-  const partyName = selectedLedgerObj?.name || ledgerData?.ledger?.name || "";
-  const partyAddress = selectedLedgerObj?.address || (ledgerData?.ledger as any)?.address || "";
+  // Party and Company details (name, address, GST, PAN, etc.)
+  const partySource = (selectedLedgerObj || ledgerData?.ledger || {}) as Record<string, any>;
+  const partyName = String(partySource.name || "").trim();
+  const partyAddress = String(partySource.address || "").trim();
+  const partyState = String(partySource.state || "").trim();
+  const partyPin = String(partySource.pinCode || partySource.pin_code || partySource.pin || "").trim();
+  const partyGst = String(
+    partySource.gstNumber || partySource.gst_number || partySource.gstin || ""
+  ).trim();
+  const partyPan = String(partySource.panNumber || partySource.pan_number || "").trim();
+  const partyPhone = String(partySource.phone || partySource.phoneNumber || "").trim();
+  const partyEmail = String(partySource.email || "").trim();
+  const partyCityStatePin = [partyState, partyPin].filter(Boolean).join(" - ");
 
-  const compName = companyInfo?.name || "Company Name";
-  const compAddress = companyInfo?.address || "";
+  const compName =
+    companyInfo?.name ||
+    activeCompany?.name ||
+    "Company Name";
+  const compAddress = String(
+    companyInfo?.address || activeCompany?.address || ""
+  ).trim();
+  const compState = String(
+    companyInfo?.state || activeCompany?.state || ""
+  ).trim();
+  const compPin = String(
+    companyInfo?.pin || activeCompany?.pin || ""
+  ).trim();
+  const compGst = String(
+    companyInfo?.gstNumber ||
+      (companyInfo as any)?.gst_number ||
+      activeCompany?.gstNumber ||
+      activeCompany?.gst_number ||
+      ""
+  ).trim();
+  const compPan = String(
+    companyInfo?.panNumber ||
+      (companyInfo as any)?.pan_number ||
+      activeCompany?.panNumber ||
+      activeCompany?.pan_number ||
+      ""
+  ).trim();
+  const compPhone = String(
+    companyInfo?.phoneNumber ||
+      (companyInfo as any)?.phone_number ||
+      activeCompany?.phoneNumber ||
+      ""
+  ).trim();
+  const compEmail = String(
+    companyInfo?.email || activeCompany?.email || ""
+  ).trim();
+  const compCityStatePin = [compState, compPin].filter(Boolean).join(" - ");
 
   const financialPeriodText = `${formatDisplayDate(fromDate)} to ${formatDisplayDate(toDate)}`;
 
@@ -585,33 +648,63 @@ const LedgerConfirmationReport: React.FC = () => {
           >
             {/* 1. TOP HEADER: TO and FROM */}
             <div className="grid grid-cols-2 gap-8 mb-6 text-sm">
-              {/* Left Column: TO */}
+              {/* Left Column: TO (Party) */}
               <div>
                 <div className="flex">
-                  <span className="w-12 font-normal text-black">To</span>
-                  <span className="w-4 text-black">:</span>
-                  <div className="flex-1 font-bold text-black leading-tight">
-                    {partyName}
+                  <span className="w-12 font-normal text-black shrink-0">To</span>
+                  <span className="w-4 text-black shrink-0">:</span>
+                  <div className="flex-1 font-bold text-black leading-snug">
+                    <div>{partyName || "—"}</div>
                     {partyAddress && (
                       <div className="font-normal text-black mt-0.5 whitespace-pre-line">
                         {partyAddress}
                       </div>
                     )}
+                    {partyCityStatePin && (
+                      <div className="font-normal text-black">{partyCityStatePin}</div>
+                    )}
+                    {partyGst && (
+                      <div className="font-normal text-black">GSTIN: {partyGst}</div>
+                    )}
+                    {partyPan && (
+                      <div className="font-normal text-black">PAN: {partyPan}</div>
+                    )}
+                    {partyPhone && (
+                      <div className="font-normal text-black">Ph: {partyPhone}</div>
+                    )}
+                    {partyEmail && (
+                      <div className="font-normal text-black">{partyEmail}</div>
+                    )}
                   </div>
                 </div>
               </div>
 
-              {/* Right Column: FROM */}
+              {/* Right Column: FROM (Company) */}
               <div>
                 <div className="flex">
-                  <span className="w-14 font-normal text-black">From</span>
-                  <span className="w-4 text-black">:</span>
-                  <div className="flex-1 font-bold text-black leading-tight">
-                    {compName}
+                  <span className="w-14 font-normal text-black shrink-0">From</span>
+                  <span className="w-4 text-black shrink-0">:</span>
+                  <div className="flex-1 font-bold text-black leading-snug">
+                    <div>{compName}</div>
                     {compAddress && (
                       <div className="font-normal text-black mt-0.5 whitespace-pre-line">
                         {compAddress}
                       </div>
+                    )}
+                    {compCityStatePin && (
+                      <div className="font-normal text-black">{compCityStatePin}</div>
+                    )}
+                    {compGst && (
+                      <div className="font-normal text-black">GSTIN: {compGst}</div>
+                    )}
+                    {compPan && (
+                      <div className="font-normal text-black">PAN: {compPan}</div>
+                    )}
+                    {compPhone && (
+                      <div className="font-normal text-black">Ph: {compPhone}</div>
+                    )}
+                    {compEmail && (
+                      <div className="font-normal text-black">{compEmail}</div>
                     )}
                   </div>
                 </div>
