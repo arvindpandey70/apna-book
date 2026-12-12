@@ -862,11 +862,17 @@ const LedgerReport: React.FC = () => {
     let credit = 0;
     let closing = 0;
 
-    Object.values(monthlySummary).forEach((m) => {
+    // Iterate in financial-year order so closing is the last month with activity,
+    // not Object.values() order (which can put "10" before "04"–"09").
+    for (const month of financialMonths) {
+      const m = monthlySummary[month.key];
+      if (!m) continue;
       debit += m.debit;
       credit += m.credit;
-      closing = m.closing;
-    });
+      if (m.debit !== 0 || m.credit !== 0 || m.closing !== 0) {
+        closing = m.closing;
+      }
+    }
 
     return { debit, credit, closing };
   }, [monthlySummary]);
