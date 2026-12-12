@@ -22,6 +22,7 @@ import BillMatchModal from "./BillMatchModal";
 import domtoimage from "dom-to-image-more";
 import { jsPDF } from "jspdf";
 import PeriodFilter from "../common/PeriodFilter";
+import { getSettlementPeriodLabel } from "../../utils/settlementPeriod";
 import Swal from "sweetalert2";
 
 interface DayBookEntry {
@@ -837,6 +838,12 @@ const LedgerReport: React.FC = () => {
   const monthlySummary = useMemo(() => {
     return getMonthlySummary(ledgerTransactions);
   }, [ledgerTransactions]);
+
+  const settlementLabel = useMemo(
+    () => getSettlementPeriodLabel(ledgerTransactions),
+    [ledgerTransactions]
+  );
+
   const summaryTotals = useMemo<{
     openingBalance: number;
     totalDebit: number;
@@ -981,7 +988,15 @@ const LedgerReport: React.FC = () => {
       <style type="text/css" media="print">
         {`
           @media print {
-            body {
+            @page {
+              size: A4 portrait;
+              margin: 12mm 14mm;
+            }
+            html, body {
+              width: 100% !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              overflow: hidden !important;
               -webkit-print-color-adjust: exact !important;
               print-color-adjust: exact !important;
               background-color: #ffffff !important;
@@ -993,14 +1008,43 @@ const LedgerReport: React.FC = () => {
             .print\\:block {
               display: block !important;
             }
-            @page {
-              size: A4 portrait;
-              margin: 10mm;
+            #ledger-report-print-shell {
+              padding: 0 !important;
+              margin: 0 !important;
+            }
+            #ledger-report-area {
+              width: 100% !important;
+              max-width: 100% !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              box-sizing: border-box !important;
+              overflow: hidden !important;
+            }
+            #ledger-report-area * {
+              box-sizing: border-box !important;
+              max-width: 100% !important;
+            }
+            #ledger-report-area table {
+              width: 100% !important;
+              table-layout: fixed !important;
+              border-collapse: collapse !important;
+            }
+            #ledger-report-area th,
+            #ledger-report-area td {
+              word-wrap: break-word !important;
+              overflow-wrap: anywhere !important;
+              padding-left: 6px !important;
+              padding-right: 6px !important;
+            }
+            #ledger-company-header {
+              padding: 0 0 8px 0 !important;
+              margin: 0 0 8px 0 !important;
+              box-shadow: none !important;
             }
           }
         `}
       </style>
-      <div className="pt-[56px] px-4">
+      <div id="ledger-report-print-shell" className="pt-[56px] px-4 print:pt-0 print:px-0">
         <div className="flex items-center mb-6 print:hidden" data-html2canvas-ignore="true">
           <button
             type="button"
@@ -1316,6 +1360,22 @@ const LedgerReport: React.FC = () => {
         </div>
       )}
 
+      {ledgerId && settlementLabel && (
+        <div
+          className={`px-4 py-3 mb-4 rounded-lg print:hidden ${
+            theme === "dark" ? "bg-gray-800" : "bg-white shadow"
+          }`}
+          data-html2canvas-ignore="true"
+        >
+          <p className="text-base font-extrabold tracking-wide">
+            Settlement:{" "}
+            <span className={theme === "dark" ? "text-blue-300" : "text-blue-700"}>
+              {settlementLabel}
+            </span>
+          </p>
+        </div>
+      )}
+
       {!ledgerId ? (
         <div
           className={`p-8 text-center rounded-lg ${theme === "dark" ? "bg-gray-800" : "bg-white shadow"
@@ -1362,8 +1422,20 @@ const LedgerReport: React.FC = () => {
                 Ledger Report{selectedLedgerData?.name ? ` - ${selectedLedgerData.name}` : ""}
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                {fromDate && toDate ? `Period: ${formatDate(fromDate)} to ${formatDate(toDate)}` : ""}
+                Period:{" "}
+                {fromDate && toDate
+                  ? `${formatDate(fromDate)} to ${formatDate(toDate)}`
+                  : fromDate
+                    ? `From ${formatDate(fromDate)}`
+                    : toDate
+                      ? `Up to ${formatDate(toDate)}`
+                      : "All Records"}
               </p>
+              {settlementLabel && (
+                <p className="text-sm mt-1 font-extrabold tracking-wide">
+                  Settlement: {settlementLabel}
+                </p>
+              )}
             </div>
 
             {/* Ledger Header */}
@@ -1396,6 +1468,14 @@ const LedgerReport: React.FC = () => {
                     ? `Up to ${formatDate(toDate)}`
                     : "All Records"}
                 </p>
+                {settlementLabel && (
+                  <p className="text-sm font-extrabold tracking-wide mt-1">
+                    Settlement:{" "}
+                    <span className={theme === "dark" ? "text-blue-300" : "text-blue-700"}>
+                      {settlementLabel}
+                    </span>
+                  </p>
+                )}
               </div>
               <div className="text-right">
                 <div className="text-sm text-gray-500">Opening Balance</div>

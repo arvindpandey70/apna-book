@@ -17,6 +17,7 @@ import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
 import type { Ledger } from "../../types";
 import PeriodFilter from "../common/PeriodFilter";
+import { getSettlementPeriodLabel } from "../../utils/settlementPeriod";
 
 interface LedgerTransaction {
   id: string;
@@ -479,7 +480,19 @@ const LedgerConfirmationReport: React.FC = () => {
   ).trim();
   const compCityStatePin = [compState, compPin].filter(Boolean).join(" - ");
 
-  const financialPeriodText = `${formatDisplayDate(fromDate)} to ${formatDisplayDate(toDate)}`;
+  const settlementLabel = useMemo(
+    () => getSettlementPeriodLabel(ledgerData?.transactions),
+    [ledgerData]
+  );
+
+  const financialPeriodText =
+    fromDate && toDate
+      ? `${formatDisplayDate(fromDate)} to ${formatDisplayDate(toDate)}`
+      : fromDate
+        ? `From ${formatDisplayDate(fromDate)}`
+        : toDate
+          ? `Up to ${formatDisplayDate(toDate)}`
+          : "All Records";
 
   return (
     <>
@@ -487,6 +500,16 @@ const LedgerConfirmationReport: React.FC = () => {
       <style>
         {`
           @media print {
+            @page {
+              size: A4 portrait;
+              margin: 12mm 14mm;
+            }
+            html, body {
+              width: 100% !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              background: white !important;
+            }
             body * {
               visibility: hidden;
             }
@@ -497,12 +520,24 @@ const LedgerConfirmationReport: React.FC = () => {
               position: absolute;
               left: 0;
               top: 0;
-              width: 100%;
-              padding: 0;
-              margin: 0;
-              background: white;
-              color: black;
+              right: 0;
+              width: 100% !important;
+              max-width: 100% !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              box-sizing: border-box !important;
+              overflow: hidden !important;
+              background: white !important;
+              color: black !important;
               font-family: Arial, sans-serif;
+              border: none !important;
+              box-shadow: none !important;
+              border-radius: 0 !important;
+              min-height: auto !important;
+            }
+            #ledger-confirmation-print-area * {
+              box-sizing: border-box !important;
+              max-width: 100% !important;
             }
             .no-print {
               display: none !important;
@@ -622,6 +657,21 @@ const LedgerConfirmationReport: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {ledgerId && settlementLabel && (
+          <div
+            className={`mt-4 px-4 py-3 rounded-xl shadow-sm border ${
+              theme === "dark" ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200"
+            }`}
+          >
+            <p className="text-base font-extrabold tracking-wide">
+              Settlement:{" "}
+              <span className={theme === "dark" ? "text-blue-300" : "text-blue-700"}>
+                {settlementLabel}
+              </span>
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Confirmation Document Container */}
@@ -643,7 +693,7 @@ const LedgerConfirmationReport: React.FC = () => {
           <div
             id="ledger-confirmation-print-area"
             ref={printRef}
-            className="w-full max-w-[800px] bg-white text-black p-8 sm:p-12 shadow-lg rounded-sm border border-gray-200 print:shadow-none print:border-none print:p-6"
+            className="w-full max-w-[800px] bg-white text-black p-8 sm:p-12 shadow-lg rounded-sm border border-gray-200 print:shadow-none print:border-none print:p-0 print:max-w-none"
             style={{ fontFamily: "Arial, sans-serif", minHeight: "1050px" }}
           >
             {/* 1. TOP HEADER: TO and FROM */}
@@ -725,8 +775,13 @@ const LedgerConfirmationReport: React.FC = () => {
                 Sub : Confirmation of Accounts
               </h2>
               <div className="text-sm font-normal text-black underline mt-0.5">
-                {financialPeriodText}
+                Period: {financialPeriodText}
               </div>
+              {settlementLabel && (
+                <div className="text-base font-extrabold text-black mt-1.5 tracking-wide">
+                  Settlement: {settlementLabel}
+                </div>
+              )}
             </div>
 
             {/* 4. CONFIRMATION PARAGRAPHS */}
