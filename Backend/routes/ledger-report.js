@@ -2,6 +2,11 @@ const express = require("express");
 const router = express.Router();
 const db = require("../db");
 
+/** B2B if party has GSTIN, otherwise B2C (matches GSTR / B2B-B2C reports). */
+function getSalesInvoiceType(partyGstin) {
+  return partyGstin && String(partyGstin).trim() !== "" ? "B2B" : "B2C";
+}
+
 // ✅ Auto-create salesLedgerId column if missing
 async function ensureSalesLedgerColumn(connection) {
   try {
@@ -170,6 +175,8 @@ ORDER BY pv.date ASC
     sv.sgstTotal,
     sv.igstTotal,
     sv.total,
+    MAX(sv.mode) AS mode,
+    MAX(sv.sales_type_id) AS sales_type_id,
 
     MAX(svi.salesLedgerId) AS salesLedgerId,
     MAX(svi.cgstRate) AS cgstRate,
@@ -178,6 +185,7 @@ ORDER BY pv.date ASC
     MAX(svi.discountLedgerId) AS discountLedgerId,
 
     MAX(l_party.name) AS partyName,
+    MAX(l_party.gst_number) AS partyGstin,
     MAX(l_sales.name) AS salesLedgerName,
     MAX(sv.discountTotal) AS discountTotal,
     MAX(sv.overallDiscountLedgerId) AS overallDiscountLedgerId,
@@ -406,7 +414,8 @@ ORDER BY vm.date ASC
       const [accRows] = await connection.execute(
         `SELECT ve.id AS entry_id, ve.voucher_id, ve.ledger_id, COALESCE(l.name, ve.ledger_name) AS ledger_name,
                 ve.amount, ve.entry_type, sv.number AS voucher_number, sv.date,
-                sv.partyId, sv.mode, sv.total, l_header.name AS header_party_name
+                sv.partyId, sv.mode, sv.total, sv.sales_type_id,
+                l_header.name AS header_party_name, l_header.gst_number AS partyGstin
          FROM voucher_entries ve
          LEFT JOIN ledgers l ON l.id = ve.ledger_id
          LEFT JOIN sales_vouchers sv ON sv.id = ve.voucher_id AND ve.voucher_type = 'sales'
@@ -742,6 +751,8 @@ ORDER BY vm.date ASC
         debit,
         credit,
         balance,
+        invoiceType: getSalesInvoiceType(sv.partyGstin),
+        salesTypeId: sv.sales_type_id || null,
       });
     });
 
@@ -866,6 +877,8 @@ ORDER BY vm.date ASC
             debit,
             credit,
             balance,
+            invoiceType: getSalesInvoiceType(mainVoucher.partyGstin),
+            salesTypeId: mainVoucher.sales_type_id || null,
           });
         } else {
           const debit = sel.entry_type === "debit" ? Number(sel.amount) : 0;
@@ -881,6 +894,8 @@ ORDER BY vm.date ASC
             debit,
             credit,
             balance,
+            invoiceType: getSalesInvoiceType(sel.partyGstin || mainVoucher.partyGstin),
+            salesTypeId: sel.sales_type_id || mainVoucher.sales_type_id || null,
           });
         }
       });

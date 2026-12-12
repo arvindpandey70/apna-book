@@ -493,92 +493,107 @@ const SalesVoucher: React.FC = () => {
     if (companyId) fetchUnits();
   }, [companyId, ownerType, ownerId]);
 
-  // Unified Item Details Helper
-  const getItemDetails = (itemId: string) => {
-    const item = (stockItems || []).find(
-      (i) => String(i.id) === String(itemId)
-    );
-    if (!item)
-      return {
-        name: "-",
-        hsnCode: "",
-        unit: "-",
-        unitId: "",
-        unitLabel: "",
-        gstRate: 0,
-        rate: 0,
-        batches: [],
-      };
-
-    const rawUnit =
-      item.unitId ?? item.unit_id ?? item.unit ?? item.unitName ?? null;
-
-    // Look in context units OR local unitss
+  // Unified Item Details Helper — Map lookup + parse batches once per item list load
+  const stockItemDetailsById = useMemo(() => {
+    const map = new Map<string, any>();
     const allUnits = [...(units || []), ...(unitss || [])];
-    const matchedUnit =
-      allUnits.find((u) => String(u.id) === String(rawUnit)) ||
-      allUnits.find(
-        (u) =>
-          u.name?.toLowerCase() === String(rawUnit).toLowerCase() ||
-          u.symbol?.toLowerCase() === String(rawUnit).toLowerCase()
-      );
 
-    const unitIdResult = matchedUnit?.id ?? rawUnit ?? "";
-    const unitLabelResult =
-      item.unitName ||
-      matchedUnit?.symbol ||
-      matchedUnit?.name ||
-      String(rawUnit || "");
+    for (const item of stockItems || []) {
+      const rawUnit =
+        item.unitId ?? item.unit_id ?? item.unit ?? item.unitName ?? null;
 
-    return {
-      name: item.name,
-      hsnCode: item.hsnCode || "",
-      unit: unitLabelResult,
-      unitId: unitIdResult,
-      unitLabel: unitLabelResult,
-      gstRate: Number(item.gstRate) || 0,
-      gstLedgerId: (item as any).gstLedgerId || "",
-      cgstLedgerId: (item as any).cgstLedgerId || "",
-      sgstLedgerId: (item as any).sgstLedgerId || "",
-      igstLedgerId: (item as any).igstLedgerId || "",
-      godown_id: (item as any).godown_id || "",
-      rate: Number(
-        (item as any).standardSaleRate ||
-          (item as any).sellingRate ||
-          (item as any).sellingPrice ||
-          (item as any).saleRate ||
-          (item as any).rate ||
-          (item as any).mrp ||
-          (item as any).MRP ||
-          0
-      ),
-      mrp: Number(
-        (item as any).mrp ||
-          (item as any).MRP ||
-          (item as any).sellingPrice ||
-          0
-      ),
-      barcode:
-        item.barcode ||
-        (item as any).bar_code ||
-        (item as any).Barcode ||
-        (item as any).barcode_number ||
-        (item as any).item_barcode ||
-        "",
-      batches: (() => {
-        if (!item.batches) return [];
+      const matchedUnit =
+        allUnits.find((u) => String(u.id) === String(rawUnit)) ||
+        allUnits.find(
+          (u) =>
+            u.name?.toLowerCase() === String(rawUnit).toLowerCase() ||
+            u.symbol?.toLowerCase() === String(rawUnit).toLowerCase()
+        );
+
+      const unitIdResult = matchedUnit?.id ?? rawUnit ?? "";
+      const unitLabelResult =
+        item.unitName ||
+        matchedUnit?.symbol ||
+        matchedUnit?.name ||
+        String(rawUnit || "");
+
+      let batches: any[] = [];
+      if (item.batches) {
         try {
-          return typeof item.batches === "string"
-            ? JSON.parse(item.batches)
-            : item.batches;
+          batches =
+            typeof item.batches === "string"
+              ? JSON.parse(item.batches)
+              : item.batches;
         } catch {
-          return [];
+          batches = [];
         }
-      })(),
-      attributes: (item as any).attributes || [],
-      tracking_type: (item as any).tracking_type || ((item as any).enableBatchTracking ? "batch" : ""),
-    };
-  };
+      }
+
+      map.set(String(item.id), {
+        name: item.name,
+        hsnCode: item.hsnCode || "",
+        unit: unitLabelResult,
+        unitId: unitIdResult,
+        unitLabel: unitLabelResult,
+        gstRate: Number(item.gstRate) || 0,
+        gstLedgerId: (item as any).gstLedgerId || "",
+        cgstLedgerId: (item as any).cgstLedgerId || "",
+        sgstLedgerId: (item as any).sgstLedgerId || "",
+        igstLedgerId: (item as any).igstLedgerId || "",
+        godown_id: (item as any).godown_id || "",
+        rate: Number(
+          (item as any).standardSaleRate ||
+            (item as any).sellingRate ||
+            (item as any).sellingPrice ||
+            (item as any).saleRate ||
+            (item as any).rate ||
+            (item as any).mrp ||
+            (item as any).MRP ||
+            0
+        ),
+        mrp: Number(
+          (item as any).mrp ||
+            (item as any).MRP ||
+            (item as any).sellingPrice ||
+            0
+        ),
+        barcode:
+          item.barcode ||
+          (item as any).bar_code ||
+          (item as any).Barcode ||
+          (item as any).barcode_number ||
+          (item as any).item_barcode ||
+          "",
+        batches,
+        attributes: (item as any).attributes || [],
+        tracking_type:
+          (item as any).tracking_type ||
+          ((item as any).enableBatchTracking ? "batch" : ""),
+      });
+    }
+
+    return map;
+  }, [stockItems, units, unitss]);
+
+  const emptyItemDetails = useMemo(
+    () => ({
+      name: "-",
+      hsnCode: "",
+      unit: "-",
+      unitId: "",
+      unitLabel: "",
+      gstRate: 0,
+      rate: 0,
+      batches: [] as any[],
+    }),
+    []
+  );
+
+  const getItemDetails = useCallback(
+    (itemId: string) =>
+      stockItemDetailsById.get(String(itemId)) || emptyItemDetails,
+    [stockItemDetailsById, emptyItemDetails]
+  );
 
   const getUnitName = (unitId: any) => {
     if (!unitId) return "-";
@@ -960,21 +975,24 @@ const SalesVoucher: React.FC = () => {
     fetchVoucherForCopy();
   }, [copyId, isEditMode]); // Removed defaultDate to prevent re-runs
 
-  // --- DRAFT PERSISTENCE (SAVE) ---
+  // --- DRAFT PERSISTENCE (SAVE) — debounced to avoid keystroke lag ---
   useEffect(() => {
     if (!isEditMode && isReadyToSave && formData) {
       const hasData =
         formData.partyId ||
         formData.entries.some((e) => e.itemId || e.quantity > 0);
-      if (hasData) {
-        // Include additional states in the draft
+      if (!hasData) return;
+
+      const timer = window.setTimeout(() => {
         const draftData = {
           ...formData,
           sales_type_id: selectedSalesTypeId,
           profitConfig: profitConfig,
         };
         localStorage.setItem(DRAFT_KEY, JSON.stringify(draftData));
-      }
+      }, 600);
+
+      return () => window.clearTimeout(timer);
     }
   }, [formData, isEditMode, isReadyToSave, selectedSalesTypeId, profitConfig]);
 
@@ -1260,15 +1278,14 @@ const SalesVoucher: React.FC = () => {
     loadSingleVoucher();
   }, [isEditMode, id]);
 
-  // 🔥 HYDRATE GST RATES FROM LEDGER IDs (Fix for Edit Mode)
+  // Hydrate GST / item meta when masters or party load — NOT on every entry keystroke
   useEffect(() => {
-    // Wait until dependencies are loaded
     const ledgersLoaded = ledgers.length > 0;
     const itemsLoaded = stockItems.length > 0;
 
-    if (formData.entries.length === 0) return;
-
     setFormData((prev) => {
+      if (prev.entries.length === 0) return prev;
+
       let hasChanges = false;
 
       const newEntries = prev.entries.map((entry) => {
@@ -1341,7 +1358,7 @@ const SalesVoucher: React.FC = () => {
             if (details.gstRate > 0) {
               const companyState = safeCompanyInfo?.state || "";
               const partyState = selectedPartyState || "";
-              const hasParty = !!formData.partyId;
+              const hasParty = !!prev.partyId;
               const statesMatch =
                 hasParty &&
                 (!companyState ||
@@ -1412,7 +1429,7 @@ const SalesVoucher: React.FC = () => {
       }
       return prev;
     });
-  }, [ledgers, stockItems, units, unitss, formData.entries]);
+  }, [ledgers, stockItems, units, unitss, selectedPartyState, formData.partyId]);
 
   // Generate the next voucher number from saved vouchers for the selected type.
   useEffect(() => {
@@ -2819,7 +2836,7 @@ const SalesVoucher: React.FC = () => {
     });
 
     if (formData.mode === "accounting-invoice") {
-      const { debitTotal, creditTotal } = calculateTotals() as any;
+      const { debitTotal, creditTotal } = totals as any;
       if (Math.abs((debitTotal || 0) - (creditTotal || 0)) > 0.01) {
         pushError("entries", "Debit and credit amounts must balance");
       }
@@ -2852,7 +2869,7 @@ const SalesVoucher: React.FC = () => {
     fetchLedgers();
   }, [companyId, ownerType, ownerId]);
 
-  const calculateTotals = () => {
+  const totals = useMemo(() => {
     if (formData.mode === "item-invoice") {
       let subtotal = 0;
       let cgstTotal = 0;
@@ -2867,9 +2884,8 @@ const SalesVoucher: React.FC = () => {
         const profit = Number(entry.profit || 0);
 
         const baseAmount = qty * rate + profit;
-        // const netAmount = baseAmount - discount; // GST is calculated on gross amount per user req
 
-        subtotal += baseAmount; // Taxable Value should be GROSS per user request
+        subtotal += baseAmount;
         itemDiscountTotal += discount;
         cgstTotal += (baseAmount * (entry.cgstRate || 0)) / 100;
         sgstTotal += (baseAmount * (entry.sgstRate || 0)) / 100;
@@ -2879,10 +2895,17 @@ const SalesVoucher: React.FC = () => {
       const overallDiscountPercent = Number(formData.discountPercent || 0);
       let overallDiscount = 0;
       if (overallDiscountPercent !== 0 && !isNaN(overallDiscountPercent)) {
-        overallDiscount = Number(((subtotal * overallDiscountPercent) / 100).toFixed(2));
+        overallDiscount = Number(
+          ((subtotal * overallDiscountPercent) / 100).toFixed(2)
+        );
       } else {
         const rawAmt = formData.discountAmount;
-        if (rawAmt !== "" && rawAmt !== null && rawAmt !== undefined && rawAmt !== "-") {
+        if (
+          rawAmt !== "" &&
+          rawAmt !== null &&
+          rawAmt !== undefined &&
+          rawAmt !== "-"
+        ) {
           overallDiscount = isNaN(Number(rawAmt)) ? 0 : Number(rawAmt);
         } else {
           overallDiscount = 0;
@@ -2907,65 +2930,72 @@ const SalesVoucher: React.FC = () => {
         discountTotal: itemDiscountTotal + overallDiscount,
         total,
       };
-    } else {
-      let debitTotal = 0;
-      let creditTotal = 0;
-      let cgstTotal = 0;
-      let sgstTotal = 0;
-      let igstTotal = 0;
-      let discountTotal = 0;
-      let subtotal = 0;
-
-      formData.entries.forEach((e) => {
-        const amt = Number(e.amount || 0);
-        if (e.type === "debit") {
-          debitTotal += amt;
-        } else {
-          creditTotal += amt;
-        }
-
-        if (e.ledgerId) {
-          const ledgerName = getLedgerName(String(e.ledgerId)).toLowerCase();
-          const isTax = /cgst|sgst|igst/i.test(ledgerName);
-          const isDiscount =
-            /discount|disc|rebate|allowance|less|deduction/i.test(ledgerName);
-
-          if (ledgerName.includes("cgst")) {
-            cgstTotal += amt;
-          } else if (ledgerName.includes("sgst")) {
-            sgstTotal += amt;
-          } else if (ledgerName.includes("igst")) {
-            igstTotal += amt;
-          } else if (isDiscount) {
-            discountTotal += amt;
-          } else if (
-            ledgerName.includes("sales") ||
-            (!isTax && !isDiscount && e.type === "credit")
-          ) {
-            subtotal += amt;
-          }
-        }
-      });
-
-      // Taxable Value is subtotal minus any credit-side discounts or plus debit-side discounts?
-      // Usually, it's just the Sales ledger amount.
-      const finalSubtotal = subtotal;
-
-      // Net Invoice Value = CreditTotal - DiscountTotal (assuming Discount is a deduction)
-      const total = creditTotal - discountTotal;
-
-      return {
-        debitTotal,
-        creditTotal,
-        total: total > 0 ? total : creditTotal,
-        subtotal: finalSubtotal,
-        cgstTotal,
-        sgstTotal,
-        igstTotal,
-        discountTotal,
-      };
     }
-  };
+
+    let debitTotal = 0;
+    let creditTotal = 0;
+    let cgstTotal = 0;
+    let sgstTotal = 0;
+    let igstTotal = 0;
+    let discountTotal = 0;
+    let subtotal = 0;
+
+    formData.entries.forEach((e) => {
+      const amt = Number(e.amount || 0);
+      if (e.type === "debit") {
+        debitTotal += amt;
+      } else {
+        creditTotal += amt;
+      }
+
+      if (e.ledgerId) {
+        const ledgerName = getLedgerName(String(e.ledgerId)).toLowerCase();
+        const isTax = /cgst|sgst|igst/i.test(ledgerName);
+        const isDiscount =
+          /discount|disc|rebate|allowance|less|deduction/i.test(ledgerName);
+
+        if (ledgerName.includes("cgst")) {
+          cgstTotal += amt;
+        } else if (ledgerName.includes("sgst")) {
+          sgstTotal += amt;
+        } else if (ledgerName.includes("igst")) {
+          igstTotal += amt;
+        } else if (isDiscount) {
+          discountTotal += amt;
+        } else if (
+          ledgerName.includes("sales") ||
+          (!isTax && !isDiscount && e.type === "credit")
+        ) {
+          subtotal += amt;
+        }
+      }
+    });
+
+    const total = creditTotal - discountTotal;
+
+    return {
+      debitTotal,
+      creditTotal,
+      total: total > 0 ? total : creditTotal,
+      subtotal,
+      cgstTotal,
+      sgstTotal,
+      igstTotal,
+      discountTotal,
+    };
+  }, [formData.mode, formData.entries, formData.discountPercent, formData.discountAmount, safeLedgers]);
+
+  const salesLedgerOptions = useMemo(
+    () =>
+      deduplicateLedgers(
+        (ledgers || []).filter(
+          (l) => l.name && l.name.toLowerCase().includes("sales")
+        )
+      ),
+    [ledgers]
+  );
+
+  const calculateTotals = useCallback(() => totals, [totals]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2990,8 +3020,6 @@ const SalesVoucher: React.FC = () => {
 
     // Prevent double submit by disabling save button
     setIsSaving(true);
-
-    const totals = calculateTotals();
 
     // Extract partyId from first ledger entry when in accounting mode
     let finalPartyId = formData.partyId;
@@ -3114,120 +3142,98 @@ const SalesVoucher: React.FC = () => {
         return;
       }
 
-      // ================= STOCK UPDATE (EDIT MODE: REVERT OLD + DEDUCT NEW) =================
-      console.log(
-        "🔴 SALE STOCK UPDATE — companyId:",
-        companyId,
-        "ownerType:",
-        ownerType,
-        "ownerId:",
-        ownerId
-      );
+      // Stock + history off critical path — UI responds as soon as voucher is saved
+      const entriesSnapshot = formData.entries;
+      const dateSnapshot = formData.date;
+      const originalSnapshot = originalEntries;
 
-      // ✅ STEP 1: Edit mode mein — pehle purani (original) entries ki quantity wapas stock mein add karo
-      if (isEditMode && originalEntries.length > 0) {
-        console.log(
-          "🔁 Edit mode: Purani entries ka stock wapas add kar rahe hain..."
-        );
-        await Promise.all(
-          originalEntries.map(async (origEntry: any) => {
-            if (!origEntry.itemId) return;
-
-            const batchName = origEntry.batchNumber || "";
-            const patchUrl = `${import.meta.env.VITE_API_URL}/api/stock-items/${
-              origEntry.itemId
-            }/batches?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}`;
-            const patchBody = {
-              batchName: batchName,
-              quantity: +Number(origEntry.quantity || 0), // ✅ Positive: stock wapas add
-              mode: "add",
-            };
-            console.log("🔁 PATCH revert old stock:", patchUrl, patchBody);
-
-            try {
-              const patchRes = await fetch(patchUrl, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(patchBody),
-              });
-              const patchData = await patchRes.json();
-              console.log(
-                "🟡 PATCH revert response:",
-                patchRes.status,
-                patchData
-              );
-            } catch (err) {
-              console.error(
-                `⚠️ Stock revert failed for item ${origEntry.itemId}:`,
-                err
-              );
-            }
-          })
-        );
-      }
-
-      // ✅ STEP 2: Nayi entries ki quantity stock se deduct karo
-      await Promise.all(
-        formData.entries.map(async (entry) => {
-          if (!entry.itemId) return;
-
-          const targetBatchName = entry.batchNumber || "";
-          const patchUrl = `${import.meta.env.VITE_API_URL}/api/stock-items/${
-            entry.itemId
-          }/batches?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}`;
-          const patchBody = {
-            batchName: targetBatchName,
-            quantity: -Number(entry.quantity || 0), // ✅ Negative: stock deduct
-            mode: "add",
-          };
-          console.log("🔴 PATCH sale stock deduct:", patchUrl, patchBody);
-
-          try {
-            const patchRes = await fetch(patchUrl, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(patchBody),
-            });
-            const patchData = await patchRes.json();
-            console.log("🟢 PATCH sale response:", patchRes.status, patchData);
-          } catch (err) {
-            console.error(
-              `⚠️ Sale stock deduction failed for item ${entry.itemId}:`,
-              err
+      void (async () => {
+        try {
+          if (isEditMode && originalSnapshot.length > 0) {
+            await Promise.all(
+              originalSnapshot.map(async (origEntry: any) => {
+                if (!origEntry.itemId) return;
+                try {
+                  await fetch(
+                    `${import.meta.env.VITE_API_URL}/api/stock-items/${
+                      origEntry.itemId
+                    }/batches?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}`,
+                    {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        batchName: origEntry.batchNumber || "",
+                        quantity: +Number(origEntry.quantity || 0),
+                        mode: "add",
+                      }),
+                    }
+                  );
+                } catch (err) {
+                  console.error(
+                    `⚠️ Stock revert failed for item ${origEntry.itemId}:`,
+                    err
+                  );
+                }
+              })
             );
           }
-        })
-      );
 
-      // ================= SALE HISTORY SAVE =================
-      const historyPayload = formData.entries.map((entry) => {
-        const item = getItemDetails(entry.itemId || "");
+          await Promise.all(
+            entriesSnapshot.map(async (entry) => {
+              if (!entry.itemId) return;
+              try {
+                await fetch(
+                  `${import.meta.env.VITE_API_URL}/api/stock-items/${
+                    entry.itemId
+                  }/batches?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}`,
+                  {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      batchName: entry.batchNumber || "",
+                      quantity: -Number(entry.quantity || 0),
+                      mode: "add",
+                    }),
+                  }
+                );
+              } catch (err) {
+                console.error(
+                  `⚠️ Sale stock deduction failed for item ${entry.itemId}:`,
+                  err
+                );
+              }
+            })
+          );
 
-        return {
-          itemName: item.name,
-          hsnCode: entry.hsnCode || item.hsnCode || "",
-          batchNumber: entry.batchNumber || null,
+          const historyPayload = entriesSnapshot.map((entry) => {
+            const item = getItemDetails(entry.itemId || "");
+            return {
+              itemName: item.name,
+              hsnCode: entry.hsnCode || item.hsnCode || "",
+              batchNumber: entry.batchNumber || null,
+              qtyChange: -Number(entry.quantity || 0),
+              rate: Number(entry.rate || 0),
+              movementDate: dateSnapshot,
+              voucherNumber: savedVoucherNumber,
+              godownId: entry.godownId ? Number(entry.godownId) : null,
+              companyId,
+              ownerType,
+              ownerId,
+            };
+          });
 
-          qtyChange: -Number(entry.quantity || 0),
-          rate: Number(entry.rate || 0),
-
-          movementDate: formData.date,
-          voucherNumber: savedVoucherNumber,
-          godownId: entry.godownId ? Number(entry.godownId) : null,
-          companyId,
-          ownerType,
-          ownerId,
-        };
-      });
-
-      await fetch(
-        `${import.meta.env.VITE_API_URL}/api/sales-vouchers/sale-history`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(historyPayload),
+          await fetch(
+            `${import.meta.env.VITE_API_URL}/api/sales-vouchers/sale-history`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(historyPayload),
+            }
+          );
+        } catch (err) {
+          console.error("⚠️ Post-save stock/history failed:", err);
         }
-      );
+      })();
 
       // ✅ CLEAR DRAFT ON SUCCESS
       if (!isEditMode) {
@@ -3312,7 +3318,7 @@ const SalesVoucher: React.FC = () => {
     igstTotal = 0,
     discountTotal = 0,
     total: grandTotal = 0,
-  } = calculateTotals();
+  } = totals as any;
 
   // Function to get GST rate breakdown and count for invoice
   const getGstRateInfo = () => {
@@ -4452,11 +4458,7 @@ const SalesVoucher: React.FC = () => {
                                 }`}
                               >
                                 <option value="">Select Ledger</option>
-                                {deduplicateLedgers(
-                                  ledgers.filter((l) =>
-                                    l.name && l.name.toLowerCase().includes("sales")
-                                  )
-                                ).map((ledger) => (
+                                {salesLedgerOptions.map((ledger) => (
                                   <option key={ledger.id} value={ledger.id}>
                                     {ledger.name}
                                   </option>
@@ -4492,13 +4494,12 @@ const SalesVoucher: React.FC = () => {
                     </tbody>
                     <tfoot>
                       {(() => {
-                        const totals = calculateTotals() as any;
                         const {
                           subtotal = 0,
                           cgstTotal = 0,
                           sgstTotal = 0,
                           igstTotal = 0,
-                        } = totals;
+                        } = totals as any;
 
                         // Check if party is selected and states match for dynamic column calculation
                         const hasParty = !!formData.partyId;
@@ -4950,7 +4951,7 @@ const SalesVoucher: React.FC = () => {
                     <tfoot>
                       {(() => {
                         const { debitTotal = 0, creditTotal = 0 } =
-                          calculateTotals() as any;
+                          totals as any;
                         return (
                           <>
                             <tr

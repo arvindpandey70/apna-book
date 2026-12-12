@@ -323,37 +323,39 @@ async function renumberVouchers(
       return;
     }
 
+    const ids = updatesNeeded.map((v) => v.id);
+    const idPlaceholders = ids.map(() => "?").join(",");
+
+    // Stage 1: temp suffix in one query (avoids unique collisions)
+    await executor.execute(
+      `UPDATE ${table} SET ${column} = CONCAT(${column}, '_TEMP') WHERE id IN (${idPlaceholders})`,
+      ids
+    );
+
+    // Stage 2: final numbers in one CASE update
+    const caseParts = [];
+    const caseParams = [];
     for (const v of updatesNeeded) {
-      await executor.execute(
-        `UPDATE ${table} SET ${column} = CONCAT(${column}, '_TEMP') WHERE id = ?`,
-        [v.id]
-      );
+      caseParts.push("WHEN ? THEN ?");
+      caseParams.push(v.id, v.newNumber);
     }
+    await executor.execute(
+      `UPDATE ${table} SET ${column} = CASE id ${caseParts.join(" ")} END WHERE id IN (${idPlaceholders})`,
+      [...caseParams, ...ids]
+    );
 
-    for (const v of updatesNeeded) {
-      const { id, oldNumber, newNumber } = v;
-      await executor.execute(`UPDATE ${table} SET ${column} = ? WHERE id = ?`, [
-        newNumber,
-        id,
-      ]);
-
-      if (table === "purchase_vouchers") {
+    // Stage 3: history number sync (best-effort, batched per table)
+    if (table === "purchase_vouchers" || table === "sales_vouchers") {
+      const historyTable =
+        table === "purchase_vouchers" ? "purchase_history" : "sale_history";
+      for (const v of updatesNeeded) {
         try {
           await executor.execute(
-            `UPDATE purchase_history SET voucherNumber = ? WHERE voucherNumber = ? AND companyId = ?`,
-            [newNumber, oldNumber, companyId]
+            `UPDATE ${historyTable} SET voucherNumber = ? WHERE voucherNumber = ? AND companyId = ?`,
+            [v.newNumber, v.oldNumber, companyId]
           );
-        } catch (phErr) {
-          // ignore if purchase_history table does not exist or fails
-        }
-      } else if (table === "sales_vouchers") {
-        try {
-          await executor.execute(
-            `UPDATE sale_history SET voucherNumber = ? WHERE voucherNumber = ? AND companyId = ?`,
-            [newNumber, oldNumber, companyId]
-          );
-        } catch (shErr) {
-          // ignore if sale_history table does not exist or fails
+        } catch (histErr) {
+          // ignore if history table does not exist or fails
         }
       }
     }

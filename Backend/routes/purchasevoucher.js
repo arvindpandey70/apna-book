@@ -642,35 +642,34 @@ router.post("/", async (req, res) => {
       }
     }
 
-    // ================= SUCCESS =================
-
-    // ================= CHRONOLOGICAL RENUMBERING =================
-    try {
-      const isRcmModeRenumber = Boolean(
-        isRcm ||
-        req.body.isRcm ||
-        req.body.rcmApplicable ||
-        req.body.taxType === "RCM" ||
-        req.body.voucherMode === "rcm"
-      );
-      await renumberVouchers({
-        companyId: finalCompanyId,
-        ownerType: finalOwnerType,
-        ownerId: finalOwnerId,
-        voucherType: isRcmModeRenumber ? "purchase_rcm" : "purchase",
-        date,
-      });
-    } catch (renumberErr) {
-      console.warn("⚠️ Warning: renumberVouchers failed but voucher was saved:", renumberErr);
-    }
-
-    return res.status(200).json({
+    // Respond first — renumber in background so save feels instant
+    res.status(200).json({
       success: true,
       voucherId,
       voucherNumber,
       gstType: isIntra ? "INTRA" : "INTER",
       message: "Purchase voucher saved successfully",
     });
+
+    const isRcmModeRenumber = Boolean(
+      isRcm ||
+        req.body.isRcm ||
+        req.body.rcmApplicable ||
+        req.body.taxType === "RCM" ||
+        req.body.voucherMode === "rcm"
+    );
+    setImmediate(() => {
+      renumberVouchers({
+        companyId: finalCompanyId,
+        ownerType: finalOwnerType,
+        ownerId: finalOwnerId,
+        voucherType: isRcmModeRenumber ? "purchase_rcm" : "purchase",
+        date,
+      }).catch((renumberErr) =>
+        console.warn("⚠️ Background purchase renumber failed:", renumberErr)
+      );
+    });
+    return;
 
   } catch (err) {
     console.error("🔥 Purchase voucher error:", err);
@@ -1835,30 +1834,30 @@ router.put("/:id", async (req, res) => {
       }
     }
 
-    // ================= CHRONOLOGICAL RENUMBERING =================
-    try {
-      const isRcmModeRenumber = Boolean(
-        req.body.isRcm ||
+    res.json({
+      success: true,
+      message: "Voucher updated successfully",
+      id: voucherId,
+    });
+
+    const isRcmModeRenumber = Boolean(
+      req.body.isRcm ||
         req.body.rcmApplicable ||
         req.body.taxType === "RCM" ||
         req.body.voucherMode === "rcm"
-      );
-      await renumberVouchers({
+    );
+    setImmediate(() => {
+      renumberVouchers({
         companyId: finalCompanyId,
         ownerType: finalOwnerType,
         ownerId: finalOwnerId,
         voucherType: isRcmModeRenumber ? "purchase_rcm" : "purchase",
         date,
-      });
-    } catch (renumberErr) {
-      console.warn("⚠️ Warning: renumberVouchers failed in PUT (non-fatal):", renumberErr);
-    }
-
-    return res.json({
-      success: true,
-      message: "Voucher updated successfully",
-      id: voucherId,
+      }).catch((renumberErr) =>
+        console.warn("⚠️ Background purchase renumber (PUT) failed:", renumberErr)
+      );
     });
+    return;
   } catch (err) {
     console.error("🔥 Update failed:", err);
     return res.status(err.status || 500).json({

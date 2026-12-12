@@ -3,7 +3,13 @@
  * Ensures only one tbca accountant keeps access via ca_company / tbusers / fdAccountantName.
  * Indian FY lock: April 1 – March 31; once allotted, user cannot change until FY end
  * unless the accountant releases the company from their portal.
+ *
+ * After FY end (locked_until), fields unlock for ACCOUNTANT_UNLOCK_GRACE_DAYS only,
+ * then the assignment auto-locks again until the next FY end.
  */
+
+/** Days after FY-end date when client may change/remove the accountant. */
+const ACCOUNTANT_UNLOCK_GRACE_DAYS = 15;
 
 /**
  * End date of the Indian financial year containing `fromDate` (March 31).
@@ -33,17 +39,119 @@ function toMysqlDate(date) {
 }
 
 /**
+ * @param {string|Date|null|undefined} value
+ * @returns {Date|null} local midnight
+ */
+function parseDateOnly(value) {
+  if (!value) return null;
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return null;
+    return new Date(value.getFullYear(), value.getMonth(), value.getDate());
+  }
+  const s = String(value).slice(0, 10);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (m) {
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+/**
+ * @param {Date} date
+ * @param {number} days
+ * @returns {Date}
+ */
+function addDays(date, days) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  d.setDate(d.getDate() + days);
+  return d;
+}
+
+/**
+ * Last day of the post-FY unlock window (lockedUntil + grace days).
+ * e.g. locked until 31 Mar → grace ends 15 Apr.
  * @param {string|Date|null|undefined} lockedUntil
+ * @returns {Date|null}
+ */
+function getAccountantGraceEndDate(lockedUntil) {
+  const end = parseDateOnly(lockedUntil);
+  if (!end) return null;
+  return addDays(end, ACCOUNTANT_UNLOCK_GRACE_DAYS);
+}
+
+/**
+ * True while today is after FY lock date but on/before grace end (editable window).
+ * @param {string|Date|null|undefined} lockedUntil
+ * @param {Date} [asOf]
  * @returns {boolean}
  */
-function isAccountantAssignmentLocked(lockedUntil) {
+function isAccountantUnlockGraceActive(lockedUntil, asOf = new Date()) {
+  const end = parseDateOnly(lockedUntil);
+  const today = parseDateOnly(asOf);
+  if (!end || !today) return false;
+  if (end >= today) return false;
+  const graceEnd = getAccountantGraceEndDate(end);
+  return !!graceEnd && today <= graceEnd;
+}
+
+/**
+ * Locked when still before/on FY end, or after the 15-day grace has passed.
+ * Unlocked only during the grace window after lockedUntil.
+ * @param {string|Date|null|undefined} lockedUntil
+ * @param {Date} [asOf]
+ * @returns {boolean}
+ */
+function isAccountantAssignmentLocked(lockedUntil, asOf = new Date()) {
   if (!lockedUntil) return false;
-  const end = lockedUntil instanceof Date ? lockedUntil : new Date(lockedUntil);
-  if (Number.isNaN(end.getTime())) return false;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  end.setHours(0, 0, 0, 0);
-  return end >= today;
+  const end = parseDateOnly(lockedUntil);
+  const today = parseDateOnly(asOf);
+  if (!end || !today) return false;
+  if (end >= today) return true;
+  const graceEnd = getAccountantGraceEndDate(end);
+  if (graceEnd && today <= graceEnd) return false;
+  return true;
+}
+
+/**
+ * After grace ends, bump accountant_locked_until to the current Indian FY end.
+ * @param {import('mysql2/promise').Pool|import('mysql2/promise').PoolConnection} dbOrConn
+ * @param {number|string} companyId
+ * @param {string|Date|null|undefined} lockedUntil
+ * @param {Date} [asOf]
+ * @returns {Promise<string|null>} updated YYYY-MM-DD or previous value
+ */
+async function renewAccountantLockAfterGraceIfNeeded(
+  dbOrConn,
+  companyId,
+  lockedUntil,
+  asOf = new Date()
+) {
+  const end = parseDateOnly(lockedUntil);
+  const today = parseDateOnly(asOf);
+  if (!end || !today) {
+    return lockedUntil ? toMysqlDate(parseDateOnly(lockedUntil) || new Date()) : null;
+  }
+
+  const graceEnd = getAccountantGraceEndDate(end);
+  if (!graceEnd || today <= graceEnd) {
+    return toMysqlDate(end);
+  }
+
+  const nextFyEnd = getIndianFyEndDate(today);
+  const nextFyStr = toMysqlDate(nextFyEnd);
+  const currentStr = toMysqlDate(end);
+  if (nextFyStr <= currentStr) {
+    return currentStr;
+  }
+
+  await ensureAccountantLockColumn(dbOrConn);
+  await dbOrConn.query(
+    `UPDATE tbcompanies SET accountant_locked_until = ? WHERE id = ?`,
+    [nextFyStr, companyId]
+  );
+  return nextFyStr;
 }
 
 /**
@@ -248,5 +356,9 @@ module.exports = {
   getIndianFyEndDate,
   toMysqlDate,
   isAccountantAssignmentLocked,
+  isAccountantUnlockGraceActive,
+  getAccountantGraceEndDate,
+  renewAccountantLockAfterGraceIfNeeded,
+  ACCOUNTANT_UNLOCK_GRACE_DAYS,
   ensureAccountantLockColumn
 };

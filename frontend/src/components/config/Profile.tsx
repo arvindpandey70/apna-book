@@ -130,6 +130,9 @@ interface Accountant {
   fdname: string;
 }
 
+/** Days after FY end when Account Maintain By stays editable */
+const ACCOUNTANT_UNLOCK_GRACE_DAYS = 15;
+
 /** Indian FY end (31 Mar): Jan–Mar → this year; Apr–Dec → next year */
 const getIndianFyEndLabel = (fromDate = new Date()): string => {
   const year = fromDate.getFullYear();
@@ -140,13 +143,27 @@ const getIndianFyEndLabel = (fromDate = new Date()): string => {
 
 const formatLockDate = (iso?: string | null): string => {
   if (!iso) return getIndianFyEndLabel();
-  const d = new Date(iso);
+  const d = new Date(iso.includes("T") ? iso : `${iso}T00:00:00`);
   if (Number.isNaN(d.getTime())) return getIndianFyEndLabel();
   return d.toLocaleDateString("en-IN", {
     day: "numeric",
     month: "long",
     year: "numeric",
   });
+};
+
+/** Last editable day after FY lock date (lockedUntil + 15 days) */
+const getGraceUntilFromLock = (lockedUntil?: string | null): string | null => {
+  if (!lockedUntil) return null;
+  const d = new Date(
+    lockedUntil.includes("T") ? lockedUntil : `${lockedUntil}T00:00:00`
+  );
+  if (Number.isNaN(d.getTime())) return null;
+  d.setDate(d.getDate() + ACCOUNTANT_UNLOCK_GRACE_DAYS);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 };
 
 const SelectField: React.FC<SelectFieldProps> = ({
@@ -233,6 +250,8 @@ const Profile: React.FC = () => {
   const [showVaultPassword, setShowVaultPassword] = useState<boolean>(false);
   const [accountantLocked, setAccountantLocked] = useState<boolean>(false);
   const [accountantLockedUntil, setAccountantLockedUntil] = useState<string | null>(null);
+  const [accountantUnlockGraceActive, setAccountantUnlockGraceActive] = useState<boolean>(false);
+  const [accountantUnlockGraceUntil, setAccountantUnlockGraceUntil] = useState<string | null>(null);
   const [savedAccountantName, setSavedAccountantName] = useState<string>("");
 
   const companyId = localStorage.getItem("company_id");
@@ -276,10 +295,19 @@ const Profile: React.FC = () => {
           companyType: data.companyType || "",
           accountantLocked: !!data.accountantLocked,
           accountantLockedUntil: data.accountantLockedUntil || null,
+          accountantUnlockGraceActive: !!data.accountantUnlockGraceActive,
+          accountantUnlockGraceUntil: data.accountantUnlockGraceUntil || null,
         });
 
         setAccountantLocked(!!data.accountantLocked);
         setAccountantLockedUntil(data.accountantLockedUntil || null);
+        setAccountantUnlockGraceActive(!!data.accountantUnlockGraceActive);
+        setAccountantUnlockGraceUntil(
+          data.accountantUnlockGraceUntil ||
+            (data.accountantUnlockGraceActive
+              ? getGraceUntilFromLock(data.accountantLockedUntil)
+              : null)
+        );
         setSavedAccountantName(data.accountantName || "");
 
         // Set Security States
@@ -387,7 +415,7 @@ const Profile: React.FC = () => {
         const fyEnd = getIndianFyEndLabel();
         const result = await Swal.fire({
           title: "Are you sure?",
-          html: `Once you assign <b>${value}</b>, this accountant will be locked until <b>${fyEnd}</b> (financial year: April–March).<br/><br/>You will not be able to remove or change them until then. Only the accountant can release the company earlier from their portal.`,
+          html: `Once you assign <b>${value}</b>, this accountant will be locked until <b>${fyEnd}</b> (financial year: April–March).<br/><br/>After that date you get <b>${ACCOUNTANT_UNLOCK_GRACE_DAYS} days</b> to change or remove them; then it locks again automatically. Only the accountant can release earlier from their portal.`,
           icon: "warning",
           showCancelButton: true,
           confirmButtonText: "Yes, assign",
@@ -694,15 +722,43 @@ const Profile: React.FC = () => {
       });
 
       if (company.maintainBy === "accountant" && company.accountantName) {
-        const y = new Date().getFullYear();
-        const m = new Date().getMonth();
-        const endYear = m <= 2 ? y : y + 1;
-        setAccountantLocked(true);
-        setAccountantLockedUntil(`${endYear}-03-31`);
-        setSavedAccountantName(company.accountantName);
+        // Refresh lock / 15-day grace from server (avoid cutting grace short on save)
+        try {
+          const refreshRes = await fetch(
+            `${import.meta.env.VITE_API_URL}/api/company/company/${companyId}`
+          );
+          const refreshed = await refreshRes.json();
+          if (refreshRes.ok) {
+            setAccountantLocked(!!refreshed.accountantLocked);
+            setAccountantLockedUntil(refreshed.accountantLockedUntil || null);
+            setAccountantUnlockGraceActive(!!refreshed.accountantUnlockGraceActive);
+            setAccountantUnlockGraceUntil(
+              refreshed.accountantUnlockGraceUntil ||
+                (refreshed.accountantUnlockGraceActive
+                  ? getGraceUntilFromLock(refreshed.accountantLockedUntil)
+                  : null)
+            );
+            setSavedAccountantName(refreshed.accountantName || company.accountantName);
+          } else if (newlyAssigned || !accountantUnlockGraceActive) {
+            const y = new Date().getFullYear();
+            const m = new Date().getMonth();
+            const endYear = m <= 2 ? y : y + 1;
+            setAccountantLocked(true);
+            setAccountantLockedUntil(`${endYear}-03-31`);
+            setAccountantUnlockGraceActive(false);
+            setAccountantUnlockGraceUntil(null);
+            setSavedAccountantName(company.accountantName);
+          } else {
+            setSavedAccountantName(company.accountantName);
+          }
+        } catch {
+          setSavedAccountantName(company.accountantName);
+        }
       } else if (company.maintainBy === "self") {
         setAccountantLocked(false);
         setAccountantLockedUntil(null);
+        setAccountantUnlockGraceActive(false);
+        setAccountantUnlockGraceUntil(null);
         setSavedAccountantName("");
       }
 
@@ -1062,7 +1118,16 @@ const Profile: React.FC = () => {
                 {accountantLocked && (
                   <p className={`text-xs mt-1.5 flex items-start gap-1 ${theme === "dark" ? "text-amber-300" : "text-amber-700"}`}>
                     <Lock size={12} className="mt-0.5 shrink-0" />
-                    Locked until {formatLockDate(accountantLockedUntil)}. Only the accountant can release from their portal.
+                    Locked until {formatLockDate(accountantLockedUntil)}. Only the accountant can release from their portal. After FY end, fields unlock for {ACCOUNTANT_UNLOCK_GRACE_DAYS} days, then lock again automatically.
+                  </p>
+                )}
+                {!accountantLocked &&
+                  accountantUnlockGraceActive &&
+                  company.maintainBy === "accountant" &&
+                  savedAccountantName && (
+                  <p className={`text-xs mt-1.5 flex items-start gap-1 ${theme === "dark" ? "text-sky-300" : "text-sky-700"}`}>
+                    <Lock size={12} className="mt-0.5 shrink-0" />
+                    FY lock ended — you can change or remove the accountant until {formatLockDate(accountantUnlockGraceUntil)}. After that it locks again until the next financial year end.
                   </p>
                 )}
               </div>
