@@ -5,12 +5,12 @@ import tailwindcss from '@tailwindcss/vite'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss(),],
- 
-  server:{
+  plugins: [react(), tailwindcss()],
+  server: {
     host: '0.0.0.0',
     port: 5174,
-  }
-
-  
+  },
+  optimizeDeps: {
+    include: ['pdfjs-dist', 'tesseract.js', 'xlsx', 'xlsx-js-style'],
+  },
 })
