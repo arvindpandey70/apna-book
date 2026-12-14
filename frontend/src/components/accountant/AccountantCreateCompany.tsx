@@ -289,7 +289,7 @@ const AccountantCreateCompany: React.FC = () => {
                     isDark ? 'bg-slate-700 border-slate-600 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                   }`}
                 >
-                  <option value="GST">GST Registered</option>
+                  <option value="GST">GST Regular</option>
                   <option value="Composite">GST Composition</option>
                   <option value="VAT">VAT / CST</option>
                   <option value="None">Non-GST / Exempt</option>
