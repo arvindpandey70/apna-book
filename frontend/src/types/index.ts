@@ -100,6 +100,7 @@ export type LedgerGroup = {
 export type Ledger = {
   id: string;
   name: string;
+  alias?: string;
   groupId: string;
   openingBalance: number;
   balanceType: "debit" | "credit";
