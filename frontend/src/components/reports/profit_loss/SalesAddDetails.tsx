@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { getFinancialYearRange } from "../../../utils/plGroupHelpers";
 
 const SalesAddDetails: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
 
   const ledgerName = searchParams.get("ledger");
@@ -120,7 +121,10 @@ const SalesAddDetails: React.FC = () => {
       lastDayDate.getDate()
     ).padStart(2, "0")}`;
 
-    navigate(`/app/reports/ledger/${groupId}?fromDate=${firstDay}&toDate=${lastDay}`);
+    navigate(
+      `/app/reports/ledger/${groupId}?fromDate=${firstDay}&toDate=${lastDay}`,
+      { state: { returnUrl: `${location.pathname}${location.search}` } }
+    );
   };
 
   /* ===================== UI ===================== */

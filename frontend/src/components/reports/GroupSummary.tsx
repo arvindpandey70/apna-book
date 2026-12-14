@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { ArrowLeft, Printer, Download, Filter, Settings } from "lucide-react";
 import { allSystemGroups as baseGroups } from "../../constants/ledgerGroups";
 import PeriodFilter from "../common/PeriodFilter";
@@ -33,6 +33,7 @@ interface Ledger {
 
 const GroupSummary: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { groupType } = useParams<{ groupType: string }>();
   const groupIdFromUrl = Number(groupType);
 
@@ -762,7 +763,18 @@ const GroupSummary: React.FC = () => {
                   return (
                     <tr
                       key={isGroup ? `group-${item.id}` : `ledger-${item.id}`}
-                      onClick={() => navigate(navigateTo)}
+                      onClick={() =>
+                        navigate(
+                          navigateTo,
+                          isGroup
+                            ? undefined
+                            : {
+                                state: {
+                                  returnUrl: `${location.pathname}${location.search}`,
+                                },
+                              }
+                        )
+                      }
                       className="border-b border-gray-200 cursor-pointer hover:bg-gray-100"
                     >
                       {/* Name */}
@@ -996,7 +1008,11 @@ const GroupSummary: React.FC = () => {
                             key={ledger.id}
                             className="border-b hover:bg-gray-50 cursor-pointer"
                             onClick={() =>
-                              navigate(`/app/reports/ledger/${ledger.id}`)
+                              navigate(`/app/reports/ledger/${ledger.id}`, {
+                                state: {
+                                  returnUrl: `${location.pathname}${location.search}`,
+                                },
+                              })
                             }
                           >
                             <td className="px-3 py-2">{ledger.name}</td>

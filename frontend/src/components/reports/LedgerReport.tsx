@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useAppContext } from "../../context/AppContext";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams, useLocation } from "react-router-dom";
 import {
   ArrowLeft,
   Printer,
@@ -112,8 +112,13 @@ const LedgerReport: React.FC = () => {
   const reportRef = useRef<HTMLDivElement>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const { id } = useParams();
   const [searchParams] = useSearchParams();
+  const returnUrl =
+    (location.state as { returnUrl?: string } | null)?.returnUrl ||
+    searchParams.get("returnUrl") ||
+    "";
 
   // Financial Year Months (April → March)
   const financialMonths = [
@@ -294,11 +299,21 @@ const LedgerReport: React.FC = () => {
     });
   }, [ledgers, ledgerSearchTerm, selectedLedgerObj]);
 
+  const goBackFromLedger = () => {
+    if (returnUrl) {
+      navigate(returnUrl);
+      return;
+    }
+    navigate("/app/reports");
+  };
+
   const handleSelectLedger = (l: Ledger) => {
     setLedgerId(String(l.id));
     setLedgerSearchTerm(l.name);
     setIsLedgerDropdownOpen(false);
-    navigate(`/app/reports/ledger/${l.id}`);
+    navigate(`/app/reports/ledger/${l.id}`, {
+      state: returnUrl ? { returnUrl } : undefined,
+    });
   };
 
   const handleLedgerKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -614,7 +629,18 @@ const LedgerReport: React.FC = () => {
         )
       );
 
-      Swal.fire("Updated", `"${selectedLedgerData.name}" is now under "${groupName}".`, "success");
+      await Swal.fire(
+        "Updated",
+        `"${selectedLedgerData.name}" is now under "${groupName}".`,
+        "success"
+      );
+
+      // After group change, go one step back to the report we came from
+      if (returnUrl) {
+        navigate(returnUrl);
+      } else {
+        navigate(-1);
+      }
     } catch (err) {
       console.error("Failed to update ledger group", err);
       setPostingGroupId(previousGroupId);
@@ -1056,8 +1082,8 @@ const LedgerReport: React.FC = () => {
         <div className="flex items-center mb-6 print:hidden" data-html2canvas-ignore="true">
           <button
             type="button"
-            title="Back to Reports"
-            onClick={() => navigate("/app/reports")}
+            title={returnUrl ? "Back" : "Back to Reports"}
+            onClick={goBackFromLedger}
             className={`mr-4 p-2 rounded-full ${theme === "dark" ? "hover:bg-gray-700" : "hover:bg-gray-200"
               }`}
           >
@@ -1191,7 +1217,9 @@ const LedgerReport: React.FC = () => {
                     setLedgerHighlightedIndex(0);
                     if (!val) {
                       setLedgerId("");
-                      navigate(`/app/reports/ledger`);
+                      navigate(`/app/reports/ledger`, {
+                        state: returnUrl ? { returnUrl } : undefined,
+                      });
                     }
                   }}
                   onFocus={() => setIsLedgerDropdownOpen(true)}
@@ -1212,7 +1240,9 @@ const LedgerReport: React.FC = () => {
                         setLedgerSearchTerm("");
                         setLedgerId("");
                         setIsLedgerDropdownOpen(true);
-                        navigate(`/app/reports/ledger`);
+                        navigate(`/app/reports/ledger`, {
+                          state: returnUrl ? { returnUrl } : undefined,
+                        });
                       }}
                       className="p-1 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
                       title="Clear"
