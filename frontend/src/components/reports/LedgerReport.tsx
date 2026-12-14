@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useAppContext } from "../../context/AppContext";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams, useLocation } from "react-router-dom";
 import {
   ArrowLeft,
   Printer,
@@ -15,6 +15,7 @@ import {
   FileCheck,
   Loader2,
   Settings,
+  Trash2,
 } from "lucide-react";
 import { useCompany } from "../../context/CompanyContext";
 import * as XLSX from "xlsx";
@@ -112,8 +113,13 @@ const LedgerReport: React.FC = () => {
   const reportRef = useRef<HTMLDivElement>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const { id } = useParams();
   const [searchParams] = useSearchParams();
+  const returnUrl =
+    (location.state as { returnUrl?: string } | null)?.returnUrl ||
+    searchParams.get("returnUrl") ||
+    "";
 
   // Financial Year Months (April → March)
   const financialMonths = [
@@ -153,9 +159,11 @@ const LedgerReport: React.FC = () => {
   const [fromDate, setFromDate] = useState(searchParams.get("fromDate") || "");
   const [toDate, setToDate] = useState(searchParams.get("toDate") || "");
   const [showClosingBalances, setShowClosingBalances] = useState(true);
-  const [showLedgerPosting, setShowLedgerPosting] = useState(false);
+  const [settingsMode, setSettingsMode] = useState<"transfer" | "delete" | null>(null);
   const [postingGroupId, setPostingGroupId] = useState("");
   const [isUpdatingGroup, setIsUpdatingGroup] = useState(false);
+  const [deletePeriodChecked, setDeletePeriodChecked] = useState(false);
+  const [isDeletingPeriod, setIsDeletingPeriod] = useState(false);
   const [selectedVoucher, setSelectedVoucher] = useState<VoucherDetail | null>(
     null
   );
@@ -294,11 +302,21 @@ const LedgerReport: React.FC = () => {
     });
   }, [ledgers, ledgerSearchTerm, selectedLedgerObj]);
 
+  const goBackFromLedger = () => {
+    if (returnUrl) {
+      navigate(returnUrl);
+      return;
+    }
+    navigate("/app/reports");
+  };
+
   const handleSelectLedger = (l: Ledger) => {
     setLedgerId(String(l.id));
     setLedgerSearchTerm(l.name);
     setIsLedgerDropdownOpen(false);
-    navigate(`/app/reports/ledger/${l.id}`);
+    navigate(`/app/reports/ledger/${l.id}`, {
+      state: returnUrl ? { returnUrl } : undefined,
+    });
   };
 
   const handleLedgerKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -614,7 +632,18 @@ const LedgerReport: React.FC = () => {
         )
       );
 
-      Swal.fire("Updated", `"${selectedLedgerData.name}" is now under "${groupName}".`, "success");
+      await Swal.fire(
+        "Updated",
+        `"${selectedLedgerData.name}" is now under "${groupName}".`,
+        "success"
+      );
+
+      // After group change, go one step back to the report we came from
+      if (returnUrl) {
+        navigate(returnUrl);
+      } else {
+        navigate(-1);
+      }
     } catch (err) {
       console.error("Failed to update ledger group", err);
       setPostingGroupId(previousGroupId);
@@ -625,6 +654,132 @@ const LedgerReport: React.FC = () => {
       );
     } finally {
       setIsUpdatingGroup(false);
+    }
+  };
+
+  const formatPeriodLabel = (from: string, to: string) => {
+    if (!from || !to) return "selected period";
+    try {
+      const f = new Date(from);
+      const t = new Date(to);
+      const opts: Intl.DateTimeFormatOptions = {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      };
+      return `${f.toLocaleDateString("en-IN", opts)} – ${t.toLocaleDateString("en-IN", opts)}`;
+    } catch {
+      return `${from} – ${to}`;
+    }
+  };
+
+  const refreshLedgerReport = () => {
+    if (!ledgerId) return;
+    setLoading(true);
+    setError(null);
+    fetch(
+      `${import.meta.env.VITE_API_URL}/api/ledger-report/report?ledgerId=${ledgerId}&fromDate=${fromDate}&toDate=${toDate}&includeOpening=${includeOpening}&includeClosing=${includeClosing}&company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}`
+    )
+      .then((res) => res.json())
+      .then((data: LedgerApiResponse) => {
+        if (data.success) {
+          setLedgerData(data);
+        } else {
+          setError(data.message || "Error loading ledger data");
+        }
+      })
+      .catch((err) => setError(err.message || "Network error"))
+      .finally(() => setLoading(false));
+  };
+
+  const handleDeletePeriodToggle = async (checked: boolean) => {
+    if (!checked) {
+      setDeletePeriodChecked(false);
+      return;
+    }
+
+    if (!ledgerId || !selectedLedgerData) {
+      setDeletePeriodChecked(false);
+      Swal.fire("Select a ledger", "Choose a ledger before deleting period data.", "info");
+      return;
+    }
+
+    if (!fromDate || !toDate) {
+      setDeletePeriodChecked(false);
+      Swal.fire(
+        "Select a period",
+        "Select a month or quarter first, then use Delete Period Data.",
+        "info"
+      );
+      return;
+    }
+
+    const periodLabel = formatPeriodLabel(fromDate, toDate);
+    const txnCount = ledgerData?.transactions?.filter(
+      (t) => !t.isOpening && !t.isClosing
+    ).length ?? 0;
+
+    const confirm = await Swal.fire({
+      title: "Delete period data?",
+      html: `This will permanently delete <b>all vouchers</b> linked to <b>${selectedLedgerData.name}</b> for <b>${periodLabel}</b>${
+        txnCount ? ` (about ${txnCount} entries shown)` : ""
+      }.<br/><br/>This cannot be undone.`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: "Yes, delete",
+      cancelButtonText: "Cancel",
+      confirmButtonColor: "#d33",
+    });
+
+    if (!confirm.isConfirmed) {
+      setDeletePeriodChecked(false);
+      return;
+    }
+
+    setDeletePeriodChecked(true);
+    setIsDeletingPeriod(true);
+
+    try {
+      const res = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/ledger-report/delete-period`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ledgerId,
+            fromDate,
+            toDate,
+            company_id: companyId,
+            owner_type: ownerType,
+            owner_id: ownerId,
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || "Failed to delete period data");
+      }
+
+      await Swal.fire({
+        icon: "success",
+        title: "Deleted",
+        text:
+          data.totalDeleted > 0
+            ? `${data.totalDeleted} voucher(s) deleted for ${periodLabel}.`
+            : data.message || "No vouchers found for this period.",
+      });
+
+      refreshLedgerReport();
+    } catch (err) {
+      console.error("Failed to delete period data", err);
+      Swal.fire(
+        "Error",
+        err instanceof Error ? err.message : "Failed to delete period data",
+        "error"
+      );
+    } finally {
+      setDeletePeriodChecked(false);
+      setIsDeletingPeriod(false);
     }
   };
 
@@ -1056,8 +1211,8 @@ const LedgerReport: React.FC = () => {
         <div className="flex items-center mb-6 print:hidden" data-html2canvas-ignore="true">
           <button
             type="button"
-            title="Back to Reports"
-            onClick={() => navigate("/app/reports")}
+            title={returnUrl ? "Back" : "Back to Reports"}
+            onClick={goBackFromLedger}
             className={`mr-4 p-2 rounded-full ${theme === "dark" ? "hover:bg-gray-700" : "hover:bg-gray-200"
               }`}
           >
@@ -1083,16 +1238,38 @@ const LedgerReport: React.FC = () => {
               <span>Ledger Confirmation</span>
             </button>
             <button
-              title="Ledger Posting"
+              title="Settings"
               type="button"
-              onClick={() => {
-                setShowLedgerPosting((open) => {
-                  if (!open) setShowFilterPanel(true);
-                  return !open;
+              onClick={async () => {
+                if (settingsMode) {
+                  setSettingsMode(null);
+                  setDeletePeriodChecked(false);
+                  return;
+                }
+
+                const choice = await Swal.fire({
+                  title: "Settings",
+                  text: "What would you like to do?",
+                  icon: "question",
+                  showDenyButton: true,
+                  showCancelButton: true,
+                  confirmButtonText: "Ledger Transfer",
+                  denyButtonText: "Voucher Delete",
+                  cancelButtonText: "Cancel",
+                  confirmButtonColor: "#2563eb",
+                  denyButtonColor: "#dc2626",
                 });
+
+                if (choice.isConfirmed) {
+                  setShowFilterPanel(true);
+                  setSettingsMode("transfer");
+                } else if (choice.isDenied) {
+                  setShowFilterPanel(true);
+                  setSettingsMode("delete");
+                }
               }}
               className={`p-2 rounded-md ${theme === "dark" ? "hover:bg-gray-700" : "hover:bg-gray-200"
-                } ${showLedgerPosting ? "bg-blue-100 dark:bg-blue-900" : ""}`}
+                } ${settingsMode ? "bg-blue-100 dark:bg-blue-900" : ""}`}
             >
               <Settings size={18} />
             </button>
@@ -1191,7 +1368,9 @@ const LedgerReport: React.FC = () => {
                     setLedgerHighlightedIndex(0);
                     if (!val) {
                       setLedgerId("");
-                      navigate(`/app/reports/ledger`);
+                      navigate(`/app/reports/ledger`, {
+                        state: returnUrl ? { returnUrl } : undefined,
+                      });
                     }
                   }}
                   onFocus={() => setIsLedgerDropdownOpen(true)}
@@ -1212,7 +1391,9 @@ const LedgerReport: React.FC = () => {
                         setLedgerSearchTerm("");
                         setLedgerId("");
                         setIsLedgerDropdownOpen(true);
-                        navigate(`/app/reports/ledger`);
+                        navigate(`/app/reports/ledger`, {
+                          state: returnUrl ? { returnUrl } : undefined,
+                        });
                       }}
                       className="p-1 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
                       title="Clear"
@@ -1318,10 +1499,10 @@ const LedgerReport: React.FC = () => {
                 <span className="text-sm">Show Closing Balances</span>
               </label>
             </div>
-            {showLedgerPosting && (
+            {settingsMode === "transfer" && (
               <div>
                 <label className="block text-sm font-medium mb-1" htmlFor="ledgerPostingGroup">
-                  Ledger Posting
+                  Ledger Transfer
                 </label>
                 <select
                   id="ledgerPostingGroup"
@@ -1350,6 +1531,45 @@ const LedgerReport: React.FC = () => {
                       ? `Current group: ${selectedLedgerGroup?.name || "Not set"}`
                       : "Select a ledger, then choose the group it should move to."}
                 </p>
+              </div>
+            )}
+            {settingsMode === "delete" && (
+              <div className="md:col-span-2">
+                <label className="block text-sm font-medium mb-1">
+                  Voucher Delete
+                </label>
+                <label
+                  className={`flex items-start gap-3 p-3 rounded border cursor-pointer ${
+                    theme === "dark"
+                      ? "bg-gray-700/60 border-gray-600"
+                      : "bg-red-50 border-red-200"
+                  } ${isDeletingPeriod ? "opacity-60 cursor-not-allowed" : ""}`}
+                >
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={deletePeriodChecked}
+                    disabled={isDeletingPeriod}
+                    onChange={(e) => handleDeletePeriodToggle(e.target.checked)}
+                  />
+                  <span className="flex-1">
+                    <span className="flex items-center gap-1.5 text-sm font-medium text-red-600 dark:text-red-400">
+                      {isDeletingPeriod ? (
+                        <Loader2 size={16} className="animate-spin" />
+                      ) : (
+                        <Trash2 size={16} />
+                      )}
+                      {isDeletingPeriod
+                        ? "Deleting..."
+                        : "Delete all vouchers for selected month / quarter"}
+                    </span>
+                    <span className="block text-xs text-gray-500 mt-1">
+                      {fromDate && toDate
+                        ? `Period: ${formatPeriodLabel(fromDate, toDate)}. Tick to confirm delete.`
+                        : "Select a month or quarter in the period filter first."}
+                    </span>
+                  </span>
+                </label>
               </div>
             )}
           </div>

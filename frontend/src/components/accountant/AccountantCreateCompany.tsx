@@ -70,6 +70,16 @@ const AccountantCreateCompany: React.FC = () => {
       return;
     }
 
+    const pan = formData.panNumber.trim().toUpperCase();
+    if (!pan) {
+      Swal.fire({ icon: 'warning', title: 'Required', text: 'PAN Number is required.' });
+      return;
+    }
+    if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) {
+      Swal.fire({ icon: 'warning', title: 'Invalid PAN', text: 'Enter a valid PAN (e.g. ABCDE1234F).' });
+      return;
+    }
+
     setSubmitting(true);
     try {
       const token = localStorage.getItem('token');
@@ -79,7 +89,7 @@ const AccountantCreateCompany: React.FC = () => {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify(formData)
+        body: JSON.stringify({ ...formData, panNumber: pan })
       });
 
       const data = await res.json();
@@ -251,11 +261,12 @@ const AccountantCreateCompany: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-                  PAN Number
+                  PAN Number <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
                   name="panNumber"
+                  required
                   maxLength={10}
                   placeholder="e.g. ABCDE1234F"
                   value={formData.panNumber}
@@ -278,7 +289,7 @@ const AccountantCreateCompany: React.FC = () => {
                     isDark ? 'bg-slate-700 border-slate-600 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                   }`}
                 >
-                  <option value="GST">GST Registered</option>
+                  <option value="GST">GST Regular</option>
                   <option value="Composite">GST Composition</option>
                   <option value="VAT">VAT / CST</option>
                   <option value="None">Non-GST / Exempt</option>

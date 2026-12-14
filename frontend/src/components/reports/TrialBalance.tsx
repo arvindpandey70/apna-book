@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { ArrowLeft, Printer, Download, Settings, X, Loader2 } from "lucide-react";
 import { useAppContext } from "../../context/AppContext";
 import { useCompany } from "../../context/CompanyContext";
@@ -29,6 +29,7 @@ interface LedgerGroup {
 const TrialBalance: React.FC = () => {
   const { theme } = useAppContext();
   const navigate = useNavigate();
+  const location = useLocation();
 
   // Sync Profit & Loss Data headlessly in background
   const { closingStock } = useProfitLossSync();
@@ -371,7 +372,11 @@ const TrialBalance: React.FC = () => {
             <tr
               key={ledger.id}
               className={`cursor-pointer text-xs font-semibold transition-all duration-150 ${theme === 'dark' ? 'hover:bg-blue-600 hover:text-white' : 'hover:bg-blue-600 hover:text-white font-bold'}`}
-              onClick={() => navigate(`/app/reports/ledger/${ledger.id}`)}
+              onClick={() =>
+                navigate(`/app/reports/ledger/${ledger.id}`, {
+                  state: { returnUrl: `${location.pathname}${location.search}` },
+                })
+              }
             >
               <td className="py-1 px-4" style={{ paddingLeft: `${(level + 1) * 1.5}rem` }}>
                 {ledger.name}

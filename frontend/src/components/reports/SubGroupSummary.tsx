@@ -482,7 +482,11 @@ const SubGroupSummary: React.FC = () => {
                               <tr
                                 key={ledger.id}
                                 onClick={() =>
-                                  navigate(`/app/reports/ledger/${ledger.id}`)
+                                  navigate(`/app/reports/ledger/${ledger.id}`, {
+                                    state: {
+                                      returnUrl: `${location.pathname}${location.search}`,
+                                    },
+                                  })
                                 }
                                 className={`border-b cursor-pointer transition-colors ${
                                   theme === "dark"

@@ -821,13 +821,32 @@ const LedgerConfirmationReport: React.FC = () => {
                     <div className="grid grid-cols-12 px-2 py-1 border-r border-black">
                       {row.debit ? (
                         <>
-                          <div className="col-span-3 text-left whitespace-nowrap">
+                          <div
+                            className={`col-span-3 text-left whitespace-nowrap ${
+                              row.debit.particulars === "Closing Balance"
+                                ? "font-bold text-sm"
+                                : ""
+                            }`}
+                          >
                             {formatDisplayDate(row.debit.date)}
                           </div>
-                          <div className="col-span-5 text-left pr-1 truncate" title={row.debit.particulars}>
+                          <div
+                            className={`col-span-5 text-left pr-1 truncate ${
+                              row.debit.particulars === "Closing Balance"
+                                ? "font-bold text-sm"
+                                : ""
+                            }`}
+                            title={row.debit.particulars}
+                          >
                             {row.debit.particulars}
                           </div>
-                          <div className="col-span-4 text-right font-medium">
+                          <div
+                            className={`col-span-4 text-right ${
+                              row.debit.particulars === "Closing Balance"
+                                ? "font-bold text-sm"
+                                : "font-medium"
+                            }`}
+                          >
                             {formatAmount(row.debit.amount)}
                           </div>
                         </>
@@ -844,13 +863,32 @@ const LedgerConfirmationReport: React.FC = () => {
                     <div className="grid grid-cols-12 px-2 py-1">
                       {row.credit ? (
                         <>
-                          <div className="col-span-3 text-left whitespace-nowrap">
+                          <div
+                            className={`col-span-3 text-left whitespace-nowrap ${
+                              row.credit.particulars === "Closing Balance"
+                                ? "font-bold text-sm"
+                                : ""
+                            }`}
+                          >
                             {formatDisplayDate(row.credit.date)}
                           </div>
-                          <div className="col-span-5 text-left pr-1 truncate" title={row.credit.particulars}>
+                          <div
+                            className={`col-span-5 text-left pr-1 truncate ${
+                              row.credit.particulars === "Closing Balance"
+                                ? "font-bold text-sm"
+                                : ""
+                            }`}
+                            title={row.credit.particulars}
+                          >
                             {row.credit.particulars}
                           </div>
-                          <div className="col-span-4 text-right font-medium">
+                          <div
+                            className={`col-span-4 text-right ${
+                              row.credit.particulars === "Closing Balance"
+                                ? "font-bold text-sm"
+                                : "font-medium"
+                            }`}
+                          >
                             {formatAmount(row.credit.amount)}
                           </div>
                         </>

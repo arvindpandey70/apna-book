@@ -165,6 +165,7 @@ router.get("/", async (req, res) => {
       `SELECT 
         l.id,
         l.name,
+        l.alias,
         l.group_id AS groupId,
         l.opening_balance AS openingBalance,
         l.closing_balance AS closingBalance,
@@ -218,6 +219,7 @@ router.get("/", async (req, res) => {
 router.post("/", async (req, res) => {
   const {
     name,
+    alias,
     groupId,
     openingBalance,
     closingBalance,
@@ -364,12 +366,13 @@ router.post("/", async (req, res) => {
 
     const sql = `
     INSERT INTO ledgers 
-    (name, group_id, opening_balance, closing_balance, balance_type, address, email, phone, gst_number, pan_number, tan_number, depreciation_rate, percentage, state, district, pin_code, company_id, owner_type, owner_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (name, alias, group_id, opening_balance, closing_balance, balance_type, address, email, phone, gst_number, pan_number, tan_number, depreciation_rate, percentage, state, district, pin_code, company_id, owner_type, owner_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `;
 
     const [result] = await db.execute(sql, [
       name,
+      alias || "",
       groupId,
       openingBalance || 0,
       finalClosingBalance,
@@ -395,6 +398,7 @@ router.post("/", async (req, res) => {
       ledger: {
         id: result.insertId,
         name,
+        alias: alias || "",
         groupId,
         gstNumber,
         state,
@@ -895,6 +899,7 @@ router.get("/:id", async (req, res) => {
     res.json({
       id: ledger.id,
       name: ledger.name,
+      alias: ledger.alias || "",
       groupId: ledger.group_id, // FIXED
       openingBalance: ledger.opening_balance,
       closingBalance: ledger.closing_balance,
@@ -926,6 +931,7 @@ router.put("/:id", async (req, res) => {
 
   const {
     name,
+    alias,
     groupId,
     openingBalance,
     balanceType,
@@ -1049,6 +1055,7 @@ router.put("/:id", async (req, res) => {
     const sql = `
       UPDATE ledgers
       SET name = ?, 
+          alias = ?,
           group_id = ?, 
           opening_balance = ?, 
           balance_type = ?,
@@ -1074,6 +1081,7 @@ router.put("/:id", async (req, res) => {
 
     const [result] = await db.execute(sql, [
       name,
+      alias || "",
       groupId,
       openingBalance || 0,
       balanceType || "debit",

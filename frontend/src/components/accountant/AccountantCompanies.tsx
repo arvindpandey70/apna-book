@@ -184,7 +184,7 @@ const AccountantCompanies: React.FC = () => {
                     <span className="font-semibold">{c.gst_number || '—'}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-400">FY:</span>
+                    <span className="text-slate-400">TY:</span>
                     <span className="font-semibold">{c.financial_year || 'Current'}</span>
                   </div>
                 </div>

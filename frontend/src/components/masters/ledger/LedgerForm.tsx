@@ -28,6 +28,7 @@ const LedgerForm: React.FC = () => {
 
   const [formData, setFormData] = useState<Omit<Ledger, "id">>({
     name: "",
+    alias: "",
     groupId: "",
     openingBalance: 0,
     closingBalance: 0,
@@ -211,6 +212,7 @@ const LedgerForm: React.FC = () => {
         if (res.ok) {
           setFormData({
             name: data.name || "",
+            alias: data.alias || "",
             groupId: data.groupId || "",
             openingBalance: data.opening_balance || 0,
             closingBalance: data.closing_balance || 0,
@@ -262,6 +264,7 @@ const LedgerForm: React.FC = () => {
         if (res.ok && data) {
           setFormData({
             name: data.name || "",
+            alias: data.alias || "",
             groupId: data.groupId?.toString() || "",
             openingBalance: Number(data.openingBalance) || 0,
             closingBalance: Number(data.closingBalance) || 0,
@@ -595,6 +598,24 @@ const LedgerForm: React.FC = () => {
               {errors.name && (
                 <p className="text-red-500 text-xs mt-1">{errors.name}</p>
               )}
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium mb-1" htmlFor="alias">
+                Alias Name
+              </label>
+              <input
+                type="text"
+                id="alias"
+                name="alias"
+                value={formData.alias || ""}
+                onChange={handleChange}
+                className={`w-full p-2 rounded border ${
+                  theme === "dark"
+                    ? "bg-gray-700 border-gray-600 focus:border-blue-500"
+                    : "bg-white border-gray-300 focus:border-blue-500"
+                } outline-none transition-colors`}
+              />
             </div>
 
             <div>

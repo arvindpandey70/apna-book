@@ -322,6 +322,31 @@ router.post('/companies', ensureActiveTrialOrSubscription, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Company name is required.' });
     }
 
+    const normalizedPan = (panNumber || '').trim().toUpperCase();
+    if (!normalizedPan) {
+      await connection.rollback();
+      connection.release();
+      return res.status(400).json({ success: false, error: 'PAN Number is required.' });
+    }
+    if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(normalizedPan)) {
+      await connection.rollback();
+      connection.release();
+      return res.status(400).json({ success: false, error: 'Enter a valid PAN (e.g. ABCDE1234F).' });
+    }
+
+    const [existingPan] = await connection.query(
+      `SELECT id, name FROM tbcompanies WHERE UPPER(TRIM(pan_number)) = ? LIMIT 1`,
+      [normalizedPan]
+    );
+    if (existingPan.length > 0) {
+      await connection.rollback();
+      connection.release();
+      return res.status(409).json({
+        success: false,
+        error: `A company with PAN ${normalizedPan} already exists${existingPan[0].name ? ` (${existingPan[0].name})` : ''}.`
+      });
+    }
+
     // 1. Insert into tbcompanies
     const [companyResult] = await connection.query(`
       INSERT INTO tbcompanies (
@@ -355,7 +380,7 @@ router.post('/companies', ensureActiveTrialOrSubscription, async (req, res) => {
       pin.trim(),
       phoneNumber.trim(),
       email.trim(),
-      panNumber.trim().toUpperCase(),
+      normalizedPan,
       tanNumber.trim().toUpperCase(),
       taxType === 'GST' ? gstNumber.trim().toUpperCase() : null,
       taxType === 'VAT' ? vatNumber.trim().toUpperCase() : null,

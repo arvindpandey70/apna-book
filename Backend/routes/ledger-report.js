@@ -1,6 +1,8 @@
 const express = require("express");
 const router = express.Router();
 const db = require("../db");
+const { renumberVouchers } = require("../utils/generateVoucherNumber");
+const { deleteEntriesFor } = require("../utils/voucherEntryScope");
 
 /** B2B if party has GSTIN, otherwise B2C (matches GSTR / B2B-B2C reports). */
 function getSalesInvoiceType(partyGstin) {
@@ -1101,6 +1103,455 @@ ORDER BY vm.date ASC
     });
   } finally {
     connection.release();
+  }
+});
+
+/**
+ * Delete all vouchers linked to a ledger within a selected period (month / quarter / custom range).
+ * POST body: { ledgerId, fromDate, toDate, company_id, owner_type, owner_id }
+ */
+router.post("/delete-period", async (req, res) => {
+  const ledgerId = Number(req.body.ledgerId || req.body.ledger_id);
+  const fromDate = String(req.body.fromDate || req.body.from_date || "").slice(0, 10);
+  const toDate = String(req.body.toDate || req.body.to_date || "").slice(0, 10);
+  const companyId = req.body.company_id || req.body.companyId;
+  const ownerType = req.body.owner_type || req.body.ownerType;
+  const ownerId = req.body.owner_id || req.body.ownerId;
+
+  if (!ledgerId || !fromDate || !toDate) {
+    return res.status(400).json({
+      success: false,
+      message: "ledgerId, fromDate and toDate are required",
+    });
+  }
+  if (!companyId || !ownerType || !ownerId) {
+    return res.status(400).json({
+      success: false,
+      message: "company_id, owner_type and owner_id are required",
+    });
+  }
+
+  const conn = await db.getConnection();
+  const deleted = {
+    accounting: 0,
+    sales: 0,
+    purchase: 0,
+    debit_note: 0,
+    credit_note: 0,
+  };
+
+  try {
+    await conn.beginTransaction();
+
+    const [ledRows] = await conn.execute(
+      `SELECT id, name, company_id FROM ledgers WHERE id = ? LIMIT 1`,
+      [ledgerId]
+    );
+    if (!ledRows.length) {
+      await conn.rollback();
+      return res.status(404).json({ success: false, message: "Ledger not found" });
+    }
+
+    // ---- 1) Journal / Contra / Receipt / Payment ----
+    const [acctRows] = await conn.query(
+      `SELECT DISTINCT vm.id, vm.voucher_type, vm.voucher_number, vm.date
+       FROM voucher_main vm
+       JOIN voucher_entries ve
+         ON ve.voucher_id = vm.id AND ve.voucher_type = vm.voucher_type
+       WHERE ve.ledger_id = ?
+         AND vm.company_id = ?
+         AND vm.owner_type = ?
+         AND vm.owner_id = ?
+         AND DATE(vm.date) >= ?
+         AND DATE(vm.date) <= ?
+         AND vm.voucher_type IN ('journal','contra','receipt','payment')`,
+      [ledgerId, companyId, ownerType, ownerId, fromDate, toDate]
+    );
+
+    const accountingByType = {};
+    for (const row of acctRows) {
+      const t = String(row.voucher_type || "").toLowerCase();
+      if (!accountingByType[t]) accountingByType[t] = [];
+      accountingByType[t].push(row);
+    }
+
+    for (const [voucherType, rows] of Object.entries(accountingByType)) {
+      const ids = rows.map((r) => r.id);
+      if (!ids.length) continue;
+
+      await deleteEntriesFor(conn, ids, voucherType);
+      await conn.query(`DELETE FROM voucher_main WHERE id IN (?)`, [ids]);
+      deleted.accounting += ids.length;
+
+      const groups = new Set();
+      rows.forEach((v) => {
+        if (v.voucher_number && String(v.voucher_number).includes("/")) {
+          const parts = String(v.voucher_number).split("/");
+          if (parts.length >= 3) groups.add(`${parts[0]}/${parts[1]}`);
+        }
+      });
+      for (const groupKey of groups) {
+        const sample = rows.find((v) =>
+          String(v.voucher_number || "").startsWith(`${groupKey}/`)
+        );
+        await renumberVouchers(
+          {
+            companyId,
+            ownerType,
+            ownerId,
+            voucherType,
+            date: sample?.date || fromDate,
+          },
+          conn
+        );
+      }
+    }
+
+    // ---- 2) Purchase vouchers linked to this ledger ----
+    const [purchaseRows] = await conn.query(
+      `SELECT DISTINCT pv.id, pv.number, pv.date, pv.mode
+       FROM purchase_vouchers pv
+       LEFT JOIN voucher_entries ve
+         ON ve.voucher_id = pv.id AND ve.voucher_type = 'purchase'
+       WHERE pv.company_id = ?
+         AND pv.owner_type = ?
+         AND pv.owner_id = ?
+         AND DATE(pv.date) >= ?
+         AND DATE(pv.date) <= ?
+         AND (
+           pv.partyId = ?
+           OR pv.purchaseLedgerId = ?
+           OR pv.cgstRate = ?
+           OR pv.sgstRate = ?
+           OR pv.igstRate = ?
+           OR pv.tdsRate = ?
+           OR ve.ledger_id = ?
+         )`,
+      [
+        companyId,
+        ownerType,
+        ownerId,
+        fromDate,
+        toDate,
+        ledgerId,
+        ledgerId,
+        ledgerId,
+        ledgerId,
+        ledgerId,
+        ledgerId,
+        ledgerId,
+      ]
+    );
+
+    if (purchaseRows.length) {
+      const ids = purchaseRows.map((r) => r.id);
+      const numbers = purchaseRows.map((r) => r.number).filter(Boolean);
+
+      if (numbers.length > 0) {
+        const [historyRows] = await conn.query(
+          `SELECT itemName, batchNumber, purchaseQuantity
+           FROM purchase_history
+           WHERE voucherNumber IN (?) AND companyId = ? AND ownerType = ? AND ownerId = ?`,
+          [numbers, companyId, ownerType, ownerId]
+        );
+
+        for (const hRow of historyRows) {
+          const [itemRows] = await conn.query(
+            `SELECT id, batches FROM stock_items
+             WHERE name = ? AND company_id = ? AND owner_type = ? AND owner_id = ?`,
+            [hRow.itemName, companyId, ownerType, ownerId]
+          );
+          if (!itemRows.length) continue;
+          const stockItem = itemRows[0];
+          let batches = [];
+          try {
+            batches = stockItem.batches ? JSON.parse(stockItem.batches) : [];
+          } catch {
+            batches = [];
+          }
+          const bName = hRow.batchNumber || "";
+          const isEmptyBatchName = bName === "" || bName === null;
+          const index = isEmptyBatchName
+            ? batches.findIndex(
+                (b) => b.batchName === null || b.batchName === "" || b.batchName === undefined
+              )
+            : batches.findIndex((b) => String(b.batchName ?? "") === String(bName));
+          if (index !== -1) {
+            const newQty =
+              Number(batches[index].batchQuantity || 0) -
+              Number(hRow.purchaseQuantity || 0);
+            batches[index].batchQuantity = newQty;
+            if (newQty <= 0 && batches[index].mode === "purchase") {
+              batches.splice(index, 1);
+            }
+            await conn.query(`UPDATE stock_items SET batches = ? WHERE id = ?`, [
+              JSON.stringify(batches),
+              stockItem.id,
+            ]);
+          }
+        }
+        await conn.query(
+          `DELETE FROM purchase_history WHERE voucherNumber IN (?) AND companyId = ?`,
+          [numbers, String(companyId)]
+        );
+      }
+
+      await deleteEntriesFor(conn, ids, "purchase");
+      await conn.query(`DELETE FROM purchase_voucher_items WHERE voucherId IN (?)`, [ids]);
+      await conn.query(`DELETE FROM purchase_vouchers WHERE id IN (?)`, [ids]);
+      deleted.purchase = ids.length;
+
+      const groups = new Set();
+      purchaseRows.forEach((v) => {
+        if (v.number && String(v.number).includes("/")) {
+          const parts = String(v.number).split("/");
+          if (parts.length >= 3) groups.add(`${parts[0]}/${parts[1]}`);
+        }
+      });
+      for (const groupKey of groups) {
+        const sample = purchaseRows.find((v) =>
+          String(v.number || "").startsWith(`${groupKey}/`)
+        );
+        await renumberVouchers(
+          {
+            companyId,
+            ownerType,
+            ownerId,
+            voucherType: "purchase",
+            date: sample?.date || fromDate,
+          },
+          conn
+        );
+      }
+    }
+
+    // ---- 3) Sales vouchers linked to this ledger ----
+    const [salesRows] = await conn.query(
+      `SELECT DISTINCT sv.id, sv.number, sv.date, sv.mode, sv.sales_type_id
+       FROM sales_vouchers sv
+       LEFT JOIN sales_voucher_items svi ON svi.voucherId = sv.id
+       LEFT JOIN voucher_entries ve
+         ON ve.voucher_id = sv.id AND ve.voucher_type = 'sales'
+       WHERE sv.company_id = ?
+         AND sv.owner_type = ?
+         AND sv.owner_id = ?
+         AND DATE(sv.date) >= ?
+         AND DATE(sv.date) <= ?
+         AND (
+           sv.partyId = ?
+           OR sv.salesLedgerId = ?
+           OR sv.overallDiscountLedgerId = ?
+           OR svi.salesLedgerId = ?
+           OR svi.discountLedgerId = ?
+           OR svi.cgstRate = ?
+           OR svi.sgstRate = ?
+           OR svi.igstRate = ?
+           OR ve.ledger_id = ?
+         )`,
+      [
+        companyId,
+        ownerType,
+        ownerId,
+        fromDate,
+        toDate,
+        ledgerId,
+        ledgerId,
+        ledgerId,
+        ledgerId,
+        ledgerId,
+        ledgerId,
+        ledgerId,
+        ledgerId,
+        ledgerId,
+      ]
+    );
+
+    if (salesRows.length) {
+      const ids = salesRows.map((r) => r.id);
+
+      const [items] = await conn.query(
+        `SELECT itemId, quantity, batchNumber FROM sales_voucher_items WHERE voucherId IN (?)`,
+        [ids]
+      );
+      for (const item of items) {
+        if (!item.itemId) continue;
+        const [stockRows] = await conn.query(
+          `SELECT batches FROM stock_items
+           WHERE id = ? AND company_id = ? AND owner_type = ? AND owner_id = ?`,
+          [item.itemId, companyId, ownerType, ownerId]
+        );
+        if (!stockRows.length) continue;
+        let batches = [];
+        try {
+          batches = stockRows[0].batches ? JSON.parse(stockRows[0].batches) : [];
+        } catch {
+          batches = [];
+        }
+        const bName = item.batchNumber || "";
+        const isEmptyBatchName = bName === "" || bName === null;
+        const index = isEmptyBatchName
+          ? batches.findIndex(
+              (b) => b.batchName === null || b.batchName === "" || b.batchName === undefined
+            )
+          : batches.findIndex((b) => String(b.batchName ?? "") === String(bName));
+        if (index !== -1) {
+          batches[index].batchQuantity =
+            Number(batches[index].batchQuantity || 0) + Number(item.quantity || 0);
+          await conn.query(`UPDATE stock_items SET batches = ? WHERE id = ?`, [
+            JSON.stringify(batches),
+            item.itemId,
+          ]);
+        }
+      }
+
+      const numbers = salesRows.map((r) => r.number).filter(Boolean);
+      if (numbers.length) {
+        await conn.query(`DELETE FROM sale_history WHERE voucherNumber IN (?)`, [numbers]);
+      }
+      await deleteEntriesFor(conn, ids, "sales");
+      await conn.query(`DELETE FROM sales_voucher_items WHERE voucherId IN (?)`, [ids]);
+      await conn.query(`DELETE FROM sales_vouchers WHERE id IN (?)`, [ids]);
+      deleted.sales = ids.length;
+
+      const salesTypes = new Set();
+      const groups = new Set();
+      salesRows.forEach((v) => {
+        if (v.sales_type_id) salesTypes.add(v.sales_type_id);
+        else if (v.number && String(v.number).includes("/")) {
+          const parts = String(v.number).split("/");
+          if (parts.length >= 3) groups.add(`${parts[0]}/${parts[1]}`);
+        }
+      });
+      for (const salesTypeId of salesTypes) {
+        const sample = salesRows.find((v) => v.sales_type_id === salesTypeId);
+        await renumberVouchers(
+          {
+            companyId,
+            ownerType,
+            ownerId,
+            voucherType: "sales",
+            date: sample?.date || fromDate,
+            salesTypeId,
+          },
+          conn
+        );
+      }
+      for (const groupKey of groups) {
+        const sample = salesRows.find((v) =>
+          String(v.number || "").startsWith(`${groupKey}/`)
+        );
+        await renumberVouchers(
+          {
+            companyId,
+            ownerType,
+            ownerId,
+            voucherType: "sales",
+            date: sample?.date || fromDate,
+          },
+          conn
+        );
+      }
+    }
+
+    // ---- 4) Debit notes (ledger referenced in narration JSON or party) ----
+    const [dnRows] = await conn.query(
+      `SELECT id, date, number, party_id, narration
+       FROM debit_note_vouchers
+       WHERE company_id = ?
+         AND owner_type = ?
+         AND owner_id = ?
+         AND DATE(date) >= ?
+         AND DATE(date) <= ?`,
+      [companyId, ownerType, ownerId, fromDate, toDate]
+    );
+    const dnIds = [];
+    for (const note of dnRows) {
+      if (Number(note.party_id) === ledgerId) {
+        dnIds.push(note.id);
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(note.narration || "{}");
+        const entries = Array.isArray(parsed.accountingEntries)
+          ? parsed.accountingEntries
+          : [];
+        if (entries.some((e) => String(e.ledgerId) === String(ledgerId))) {
+          dnIds.push(note.id);
+        }
+      } catch {
+        /* ignore bad narration */
+      }
+    }
+    if (dnIds.length) {
+      await conn.query(`DELETE FROM debit_note_entries WHERE voucher_id IN (?)`, [dnIds]);
+      await conn.query(`DELETE FROM debit_note_vouchers WHERE id IN (?)`, [dnIds]);
+      deleted.debit_note = dnIds.length;
+    }
+
+    // ---- 5) Credit notes ----
+    const [cnRows] = await conn.query(
+      `SELECT id, date, number, partyId, narration
+       FROM credit_vouchers
+       WHERE company_id = ?
+         AND owner_type = ?
+         AND owner_id = ?
+         AND DATE(date) >= ?
+         AND DATE(date) <= ?`,
+      [companyId, ownerType, ownerId, fromDate, toDate]
+    );
+    const cnIds = [];
+    for (const note of cnRows) {
+      if (Number(note.partyId) === ledgerId) {
+        cnIds.push(note.id);
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(note.narration || "{}");
+        const entries = Array.isArray(parsed.accountingEntries)
+          ? parsed.accountingEntries
+          : [];
+        if (entries.some((e) => String(e.ledgerId) === String(ledgerId))) {
+          cnIds.push(note.id);
+        }
+      } catch {
+        /* ignore bad narration */
+      }
+    }
+    if (cnIds.length) {
+      await conn.query(`DELETE FROM credit_voucher_items WHERE voucher_id IN (?)`, [cnIds]);
+      await conn.query(`DELETE FROM credit_voucher_accounts WHERE voucher_id IN (?)`, [cnIds]);
+      await conn.query(`DELETE FROM credit_voucher_double_entry WHERE voucher_id IN (?)`, [cnIds]);
+      await conn.query(`DELETE FROM credit_vouchers WHERE id IN (?)`, [cnIds]);
+      deleted.credit_note = cnIds.length;
+    }
+
+    await conn.commit();
+
+    const totalDeleted =
+      deleted.accounting +
+      deleted.sales +
+      deleted.purchase +
+      deleted.debit_note +
+      deleted.credit_note;
+
+    return res.json({
+      success: true,
+      message:
+        totalDeleted > 0
+          ? `Deleted ${totalDeleted} voucher(s) for the selected period`
+          : "No vouchers found for this ledger in the selected period",
+      deleted,
+      totalDeleted,
+    });
+  } catch (err) {
+    if (conn) await conn.rollback();
+    console.error("LEDGER DELETE PERIOD ERROR:", err);
+    return res.status(500).json({
+      success: false,
+      message: err.message || "Failed to delete period data",
+    });
+  } finally {
+    if (conn) conn.release();
   }
 });
 

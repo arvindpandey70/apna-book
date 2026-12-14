@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { useAppContext } from "../../context/AppContext";
 import { useCompany } from "../../context/CompanyContext";
 import { ArrowLeft, Printer, Download, Settings, Loader2 } from "lucide-react";
@@ -36,6 +36,7 @@ interface BalanceSheetProps {
 const BalanceSheet: React.FC<BalanceSheetProps> = ({ showHeader = true, isYearWise = false }) => {
   const { theme } = useAppContext();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
   const [ledgerGroups, setLedgerGroups] = useState<LedgerGroup[]>([]);
@@ -484,7 +485,11 @@ const BalanceSheet: React.FC<BalanceSheetProps> = ({ showHeader = true, isYearWi
               key={ledger.id}
               className={`grid grid-cols-2 gap-2 py-1 text-xs text-gray-500 font-semibold dark:text-gray-400 cursor-pointer transition-all duration-150 rounded px-2 ${theme === "dark" ? "hover:bg-blue-600 hover:text-white" : "hover:bg-blue-600 hover:text-white font-bold"}`}
               style={{ paddingLeft: `${level * 1.5}rem` }}
-              onClick={() => navigate(`/app/reports/ledger/${ledger.id}`)}
+              onClick={() =>
+                navigate(`/app/reports/ledger/${ledger.id}`, {
+                  state: { returnUrl: `${location.pathname}${location.search}` },
+                })
+              }
             >
               <span>{ledger.name}</span>
               <span className="text-right font-mono">

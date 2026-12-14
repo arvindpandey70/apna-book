@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useAppContext } from "../../../context/AppContext";
 import { Search, Folder, User } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 
 interface ReportItem {
   id: number;
@@ -16,6 +16,7 @@ interface ReportItem {
 const OutstandingPayables: React.FC = () => {
   const { theme } = useAppContext();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [searchTerm, setSearchTerm] = useState("");
   const [data, setData] = useState<ReportItem[]>([]);
@@ -162,7 +163,11 @@ const OutstandingPayables: React.FC = () => {
                       className={`hover:bg-gray-50 dark:hover:bg-gray-700 transition cursor-pointer`}
                       onClick={() => {
                         if (item.entry_type === "ledger") {
-                          navigate(`/app/reports/ledger/${item.id}`);
+                          navigate(`/app/reports/ledger/${item.id}`, {
+                            state: {
+                              returnUrl: `${location.pathname}${location.search}`,
+                            },
+                          });
                         } else if (item.entry_type === "group") {
                           setGroupHistory((prev) => [...prev, { id: item.id, name: item.name }]);
                         }
