@@ -796,27 +796,39 @@ const PurchaseReport1: React.FC = () => {
       partyName: string;
       groupName: string;
       gstin: string;
+      basicValue: number;
+      gst: number;
+      discount: number;
       totalAmount: number;
       count: number;
     }> = {};
 
-    salesVouchers.forEach(v => {
+    filteredVouchers.forEach(v => {
       const partyName = v.partyName || "Unknown Party";
       if (!parties[partyName]) {
         parties[partyName] = {
           partyName: partyName,
           groupName: v.groupName || v.group_name || "Sundry Creditors",
           gstin: v.partyGSTIN || "N/A",
+          basicValue: 0,
+          gst: 0,
+          discount: 0,
           totalAmount: 0,
           count: 0
         };
       }
+      const cgst = Number(v.cgstAmount || 0);
+      const sgst = Number(v.sgstAmount || 0);
+      const igst = Number(v.igstAmount || 0);
+      parties[partyName].basicValue += Number(v.taxableAmount || 0);
+      parties[partyName].gst += cgst + sgst + igst;
+      parties[partyName].discount += Number(v.discountTotal || 0);
       parties[partyName].totalAmount += Number(v.netAmount || v.total || 0);
       parties[partyName].count += 1;
     });
 
     return Object.values(parties).sort((a, b) => a.partyName.localeCompare(b.partyName));
-  }, [salesVouchers]);
+  }, [filteredVouchers]);
 
 
 
@@ -1650,6 +1662,15 @@ const PurchaseReport1: React.FC = () => {
                         Transactions
                       </th>
                       <th className="px-4 py-3 text-right font-medium">
+                        Basic Value
+                      </th>
+                      <th className="px-4 py-3 text-right font-medium">
+                        GST
+                      </th>
+                      <th className="px-4 py-3 text-right font-medium">
+                        Discount
+                      </th>
+                      <th className="px-4 py-3 text-right font-medium">
                         Total Amount
                       </th>
                     </tr>
@@ -1674,6 +1695,21 @@ const PurchaseReport1: React.FC = () => {
                         </td>
                         <td className="px-4 py-3 text-sm">{party.gstin}</td>
                         <td className="px-4 py-3 text-sm text-right">{party.count}</td>
+                        <td className="px-4 py-3 text-sm text-right font-mono">
+                          {party.basicValue.toLocaleString("en-IN", {
+                            minimumFractionDigits: 2,
+                          })}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-right font-mono">
+                          {party.gst.toLocaleString("en-IN", {
+                            minimumFractionDigits: 2,
+                          })}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-right font-mono">
+                          {party.discount.toLocaleString("en-IN", {
+                            minimumFractionDigits: 2,
+                          })}
+                        </td>
                         <td className="px-4 py-3 text-sm text-right font-mono font-semibold">
                           {party.totalAmount.toLocaleString("en-IN", {
                             minimumFractionDigits: 2,
@@ -1683,7 +1719,7 @@ const PurchaseReport1: React.FC = () => {
                     ))}
                     {partyWiseData.length === 0 && (
                       <tr>
-                        <td colSpan={4} className="px-4 py-8 text-center opacity-50">
+                        <td colSpan={7} className="px-4 py-8 text-center opacity-50">
                           No party data found.
                         </td>
                       </tr>
@@ -1692,6 +1728,21 @@ const PurchaseReport1: React.FC = () => {
                   <tfoot className={`${theme === "dark" ? "bg-gray-700" : "bg-gray-100"}`}>
                     <tr className="font-bold">
                       <td colSpan={3} className="px-4 py-3 text-right">Grand Total</td>
+                      <td className="px-4 py-3 text-right font-mono">
+                        {partyWiseData.reduce((sum, p) => sum + p.basicValue, 0).toLocaleString("en-IN", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono">
+                        {partyWiseData.reduce((sum, p) => sum + p.gst, 0).toLocaleString("en-IN", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono">
+                        {partyWiseData.reduce((sum, p) => sum + p.discount, 0).toLocaleString("en-IN", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </td>
                       <td className="px-4 py-3 text-right font-mono">
                         {partyWiseData.reduce((sum, p) => sum + p.totalAmount, 0).toLocaleString("en-IN", {
                           minimumFractionDigits: 2,
