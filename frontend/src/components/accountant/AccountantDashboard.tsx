@@ -401,7 +401,7 @@ const AccountantDashboard: React.FC = () => {
                   <div className="space-y-1 text-xs text-slate-500 dark:text-slate-400 font-mono mb-4">
                     <div>PAN: {comp.pan_number || '—'}</div>
                     <div>GST: {comp.gst_number || '—'}</div>
-                    <div>FY: {comp.financial_year || 'Current'}</div>
+                    <div>TY: {comp.financial_year || 'Current'}</div>
                   </div>
                 </div>
 

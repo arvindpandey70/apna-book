@@ -183,7 +183,7 @@ const AccountantTurnoverSheet: React.FC = () => {
                     <td className="px-4 py-3.5">
                       <div className="font-bold text-sm leading-tight">{c.name}</div>
                       <div className={`text-[11px] mt-0.5 font-mono ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                        {c.gst_number || '—'} · FY {c.financial_year || '—'}
+                        {c.gst_number || '—'} · TY {c.financial_year || '—'}
                       </div>
                     </td>
                     <td className="px-4 py-3.5 text-right text-sm font-semibold text-emerald-600 dark:text-emerald-400">
