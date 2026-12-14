@@ -354,7 +354,9 @@ const PurchaseReport1: React.FC = () => {
           const lName = (item.purchaseLedgerName || "").toLowerCase();
           const gName = (item.purchaseLedgerGroupName || "").toLowerCase();
           
-          let itemGroupName = item.purchaseLedgerGroupName || "Purchase Account";
+          // Collapse all purchase ledgers under one section (like B2B/B2C),
+          // instead of splitting by immediate subgroup (Taxable Purchase vs Purchase Account).
+          let itemGroupName = "Purchase Account";
           
           const isTax = gName.includes("duties") || /\btax(es)?\b/.test(gName) || gName.includes("gst") ||
                         lName.includes("cgst") || lName.includes("sgst") || lName.includes("utgst") || lName.includes("igst") ||
@@ -1429,8 +1431,19 @@ const PurchaseReport1: React.FC = () => {
                   </thead>
 
                   <tbody className="divide-y divide-gray-200">
-                    {/* Render Grouped Data */}
-                    {Object.entries(groupedExtractData).map(([groupName, group]) => (
+                    {/* Render Grouped Data — party groups first, then purchases, then taxes */}
+                    {Object.entries(groupedExtractData)
+                      .sort(([a], [b]) => {
+                        const rank = (name: string) => {
+                          if (name === "Purchase Account") return 1;
+                          if (name === "Duties & Taxes") return 2;
+                          if (name === "TDS Payable") return 3;
+                          if (name === "Indirect Income") return 4;
+                          return 0; // party / other credit groups first
+                        };
+                        return rank(a) - rank(b);
+                      })
+                      .map(([groupName, group]) => (
                       <React.Fragment key={groupName}>
                         {/* 🔹 Group Header */}
                         <tr className={`${theme === "dark" ? "bg-gray-800" : "bg-gray-50"} font-bold`}>
