@@ -17,6 +17,7 @@ import UserManagement from './components/Users/UserManagement';
 import CAManagement from './components/Users/CAManagement';
 import Traders from './components/Trader/Traders'
 import TraderDetail from './components/Trader/TraderDetail';
+import VoucherImportPermissions from './components/Trader/VoucherImportPermissions';
 import SubscriptionManagement from './components/Subscriptions/SubscriptionManagement';
 import PaymentHistory from './components/Payments/PaymentHistory';
 import Settings from './components/Settings/Settings';
@@ -48,6 +49,7 @@ const PageContent: React.FC = () => {
             <Route path="/ca-management" element={<CAManagement />} />
             <Route path="/trader" element={< Traders />} />
             <Route path="/trader/:id" element={<TraderDetail />} />
+            <Route path="/voucher-permissions" element={<VoucherImportPermissions />} />
             <Route path="/subscriptions" element={<SubscriptionManagement />} />
             <Route path="/payments" element={<PaymentHistory />} />
             <Route path="/settings" element={<Settings />} />

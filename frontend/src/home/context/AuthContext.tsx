@@ -37,6 +37,9 @@ interface AuthContextType {
   updateCompany: (companyId: string, companyInfo?: any) => void;
   isAuthenticated: boolean;
   permissions: Record<string, boolean>;
+  modulePermissions: Record<string, boolean>;
+  modulePermissionsLoaded: boolean;
+  refreshModulePermissions: () => Promise<void>;
   checkPermission: (moduleId: string) => boolean;
 }
 
@@ -60,6 +63,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [companyId, setCompanyId] = useState<string | null>(null);
   const [hasCompany, setHasCompany] = useState<boolean>(false);
   const [permissions, setPermissions] = useState<Record<string, boolean>>({});
+  const [modulePermissions, setModulePermissions] = useState<Record<string, boolean>>({});
+  const [modulePermissionsLoaded, setModulePermissionsLoaded] = useState(false);
+
+  const refreshModulePermissions = async () => {
+    const token = localStorage.getItem("token");
+    if (!token) {
+      setModulePermissions({});
+      setModulePermissionsLoaded(true);
+      return;
+    }
+
+    const activeCompanyId =
+      localStorage.getItem("company_id") ||
+      localStorage.getItem("active_company_id") ||
+      null;
+
+    try {
+      const baseUrl = import.meta.env.VITE_API_URL || "https://apna-book.onrender.com";
+      const qs = activeCompanyId
+        ? `?company_id=${encodeURIComponent(activeCompanyId)}`
+        : "";
+      const res = await fetch(`${baseUrl}/api/voucher-import-permissions/me${qs}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setModulePermissions(data.modules && typeof data.modules === "object" ? data.modules : {});
+      } else {
+        // Fail open for non-catalog modules if API rejects — empty map skips module-role gating
+        setModulePermissions({});
+      }
+    } catch (err) {
+      console.error("Error loading voucher/import module permissions:", err);
+      setModulePermissions({});
+    } finally {
+      setModulePermissionsLoaded(true);
+    }
+  };
 
   useEffect(() => {
     // Check if user is logged in on app start
@@ -91,6 +132,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           .catch(err => console.error("Error loading permissions:", err));
       }
 
+      // Admin-configured voucher & import module permissions for current role
+      void refreshModulePermissions();
+
       // Check URL search params for company_id (e.g. from Admin direct login)
       let activeParamCompanyId: string | null = null;
       try {
@@ -118,9 +162,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       console.error("Error loading user from localStorage:", error);
       // Clear corrupted data
       localStorage.removeItem("user");
+      void refreshModulePermissions();
     }
     setIsLoading(false);
   }, []);
+
+  // Reload company-scoped module permissions whenever active company changes
+  useEffect(() => {
+    if (!user) return;
+    setModulePermissionsLoaded(false);
+    void refreshModulePermissions();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companyId, user?.id, user?.userType]);
 
   // Keep subscription / trial info in sync with backend for current company
   useEffect(() => {
@@ -333,6 +386,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           .catch(err => console.error("Error loading permissions immediately:", err));
       }
 
+      setModulePermissionsLoaded(false);
+      await refreshModulePermissions();
+
       setIsLoading(false);
       return true;
     } catch (error) {
@@ -378,6 +434,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setHasCompany(false);
       setCompanyId(null);
       setPermissions({});
+      setModulePermissions({});
+      setModulePermissionsLoaded(false);
       localStorage.clear();
       sessionStorage.clear();
       window.location.href = "/";
@@ -387,6 +445,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setHasCompany(false);
       setCompanyId(null);
       setPermissions({});
+      setModulePermissions({});
+      setModulePermissionsLoaded(false);
       window.location.href = "/";
     }
   };
@@ -424,8 +484,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setHasCompany(true);
       if (newCompanyId) {
         localStorage.setItem("company_id", String(newCompanyId));
+        localStorage.setItem("active_company_id", String(newCompanyId));
       } else {
         localStorage.removeItem("company_id");
+        localStorage.removeItem("active_company_id");
       }
       localStorage.setItem("company", "true");
       if (companyInfo)
@@ -444,21 +506,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         "updateCompany complete. localStorage company_id:",
         localStorage.getItem("company_id")
       );
+
+      // Reload company-scoped voucher/import permissions for the newly selected company
+      setModulePermissionsLoaded(false);
+      void refreshModulePermissions();
     } catch (error) {
       console.warn("Could not update company info in auth context", error);
     }
   };
 
   const checkPermission = (moduleId: string) => {
-    const userType = localStorage.getItem("userType");
-
-    // Restrictions for Trading (employee) and Trading Employee (company_user)
-    // if (userType === "employee" || userType === "company_user") {
-    //   const restrictedModules = ["gst", "tds", "audit", "income-tax"];
-    //   if (restrictedModules.includes(moduleId)) {
-    //     return false;
-    //   }
-    // }
+    const userType = localStorage.getItem("userType") || user?.userType || "";
 
     if (userType === "company_user") {
       const restrictedModules = ["gst", "tds", "audit", "income-tax"];
@@ -467,11 +525,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     }
 
-    // If not CA employee, grant all other permissions
-    if (userType !== "ca_employee") return true;
+    // Admin-controlled voucher entry & report import modules (from backend)
+    if (
+      modulePermissionsLoaded &&
+      Object.prototype.hasOwnProperty.call(modulePermissions, moduleId) &&
+      modulePermissions[moduleId] === false
+    ) {
+      return false;
+    }
 
-    // Check if module is allowed
-    return !!permissions[moduleId];
+    // CA employee: still limited to assigned module toggles
+    if (userType === "ca_employee") {
+      return !!permissions[moduleId];
+    }
+
+    return true;
   };
 
   return (
@@ -488,6 +556,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         updateCompany,
         isAuthenticated: !!user,
         permissions,
+        modulePermissions,
+        modulePermissionsLoaded,
+        refreshModulePermissions,
         checkPermission,
       }}
     >

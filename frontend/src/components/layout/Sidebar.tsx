@@ -31,7 +31,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen }) => {
   const menuItems: any[] = [
     { icon: <Home size={18} />, title: "Dashboard", path: "/app" },
     { icon: <Database size={18} />, title: "Masters", path: "/app/masters", permissionId: ['ledger', 'item'] },
-    { icon: <FileText size={18} />, title: "Vouchers", path: "/app/vouchers", permissionId: ['payment', 'receipt', 'contra', 'journal', 'sales', 'purchase', 'sales-order', 'purchase-order', 'quotation', 'debit-note', 'credit-note', 'stock-journal', 'delivery-note'] },
+    { icon: <FileText size={18} />, title: "Vouchers", path: "/app/vouchers", permissionId: ['payment', 'receipt', 'contra', 'journal', 'sales', 'purchase', 'sales-order', 'purchase-order', 'quotation', 'debit-note', 'credit-note', 'stock-journal', 'delivery-note', 'import-vouchers', 'bank-statement-import', 'purchase-import', 'sales-import', 'credit-debit-import', 'debit-note-import', 'ats-168-import', 'ais-import', 'gstr1-import', 'gstr3b-import', 'gstr2a-import', 'gstr2b-import'] },
     { icon: <BookKey size={18} />, title: "Vouchers Register", path: "/app/voucher-register", permissionId: 'payment' }, // Using payment as proxy for general voucher access
     { icon: <BarChart2 size={18} />, title: "Reports", path: "/app/reports", permissionId: 'reports' },
     { icon: <ShoppingCart size={18} />, title: "GST", path: "/app/gst", permissionId: 'gst' },

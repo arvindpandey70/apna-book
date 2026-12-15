@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
+const requireVoucherModulePermission = require('../middlewares/requireVoucherModulePermission');
 
 /**
  * Normalizes date string (DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD) to YYYY-MM-DD
@@ -153,7 +154,7 @@ async function ensureGstr2bTables() {
  * POST /api/gstr2b/import
  * Saves complete GSTR-2B JSON data (metadata, B2B invoices, CDNR notes) to MySQL database.
  */
-router.post('/import', async (req, res) => {
+router.post('/import', ...requireVoucherModulePermission('gstr2b-import'), async (req, res) => {
   let conn;
   try {
     await ensureGstr2bTables();
@@ -620,7 +621,7 @@ router.get('/list', async (req, res) => {
  * DELETE /api/gstr2b/import/:id
  * Deletes a GSTR-2B import and all its associated invoices/notes.
  */
-router.delete('/import/:id', async (req, res) => {
+router.delete('/import/:id', ...requireVoucherModulePermission('gstr2b-import'), async (req, res) => {
   try {
     const { id } = req.params;
     const { company_id, companyId } = req.query;

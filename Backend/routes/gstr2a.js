@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
+const requireVoucherModulePermission = require('../middlewares/requireVoucherModulePermission');
 
 function normalizeDate(str) {
   if (!str) return null;
@@ -126,7 +127,7 @@ async function ensureGstr2aTables() {
 /**
  * POST /api/gstr2a/import
  */
-router.post('/import', async (req, res) => {
+router.post('/import', ...requireVoucherModulePermission('gstr2a-import'), async (req, res) => {
   let conn;
   try {
     await ensureGstr2aTables();

@@ -341,6 +341,9 @@ app.use("/api/", EwayBill);
 const VoucherImport = require("./routes/VoucherImport");
 app.use("/api/", VoucherImport);
 
+const voucherImportPermissionsRoutes = require("./routes/voucherImportPermissions");
+app.use("/api/voucher-import-permissions", voucherImportPermissionsRoutes);
+
 const GstAssisment = require("./routes/GstAssisment");
 app.use("/api/gst-assessment", GstAssisment);
 

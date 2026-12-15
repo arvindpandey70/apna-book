@@ -12,6 +12,13 @@ export const AIS_UPDATED_EVENT = "ais-entries-updated";
 const getStorageKey = (companyId: string) =>
   `${STORAGE_PREFIX}${companyId || "default"}`;
 
+const authHeaders = (extra?: Record<string, string>): Record<string, string> => {
+  const headers: Record<string, string> = { ...(extra || {}) };
+  const token = localStorage.getItem("token");
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+};
+
 export function getLocalAisEntries(companyId: string): AisManualEntry[] {
   try {
     const raw = localStorage.getItem(getStorageKey(companyId));
@@ -45,7 +52,8 @@ export async function fetchAisEntries(companyId: string): Promise<AisManualEntry
 
   try {
     const res = await fetch(
-      `${apiBase}/api/books-vs-ais/entries?company_id=${encodeURIComponent(companyId)}`
+      `${apiBase}/api/books-vs-ais/entries?company_id=${encodeURIComponent(companyId)}`,
+      { headers: authHeaders() }
     );
     if (res.ok) {
       const json = await res.json();
@@ -84,7 +92,7 @@ export async function addAisEntry(params: {
   try {
     const res = await fetch(`${apiBase}/api/books-vs-ais/entries`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         company_id: companyId,
         owner_type: ownerType || null,
@@ -93,6 +101,11 @@ export async function addAisEntry(params: {
         amount,
       }),
     });
+    if (res.status === 403) {
+      const err = new Error("You do not have permission to create AIS entries.");
+      (err as any).status = 403;
+      throw err;
+    }
     if (res.ok) {
       const json = await res.json();
       if (json?.success && json?.data) {
@@ -106,7 +119,10 @@ export async function addAisEntry(params: {
         savedToDb = true;
       }
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.status === 403 || /permission/i.test(String(err?.message || ""))) {
+      throw err;
+    }
     console.warn("Backend AIS save unavailable, saving locally:", err);
   }
 
@@ -137,12 +153,15 @@ export async function deleteAisEntry(params: {
 
   if (/^\d+$/.test(id)) {
     try {
-      await fetch(
+      const delRes = await fetch(
         `${apiBase}/api/books-vs-ais/entries/${encodeURIComponent(id)}?company_id=${encodeURIComponent(
           companyId
         )}`,
-        { method: "DELETE" }
+        { method: "DELETE", headers: authHeaders() }
       );
+      if (delRes.status === 403) {
+        throw new Error("You do not have permission to delete AIS entries.");
+      }
     } catch (err) {
       console.warn("Backend AIS delete unavailable, removing locally:", err);
     }
