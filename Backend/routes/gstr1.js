@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
+const requireVoucherModulePermission = require('../middlewares/requireVoucherModulePermission');
 
 /**
  * Normalizes date string (DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD) to YYYY-MM-DD
@@ -61,7 +62,7 @@ function getFinancialYearFromFp(fp) {
  * POST /api/gstr1/import
  * Saves complete GSTR-1 JSON data (metadata, B2B invoices, B2C summaries) to MySQL database.
  */
-router.post('/import', async (req, res) => {
+router.post('/import', ...requireVoucherModulePermission(['gstr1-import', 'gstr3b-import']), async (req, res) => {
   let conn;
   try {
     const {
@@ -484,7 +485,7 @@ router.get('/list', async (req, res) => {
  * DELETE /api/gstr1/import/:id
  * Deletes a GSTR-1 import and all its associated invoices/summaries.
  */
-router.delete('/import/:id', async (req, res) => {
+router.delete('/import/:id', ...requireVoucherModulePermission(['gstr1-import', 'gstr3b-import']), async (req, res) => {
   try {
     const { id } = req.params;
     const { company_id, companyId } = req.query;

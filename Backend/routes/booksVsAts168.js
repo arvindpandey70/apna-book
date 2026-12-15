@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
+const requireVoucherModulePermission = require('../middlewares/requireVoucherModulePermission');
 
 const toNum = (v) => {
   if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
@@ -570,8 +571,8 @@ async function handleImportAts168(req, res) {
   }
 }
 
-router.post('/api/reports/import/ats-168', handleImportAts168);
-router.post('/api/reports/import/26as', handleImportAts168);
+router.post('/api/reports/import/ats-168', ...requireVoucherModulePermission('ats-168-import'), handleImportAts168);
+router.post('/api/reports/import/26as', ...requireVoucherModulePermission('ats-168-import'), handleImportAts168);
 
 /**
  * GET /api/books-vs-ats-168/entries (alias: /api/books-vs-26as/26as-entries)
@@ -709,7 +710,7 @@ async function handleDeleteAts168Entries(req, res) {
   }
 }
 
-router.delete('/api/books-vs-ats-168/entries', handleDeleteAts168Entries);
-router.delete('/api/books-vs-26as/26as-entries', handleDeleteAts168Entries);
+router.delete('/api/books-vs-ats-168/entries', ...requireVoucherModulePermission('ats-168-import'), handleDeleteAts168Entries);
+router.delete('/api/books-vs-26as/26as-entries', ...requireVoucherModulePermission('ats-168-import'), handleDeleteAts168Entries);
 
 module.exports = router;

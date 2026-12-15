@@ -5,12 +5,13 @@ const db = require("../db");
 const { getFinancialYear } = require("../utils/financialYear");
 const { generateVoucherNumber, renumberVouchers } = require("../utils/generateVoucherNumber");
 const { tagNewEntries, assertLedgersInCompany } = require("../utils/voucherEntryScope");
+const requireVoucherModulePermission = require("../middlewares/requireVoucherModulePermission");
 
 // =========================================
 // PURCHASE EXCEL IMPORT (JSON DATA)
 // =========================================
 
-router.post("/purchase_import", async (req, res) => {
+router.post("/purchase_import", ...requireVoucherModulePermission("purchase-import"), async (req, res) => {
     try {
         const { rows, companyId, ownerType, ownerId } = req.body;
         console.log("rows", rows, companyId, ownerType, ownerId);
@@ -346,7 +347,7 @@ router.post("/purchase_import", async (req, res) => {
 // SALES EXCEL IMPORT (JSON DATA)
 // =========================================
 
-router.post("/sales_import", async (req, res) => {
+router.post("/sales_import", ...requireVoucherModulePermission("sales-import"), async (req, res) => {
     try {
         const { rows, companyId, ownerType, ownerId } = req.body;
         console.log("rows", rows, companyId, ownerType, ownerId);
@@ -686,7 +687,7 @@ router.post("/sales_import", async (req, res) => {
 // PAYMENT EXCEL IMPORT
 // =========================================
 
-router.post("/payment_import", async (req, res) => {
+router.post("/payment_import", ...requireVoucherModulePermission(["import-vouchers", "bank-statement-import"]), async (req, res) => {
 
     try {
         const { rows, companyId, ownerType, ownerId } = req.body;
@@ -907,7 +908,7 @@ router.post("/payment_import", async (req, res) => {
 // =========================================
 
 
-router.post("/receipt_import", async (req, res) => {
+router.post("/receipt_import", ...requireVoucherModulePermission(["import-vouchers", "bank-statement-import"]), async (req, res) => {
 
 
     try {
@@ -1128,7 +1129,7 @@ router.post("/receipt_import", async (req, res) => {
 // BANK EXCEL IMPORT (Exact Receipt Mode)
 // =========================================
 
-router.post("/bank_import", async (req, res) => {
+router.post("/bank_import", ...requireVoucherModulePermission("bank-statement-import"), async (req, res) => {
     try {
         const { rows, companyId, ownerType, ownerId } = req.body;
         console.log("Bank Rows:", rows?.length);
@@ -1261,7 +1262,7 @@ router.post("/bank_import", async (req, res) => {
 // CONTRA EXCEL IMPORT
 // =========================================
 
-router.post("/contra_import", async (req, res) => {
+router.post("/contra_import", ...requireVoucherModulePermission("bank-statement-import"), async (req, res) => {
     try {
         const { rows, companyId, ownerType, ownerId } = req.body;
 
@@ -1333,7 +1334,7 @@ router.post("/contra_import", async (req, res) => {
 // JOURNAL EXCEL IMPORT
 // =========================================
 
-router.post("/journal_import", async (req, res) => {
+router.post("/journal_import", ...requireVoucherModulePermission("bank-statement-import"), async (req, res) => {
     try {
         const { rows, companyId, ownerType, ownerId } = req.body;
 
@@ -1406,7 +1407,7 @@ router.post("/journal_import", async (req, res) => {
 // CREDIT NOTE EXCEL IMPORT
 // =========================================
 
-router.post("/credit_note_import", async (req, res) => {
+router.post("/credit_note_import", ...requireVoucherModulePermission("credit-debit-import"), async (req, res) => {
     try {
         const { rows, companyId, ownerType, ownerId } = req.body;
 
@@ -1548,7 +1549,7 @@ router.post("/credit_note_import", async (req, res) => {
 // DEBIT NOTE EXCEL IMPORT
 // =========================================
 
-router.post("/debit_note_import", async (req, res) => {
+router.post("/debit_note_import", ...requireVoucherModulePermission("debit-note-import"), async (req, res) => {
     try {
         const { rows, companyId, ownerType, ownerId } = req.body;
 
@@ -1712,7 +1713,7 @@ const ensureDiscountLedgerColumns = async () => {
     isDiscountLedgerCheckedInImport = true;
 };
 
-router.post("/purchase_summary_import", async (req, res) => {
+router.post("/purchase_summary_import", ...requireVoucherModulePermission("purchase-import"), async (req, res) => {
     try {
         await ensureDiscountLedgerColumns();
         const { voucher, companyId, ownerType, ownerId } = req.body;
@@ -2104,7 +2105,7 @@ router.post("/purchase_summary_import", async (req, res) => {
 // SALES SUMMARY IMPORT (GST TEMPLATE)
 // =========================================
 
-router.post("/sales_summary_import", async (req, res) => {
+router.post("/sales_summary_import", ...requireVoucherModulePermission("sales-import"), async (req, res) => {
     try {
         const { voucher, companyId, ownerType, ownerId } = req.body;
 

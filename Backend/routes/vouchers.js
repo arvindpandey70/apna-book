@@ -10,8 +10,41 @@ const {
   deleteEntriesFor,
   normalizeEntryType,
 } = require("../utils/voucherEntryScope");
+const authMiddleware = require("../middlewares/authMiddleware");
+const {
+  isModuleAllowedForRole,
+  resolveModuleKeyFromHint,
+  extractCompanyIdFromRequest,
+} = require("../utils/voucherImportPermissions");
 
-router.post("/", async (req, res) => {
+const VOUCHER_TYPE_MODULE = {
+  payment: "payment",
+  receipt: "receipt",
+  contra: "contra",
+  journal: "journal",
+};
+
+async function assertVoucherTypePermission(req, res, typeHint, companyIdHint) {
+  const moduleKey =
+    VOUCHER_TYPE_MODULE[String(typeHint || "").toLowerCase()] ||
+    resolveModuleKeyFromHint(typeHint);
+  if (!moduleKey) return true;
+  const role = req.user?.role || req.user?.userType || req.user?.type;
+  const companyId = companyIdHint || extractCompanyIdFromRequest(req);
+  const allowed = await isModuleAllowedForRole(moduleKey, role, companyId);
+  if (!allowed) {
+    res.status(403).json({
+      success: false,
+      message: "You do not have permission to access this voucher module for this company.",
+      module_key: moduleKey,
+      company_id: companyId,
+    });
+    return false;
+  }
+  return true;
+}
+
+router.post("/", authMiddleware, async (req, res) => {
   let {
     type,
     mode,
@@ -36,6 +69,8 @@ router.post("/", async (req, res) => {
   ) {
     return res.status(400).json({ message: "Missing required fields" });
   }
+
+  if (!(await assertVoucherTypePermission(req, res, type, companyId))) return;
 
   // SINGLE ENTRY AUTO BALANCE FIX
   if (mode === "single-entry" && entries.length === 1) {
@@ -639,7 +674,7 @@ router.post("/bulk-delete", async (req, res) => {
   }
 });
 
-router.put("/:id", async (req, res) => {
+router.put("/:id", authMiddleware, async (req, res) => {
   const { id } = req.params;
 
   if (!id) {
@@ -671,6 +706,17 @@ router.put("/:id", async (req, res) => {
     });
   }
 
+  let companyForLedgers = req.body.companyId || req.body.company_id || req.query.company_id || req.query.companyId;
+  if (!companyForLedgers) {
+    const [companyRows] = await db.execute(
+      "SELECT company_id FROM voucher_main WHERE id = ?",
+      [id]
+    );
+    companyForLedgers = companyRows[0]?.company_id;
+  }
+
+  if (!(await assertVoucherTypePermission(req, res, type, companyForLedgers))) return;
+
   // Auto-fix for single-entry mode
   if (mode === "single-entry" && entries.length === 1) {
     const debitEntry = entries[0];
@@ -687,15 +733,6 @@ router.put("/:id", async (req, res) => {
     };
 
     entries.push(balancingEntry);
-  }
-
-  let companyForLedgers = req.body.companyId || req.query.company_id || req.query.companyId;
-  if (!companyForLedgers) {
-    const [companyRows] = await db.execute(
-      "SELECT company_id FROM voucher_main WHERE id = ?",
-      [id]
-    );
-    companyForLedgers = companyRows[0]?.company_id;
   }
   try {
     await assertLedgersInCompany(

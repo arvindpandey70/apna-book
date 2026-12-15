@@ -15,13 +15,10 @@ import {
   Clipboard,
   Package,
   ImportIcon,
-  Lock,
   FileSpreadsheet,
   ShieldCheck,
-  AlertTriangle,
   BarChart2,
   PieChart,
-  BookOpen,
   Clock,
 } from "lucide-react";
 
@@ -46,37 +43,13 @@ interface VoucherSection {
 }
 
 const VouchersIndex: React.FC = () => {
-  const { theme, vouchers, ledgers } = useAppContext();
-  const { checkPermission } = useAuth();
+  const { theme } = useAppContext();
+  const { checkPermission, modulePermissionsLoaded } = useAuth();
   const navigate = useNavigate();
-
-  // Safe fallbacks with proper typing
-  const safeVouchers = vouchers || [];
-  const safeLedgers = ledgers || [];
-
-  // Helper function to get party name with better error handling
-  const getPartyName = (partyId: string | undefined): string => {
-    if (!partyId) return "No Party";
-    const party = safeLedgers.find((l) => l.id === partyId);
-    return party?.name || "Unknown Party";
-  };
 
   // Helper function to handle voucher navigation
   const handleVoucherClick = (voucher: VoucherType) => {
     navigate(voucher.path);
-  };
-
-  // Helper function to format date consistently
-  const formatDate = (date: string | Date): string => {
-    try {
-      return new Date(date).toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      });
-    } catch {
-      return "Invalid Date";
-    }
   };
 
   // Well-structured voucher sections configuration
@@ -476,6 +449,13 @@ const VouchersIndex: React.FC = () => {
     },
   ];
 
+  const visibleSections = voucherSections
+    .map((section) => ({
+      ...section,
+      vouchers: section.vouchers.filter((voucher) => checkPermission(voucher.id)),
+    }))
+    .filter((section) => section.vouchers.length > 0);
+
   return (
     <div className="pt-[56px] px-4 min-h-screen">
       {/* Header Section */}
@@ -490,9 +470,30 @@ const VouchersIndex: React.FC = () => {
         </p>
       </div>
 
-      {/* Voucher Types by Section */}
+      {!modulePermissionsLoaded ? (
+        <div
+          className={`rounded-lg border p-8 text-sm ${
+            theme === "dark"
+              ? "border-gray-700 bg-gray-800 text-gray-400"
+              : "border-gray-200 bg-white text-gray-600"
+          }`}
+        >
+          Loading available modules…
+        </div>
+      ) : visibleSections.length === 0 ? (
+        <div
+          className={`rounded-lg border p-8 text-sm ${
+            theme === "dark"
+              ? "border-gray-700 bg-gray-800 text-gray-400"
+              : "border-gray-200 bg-white text-gray-600"
+          }`}
+        >
+          No voucher or import modules are enabled for your role. Contact your
+          administrator.
+        </div>
+      ) : (
       <div className="space-y-6 mb-6">
-        {voucherSections.map((section, sectionIndex) => (
+        {visibleSections.map((section, sectionIndex) => (
           <div
             key={sectionIndex}
             className={`p-6 rounded-lg ${
@@ -522,42 +523,23 @@ const VouchersIndex: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-4 gap-4">
-              {section.vouchers.map((voucher) => {
-                const isAllowed = checkPermission(voucher.id);
-
-                return (
+              {section.vouchers.map((voucher) => (
                   <button
                     key={voucher.id}
-                    onClick={() => isAllowed && handleVoucherClick(voucher)}
-                    disabled={!isAllowed}
-                    className={`p-4 rounded-lg flex flex-col items-center text-center transition-all duration-200 transform ${
-                      isAllowed
-                        ? "hover:scale-105 hover:shadow-lg translate-y-0 active:scale-95 cursor-pointer"
-                        : "opacity-50 grayscale cursor-not-allowed scale-100"
-                    } focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${
+                    onClick={() => handleVoucherClick(voucher)}
+                    className={`p-4 rounded-lg flex flex-col items-center text-center transition-all duration-200 transform hover:scale-105 hover:shadow-lg translate-y-0 active:scale-95 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${
                       voucher.color
                     } group relative`}
                     aria-label={`Create ${voucher.name} voucher - ${voucher.description}`}
-                    title={
-                      isAllowed
-                        ? voucher.description
-                        : "You don't have permission to access this module"
-                    }
+                    title={voucher.description}
                   >
-                    {!isAllowed && (
-                      <div className="absolute top-2 right-2 text-red-500 bg-white/80 rounded-full p-1 shadow-sm">
-                        <Lock size={12} />
-                      </div>
-                    )}
                     {voucher.isPendingItem && (
                       <div className="absolute top-2 right-2 text-[10px] font-bold text-red-600 dark:text-red-300 bg-red-100 dark:bg-red-950/80 border border-red-300 dark:border-red-800 px-1.5 py-0.5 rounded flex items-center gap-1 shadow-xs">
                         <Clock size={10} /> Pending
                       </div>
                     )}
                     <div
-                      className={`p-3 rounded-full mb-3 transition-colors ${
-                        isAllowed ? "group-hover:scale-110" : ""
-                      } ${voucher.iconBg}`}
+                      className={`p-3 rounded-full mb-3 transition-colors group-hover:scale-110 ${voucher.iconBg}`}
                     >
                       {voucher.icon}
                     </div>
@@ -572,12 +554,12 @@ const VouchersIndex: React.FC = () => {
                       {voucher.category}
                     </span>
                   </button>
-                );
-              })}
+                ))}
             </div>
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 };

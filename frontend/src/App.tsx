@@ -5,6 +5,7 @@ import { CompanyProvider } from "./context/CompanyContext";
 import MainLayout from "./components/layout/MainLayout";
 import RequireCompany from "./components/layout/RequireCompany";
 import RequireSubscription from "./components/layout/RequireSubscription";
+import RequireVoucherModule from "./components/layout/RequireVoucherModule";
 
 // // Masters Components
 
@@ -815,7 +816,9 @@ function App() {
                   element={
                     <RequireCompany>
                       <RequireSubscription>
-                        <PaymentVoucher />
+                        <RequireVoucherModule moduleId="payment">
+                          <PaymentVoucher />
+                        </RequireVoucherModule>
                       </RequireSubscription>
                     </RequireCompany>
                   }
@@ -825,7 +828,9 @@ function App() {
                   element={
                     <RequireCompany>
                       <RequireSubscription>
-                        <PaymentVoucher />
+                        <RequireVoucherModule moduleId="payment">
+                          <PaymentVoucher />
+                        </RequireVoucherModule>
                       </RequireSubscription>
                     </RequireCompany>
                   }
@@ -835,7 +840,9 @@ function App() {
                   element={
                     <RequireCompany>
                       <RequireSubscription>
-                        <ReceiptVoucher />
+                        <RequireVoucherModule moduleId="receipt">
+                          <ReceiptVoucher />
+                        </RequireVoucherModule>
                       </RequireSubscription>
                     </RequireCompany>
                   }
@@ -845,7 +852,9 @@ function App() {
                   element={
                     <RequireCompany>
                       <RequireSubscription>
-                        <ReceiptVoucher />
+                        <RequireVoucherModule moduleId="receipt">
+                          <ReceiptVoucher />
+                        </RequireVoucherModule>
                       </RequireSubscription>
                     </RequireCompany>
                   }
@@ -855,7 +864,9 @@ function App() {
                   element={
                     <RequireCompany>
                       <RequireSubscription>
-                        <ContraVoucher />
+                        <RequireVoucherModule moduleId="contra">
+                          <ContraVoucher />
+                        </RequireVoucherModule>
                       </RequireSubscription>
                     </RequireCompany>
                   }
@@ -874,7 +885,9 @@ function App() {
                   path="vouchers/credit-note/create"
                   element={
                     <RequireCompany>
+                      <RequireVoucherModule moduleId="credit-note">
                       <CreditNoteVoucher />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -882,7 +895,9 @@ function App() {
                   path="vouchers/credit-note/edit/:id"
                   element={
                     <RequireCompany>
+                      <RequireVoucherModule moduleId="credit-note">
                       <CreditNoteVoucher />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -890,7 +905,9 @@ function App() {
                   path="vouchers/debit-note/create"
                   element={
                     <RequireCompany>
+                      <RequireVoucherModule moduleId="debit-note">
                       <DebitNoteVoucher />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -898,7 +915,9 @@ function App() {
                   path="vouchers/debit-note/edit/:id"
                   element={
                     <RequireCompany>
+                      <RequireVoucherModule moduleId="debit-note">
                       <DebitNoteVoucher />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -906,7 +925,9 @@ function App() {
                   path="vouchers/delivery-note/create"
                   element={
                     <RequireCompany>
+                      <RequireVoucherModule moduleId="delivery-note">
                       <DeliveryNoteVoucher />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -914,7 +935,9 @@ function App() {
                   path="vouchers/delivery-note/edit/:id"
                   element={
                     <RequireCompany>
+                      <RequireVoucherModule moduleId="delivery-note">
                       <DeliveryNoteVoucher />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -923,7 +946,9 @@ function App() {
                   element={
                     <RequireCompany>
                       <RequireSubscription>
+                        <RequireVoucherModule moduleId="journal">
                         <JournalVoucher />
+                        </RequireVoucherModule>
                       </RequireSubscription>
                     </RequireCompany>
                   }
@@ -941,7 +966,9 @@ function App() {
                   element={
                     <RequireCompany>
                       <RequireSubscription>
+                        <RequireVoucherModule moduleId="journal">
                         <JournalVoucher />
+                        </RequireVoucherModule>
                       </RequireSubscription>
                     </RequireCompany>
                   }
@@ -951,7 +978,9 @@ function App() {
                   element={
                     <RequireCompany>
                       <RequireSubscription>
+                        <RequireVoucherModule moduleId="purchase">
                         <PurchaseVoucher1 />
+                        </RequireVoucherModule>
                       </RequireSubscription>
                     </RequireCompany>
                   }
@@ -961,7 +990,9 @@ function App() {
                   element={
                     <RequireCompany>
                       <RequireSubscription>
+                        <RequireVoucherModule moduleId="purchase">
                         <PurchaseVoucher1 />
+                        </RequireVoucherModule>
                       </RequireSubscription>
                     </RequireCompany>
                   }
@@ -970,7 +1001,9 @@ function App() {
                   path="vouchers/stock-journal/create"
                   element={
                     <RequireCompany>
+                      <RequireVoucherModule moduleId="stock-journal">
                       <StockJournalVoucher1 />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -979,7 +1012,9 @@ function App() {
                   element={
                     <RequireCompany>
                       <RequireSubscription>
+                        <RequireVoucherModule moduleId="stock-journal">
                         <StockJournalVoucher1 />
+                        </RequireVoucherModule>
                       </RequireSubscription>
                     </RequireCompany>
                   }
@@ -989,7 +1024,9 @@ function App() {
                   element={
                     <RequireCompany>
                       <RequireSubscription>
+                        <RequireVoucherModule moduleId="sales">
                         <SalesVoucher1 />
+                        </RequireVoucherModule>
                       </RequireSubscription>
                     </RequireCompany>
                   }
@@ -999,7 +1036,9 @@ function App() {
                   element={
                     <RequireCompany>
                       <RequireSubscription>
+                        <RequireVoucherModule moduleId="sales">
                         <SalesVoucher1 />
+                        </RequireVoucherModule>
                       </RequireSubscription>
                     </RequireCompany>
                   }
@@ -1008,7 +1047,9 @@ function App() {
                   path="vouchers/sales-order/create"
                   element={
                     <RequireCompany>
+                      <RequireVoucherModule moduleId="sales-order">
                       <SalesOrder />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1016,7 +1057,9 @@ function App() {
                   path="vouchers/sales-order/edit/:id"
                   element={
                     <RequireCompany>
+                      <RequireVoucherModule moduleId="sales-order">
                       <SalesOrder />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1024,7 +1067,9 @@ function App() {
                   path="vouchers/quotation/create"
                   element={
                     <RequireCompany>
+                      <RequireVoucherModule moduleId="quotation">
                       <QuotationCreate />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1032,7 +1077,9 @@ function App() {
                   path="vouchers/quotation/list"
                   element={
                     <RequireCompany>
+                      <RequireVoucherModule moduleId="quotation">
                       <QuotationList />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1040,7 +1087,9 @@ function App() {
                   path="vouchers/purchase-order/create"
                   element={
                     <RequireCompany>
+                      <RequireVoucherModule moduleId="purchase-order">
                       <PurchaseOrderVoucher />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1048,7 +1097,9 @@ function App() {
                   path="vouchers/purchase-order/edit/:id"
                   element={
                     <RequireCompany>
+                      <RequireVoucherModule moduleId="purchase-order">
                       <PurchaseOrderVoucher />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1064,7 +1115,15 @@ function App() {
                   path="vouchers/import"
                   element={
                     <RequireCompany>
-                      <VoucherImport />
+                      <RequireVoucherModule
+                        moduleIds={[
+                          "import-vouchers",
+                          "credit-debit-import",
+                          "debit-note-import",
+                        ]}
+                      >
+                        <VoucherImport />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1072,7 +1131,9 @@ function App() {
                   path="vouchers/bank-statement-import"
                   element={
                     <RequireCompany>
-                      <BankStatementImport />
+                      <RequireVoucherModule moduleId="bank-statement-import">
+                        <BankStatementImport />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1080,7 +1141,9 @@ function App() {
                   path="vouchers/purchase-import"
                   element={
                     <RequireCompany>
-                      <PurchaseImport />
+                      <RequireVoucherModule moduleId="purchase-import">
+                        <PurchaseImport />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1088,7 +1151,9 @@ function App() {
                   path="vouchers/sales-import"
                   element={
                     <RequireCompany>
-                      <SalesImport />
+                      <RequireVoucherModule moduleId="sales-import">
+                        <SalesImport />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1097,7 +1162,9 @@ function App() {
                   path="vouchers/import/ats-168"
                   element={
                     <RequireCompany>
-                      <Form26AsImportPage />
+                      <RequireVoucherModule moduleId="ats-168-import">
+                        <Form26AsImportPage />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1105,7 +1172,9 @@ function App() {
                   path="vouchers/import/26as"
                   element={
                     <RequireCompany>
-                      <Form26AsImportPage />
+                      <RequireVoucherModule moduleId="ats-168-import">
+                        <Form26AsImportPage />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1113,7 +1182,9 @@ function App() {
                   path="vouchers/import/gstr1-vs-gstr3b"
                   element={
                     <RequireCompany>
-                      <Gstr1VsGstr3bImportPage />
+                      <RequireVoucherModule moduleId="gstr3b-import">
+                        <Gstr1VsGstr3bImportPage />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1121,7 +1192,9 @@ function App() {
                   path="vouchers/import/gstr2a-vs-gstr2b"
                   element={
                     <RequireCompany>
-                      <Gstr2aVsGstr2bImportPage />
+                      <RequireVoucherModule moduleId="gstr2b-import">
+                        <Gstr2aVsGstr2bImportPage />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1129,7 +1202,9 @@ function App() {
                   path="vouchers/import/books-vs-2a"
                   element={
                     <RequireCompany>
-                      <BooksVs2aImportPage />
+                      <RequireVoucherModule moduleId="gstr2a-import">
+                        <BooksVs2aImportPage />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1137,7 +1212,9 @@ function App() {
                   path="vouchers/import/books-vs-gstr1"
                   element={
                     <RequireCompany>
-                      <BooksVsGstr1ImportPage />
+                      <RequireVoucherModule moduleId="gstr1-import">
+                        <BooksVsGstr1ImportPage />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1145,7 +1222,9 @@ function App() {
                   path="vouchers/import/books-vs-gstr3b"
                   element={
                     <RequireCompany>
-                      <BooksVsGstr3bImportPage />
+                      <RequireVoucherModule moduleId="gstr3b-import">
+                        <BooksVsGstr3bImportPage />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1153,7 +1232,9 @@ function App() {
                   path="vouchers/import/books-vs-2b"
                   element={
                     <RequireCompany>
-                      <BooksVs2bImportPage />
+                      <RequireVoucherModule moduleId="gstr2b-import">
+                        <BooksVs2bImportPage />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />
@@ -1161,7 +1242,9 @@ function App() {
                   path="vouchers/import/books-vs-ais"
                   element={
                     <RequireCompany>
-                      <BooksVsAisImportPage />
+                      <RequireVoucherModule moduleId="ais-import">
+                        <BooksVsAisImportPage />
+                      </RequireVoucherModule>
                     </RequireCompany>
                   }
                 />

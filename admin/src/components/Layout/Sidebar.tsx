@@ -11,6 +11,7 @@ import {
   CreditCard,
   Receipt,
   Settings,
+  Shield,
   Moon,
   Sun,
   X,
@@ -32,6 +33,7 @@ const Sidebar: React.FC = () => {
     { id: 'users', label: 'Accountant Management', icon: Users, path: '/users' },
     { id: 'ca-management', label: 'CA Management', icon: Users, path: '/ca-management' },
     { id: 'trader', label: 'Trader Management', icon: Building2, path: '/trader' },
+    { id: 'voucher-permissions', label: 'Voucher Permissions', icon: Shield, path: '/voucher-permissions' },
     { id: 'subscriptions', label: 'Subscriptions', icon: CreditCard, path: '/subscriptions' },
     { id: 'payments', label: 'Payment History', icon: Receipt, path: '/payments' },
     { id: 'settings', label: 'Settings', icon: Settings, path: '/settings' }

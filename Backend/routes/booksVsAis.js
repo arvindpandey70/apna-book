@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
+const requireVoucherModulePermission = require('../middlewares/requireVoucherModulePermission');
 
 const normalizeStr = (v, maxLen = 500) => {
   if (v === undefined || v === null) return '';
@@ -337,7 +338,7 @@ router.get('/api/books-vs-ais/entries', async (req, res) => {
  * POST /api/books-vs-ais/entries
  * Save a manual AIS entry (narration + amount).
  */
-router.post('/api/books-vs-ais/entries', async (req, res) => {
+router.post('/api/books-vs-ais/entries', ...requireVoucherModulePermission('ais-import'), async (req, res) => {
   try {
     const company_id = normalizeStr(req.body?.company_id || req.body?.companyId, 64);
     const owner_type = normalizeStr(req.body?.owner_type || req.body?.ownerType, 32) || null;
@@ -400,7 +401,7 @@ router.post('/api/books-vs-ais/entries', async (req, res) => {
  * DELETE /api/books-vs-ais/entries/:id
  * Delete a manual AIS entry by id.
  */
-router.delete('/api/books-vs-ais/entries/:id', async (req, res) => {
+router.delete('/api/books-vs-ais/entries/:id', ...requireVoucherModulePermission('ais-import'), async (req, res) => {
   try {
     const id = Number(req.params.id);
     const company_id = normalizeStr(req.query.company_id || req.query.companyId, 64);
