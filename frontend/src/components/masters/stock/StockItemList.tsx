@@ -4,6 +4,7 @@ import { Plus, Edit, Trash2, Package, Upload, X, Search } from "lucide-react";
 import { useAppContext } from "../../../context/AppContext";
 import Barcode from "react-barcode";
 import Swal from "sweetalert2";
+import { resolveProfit, getProfitOwnerKeys } from "../../../utils/profitResolver";
 
 interface StockItem {
   id: string;
@@ -20,6 +21,10 @@ interface StockItem {
   taxType?: string;
   barcode: string;
   image?: string;
+  wholesale_profit?: number | string | null;
+  retailer_profit?: number | string | null;
+  category_wholesale_profit?: number | string | null;
+  category_retailer_profit?: number | string | null;
 }
 
 const StockItemList = () => {
@@ -36,6 +41,7 @@ const StockItemList = () => {
   const [stockCategories, setStockCategories] = useState<any[]>([]);
   const [selectedStockGroup, setSelectedStockGroup] = useState<string>("all");
   const [selectedStockCategory, setSelectedStockCategory] = useState<string>("all");
+  const [defaultProfitConfig, setDefaultProfitConfig] = useState<any>(null);
 
   const companyId = localStorage.getItem("company_id");
   const ownerType = localStorage.getItem("supplier");
@@ -101,6 +107,48 @@ const StockItemList = () => {
 
     fetchData();
   }, [companyId, ownerType, ownerId]);
+
+  useEffect(() => {
+    const { ownerId: oid, ownerType: otype } = getProfitOwnerKeys();
+    if (!oid || !otype) return;
+    fetch(`${import.meta.env.VITE_API_URL}/api/set-profit/${oid}/${otype}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success) setDefaultProfitConfig(data.data);
+      })
+      .catch(() => setDefaultProfitConfig(null));
+  }, []);
+
+  const formatResolvedProfit = (
+    item: StockItem,
+    customerType: "wholesale" | "retailer"
+  ) => {
+    const category = stockCategories.find(
+      (c: any) => String(c.id) === String(item.categoryId)
+    );
+    const resolved = resolveProfit(
+      customerType,
+      {
+        ...item,
+        category_wholesale_profit:
+          item.category_wholesale_profit ?? category?.wholesale_profit ?? null,
+        category_retailer_profit:
+          item.category_retailer_profit ?? category?.retailer_profit ?? null,
+      },
+      defaultProfitConfig
+    );
+    if (resolved.method === "profit_percentage" && Number(resolved.value) > 0) {
+      const label =
+        resolved.source === "item"
+          ? "Item"
+          : resolved.source === "category"
+            ? "Category"
+            : "Default";
+      return `${resolved.value}% (${label})`;
+    }
+    if (resolved.method === "on_mrp") return "On MRP";
+    return "-";
+  };
 
   // get ledger
   const [ledgersData, setLedgersData] = useState<any[]>([]);
@@ -510,6 +558,20 @@ const StockItemList = () => {
                       className={`px-6 py-3 text-left text-xs font-medium uppercase tracking-wider ${theme === "dark" ? "text-gray-300" : "text-gray-500"
                         }`}
                     >
+                      Wholesale Profit
+                    </th>
+                    <th
+                      scope="col"
+                      className={`px-6 py-3 text-left text-xs font-medium uppercase tracking-wider ${theme === "dark" ? "text-gray-300" : "text-gray-500"
+                        }`}
+                    >
+                      Retailer Profit
+                    </th>
+                    <th
+                      scope="col"
+                      className={`px-6 py-3 text-left text-xs font-medium uppercase tracking-wider ${theme === "dark" ? "text-gray-300" : "text-gray-500"
+                        }`}
+                    >
                       Barcode
                     </th>
                     <th
@@ -530,7 +592,7 @@ const StockItemList = () => {
                   {stockItems.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={10}
+                        colSpan={12}
                         className={`px-6 py-8 text-center text-sm ${theme === "dark" ? "text-gray-400" : "text-gray-500"
                           }`}
                       >
@@ -540,7 +602,7 @@ const StockItemList = () => {
                   ) : filteredStockItems.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={10}
+                        colSpan={12}
                         className={`px-6 py-8 text-center text-sm ${theme === "dark" ? "text-gray-400" : "text-gray-500"
                           }`}
                       >
@@ -645,6 +707,22 @@ const StockItemList = () => {
                               }`}
                           >
                             {item.taxType || "N/A"}
+                          </td>
+                          <td
+                            className={`px-6 py-4 whitespace-nowrap text-sm ${theme === "dark"
+                              ? "text-gray-400"
+                              : "text-gray-500"
+                              }`}
+                          >
+                            {formatResolvedProfit(item, "wholesale")}
+                          </td>
+                          <td
+                            className={`px-6 py-4 whitespace-nowrap text-sm ${theme === "dark"
+                              ? "text-gray-400"
+                              : "text-gray-500"
+                              }`}
+                          >
+                            {formatResolvedProfit(item, "retailer")}
                           </td>
 
                           <td>

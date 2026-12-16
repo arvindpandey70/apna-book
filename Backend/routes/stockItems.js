@@ -35,6 +35,10 @@ router.get("/", async (req, res) => {
     await ensureColumn("stock_items", "tracking_type", "VARCHAR(50) NULL");
     await ensureColumn("stock_items", "godown_id", "INT NULL");
     await ensureColumn("stock_items", "gstRate", "DECIMAL(5,2) DEFAULT 0.00");
+    await ensureColumn("stock_items", "wholesale_profit", "DECIMAL(10,2) NULL");
+    await ensureColumn("stock_items", "retailer_profit", "DECIMAL(10,2) NULL");
+    await ensureColumn("stock_categories", "wholesale_profit", "DECIMAL(10,2) NULL");
+    await ensureColumn("stock_categories", "retailer_profit", "DECIMAL(10,2) NULL");
     let query = `
       SELECT 
         s.id,
@@ -60,6 +64,10 @@ router.get("/", async (req, res) => {
         s.tracking_type,
         s.type,
         s.image,
+        s.wholesale_profit,
+        s.retailer_profit,
+        c.wholesale_profit AS category_wholesale_profit,
+        c.retailer_profit AS category_retailer_profit,
         s.company_id,
         s.owner_type,
         s.owner_id
@@ -430,6 +438,8 @@ router.post("/", upload.single("image"), async (req, res) => {
     await ensureColumn("stock_items", "tracking_type", "VARCHAR(50) NULL");
     await ensureColumn("stock_items", "godown_id", "INT NULL");
     await ensureColumn("stock_items", "image", "TEXT NULL");
+    await ensureColumn("stock_items", "wholesale_profit", "DECIMAL(10,2) NULL");
+    await ensureColumn("stock_items", "retailer_profit", "DECIMAL(10,2) NULL");
 
 
 
@@ -466,6 +476,8 @@ router.post("/", upload.single("image"), async (req, res) => {
       company_id,
       owner_type,
       owner_id,
+      wholesale_profit,
+      retailer_profit,
     } = req.body;
 
     let parsedBatches = Array.isArray(batches) ? batches : [];
@@ -620,6 +632,12 @@ router.post("/", upload.single("image"), async (req, res) => {
       return res.status(400).json({ success: false, message: "An Attribute-tracked item cannot receive Batch tracking data." });
     }
 
+    const parseNullableProfit = (v) => {
+      if (v === null || v === undefined || v === "") return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    };
+
     const insertQuery = `
   INSERT INTO stock_items (
     name,
@@ -641,8 +659,10 @@ router.post("/", upload.single("image"), async (req, res) => {
     owner_type,
     owner_id,
     type,
-    image
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    image,
+    wholesale_profit,
+    retailer_profit
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `;
 
     const values = [
@@ -665,7 +685,9 @@ router.post("/", upload.single("image"), async (req, res) => {
       sanitize(owner_type),
       sanitize(owner_id),
       "opening",
-      imageUrl
+      imageUrl,
+      parseNullableProfit(wholesale_profit),
+      parseNullableProfit(retailer_profit),
     ];
 
 
@@ -1450,6 +1472,8 @@ router.put("/:id", upload.single("image"), async (req, res) => {
     await ensureColumn("stock_items", "attributeId", "INT NULL");
     await ensureColumn("stock_items", "tracking_type", "VARCHAR(50) NULL");
     await ensureColumn("stock_items", "image", "VARCHAR(255) NULL");
+    await ensureColumn("stock_items", "wholesale_profit", "DECIMAL(10,2) NULL");
+    await ensureColumn("stock_items", "retailer_profit", "DECIMAL(10,2) NULL");
 
 
     /* ===============================
@@ -1486,6 +1510,8 @@ router.put("/:id", upload.single("image"), async (req, res) => {
       company_id,
       owner_type,
       owner_id,
+      wholesale_profit,
+      retailer_profit,
     } = req.body;
 
     if (!name || !unit || !taxType) {
@@ -1572,6 +1598,21 @@ router.put("/:id", upload.single("image"), async (req, res) => {
        🧠 UPDATE QUERY
        =============================== */
 
+    const parseNullableProfit = (v) => {
+      if (v === null || v === undefined || v === "") return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    };
+
+    const hasWholesaleProfit = Object.prototype.hasOwnProperty.call(
+      req.body,
+      "wholesale_profit"
+    );
+    const hasRetailerProfit = Object.prototype.hasOwnProperty.call(
+      req.body,
+      "retailer_profit"
+    );
+
     const updateQuery = `
       UPDATE stock_items SET 
         name = ?,
@@ -1592,6 +1633,8 @@ router.put("/:id", upload.single("image"), async (req, res) => {
         owner_type = ?,
         owner_id = ?,
         image = ?
+        ${hasWholesaleProfit ? ", wholesale_profit = ?" : ""}
+        ${hasRetailerProfit ? ", retailer_profit = ?" : ""}
       WHERE id = ?
     `;
 
@@ -1614,8 +1657,10 @@ router.put("/:id", upload.single("image"), async (req, res) => {
       sanitize(owner_type),
       sanitize(owner_id),
       imageUrl,
-      id,
     ];
+    if (hasWholesaleProfit) values.push(parseNullableProfit(wholesale_profit));
+    if (hasRetailerProfit) values.push(parseNullableProfit(retailer_profit));
+    values.push(id);
 
     await connection.execute(updateQuery, values);
 
@@ -1795,6 +1840,10 @@ router.get("/:id", async (req, res) => {
     await ensureColumn("stock_items", "attributeId", "INT NULL");
     await ensureColumn("stock_items", "tracking_type", "VARCHAR(50) NULL");
     await ensureColumn("stock_items", "godown_id", "INT NULL");
+    await ensureColumn("stock_items", "wholesale_profit", "DECIMAL(10,2) NULL");
+    await ensureColumn("stock_items", "retailer_profit", "DECIMAL(10,2) NULL");
+    await ensureColumn("stock_categories", "wholesale_profit", "DECIMAL(10,2) NULL");
+    await ensureColumn("stock_categories", "retailer_profit", "DECIMAL(10,2) NULL");
 
     let query = `
       SELECT 
@@ -1824,10 +1873,15 @@ router.get("/:id", async (req, res) => {
         NULL AS maintainInPieces,
         NULL AS secondaryUnit,
         s.image,
+        s.wholesale_profit,
+        s.retailer_profit,
+        c.wholesale_profit AS category_wholesale_profit,
+        c.retailer_profit AS category_retailer_profit,
         s.company_id,
         s.owner_type,
         s.owner_id
       FROM stock_items s
+      LEFT JOIN stock_categories c ON s.categoryId = c.id
       LEFT JOIN stock_units u ON s.unit = u.id
       LEFT JOIN ledgers gl ON s.gstLedgerId = gl.id
       WHERE s.id = ?

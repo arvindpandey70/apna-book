@@ -217,6 +217,20 @@ const StockCategoryList: React.FC = () => {
                   Description
                 </th>
                 <th
+                  className={`px-4 py-3 text-left ${
+                    theme === "dark" ? "text-gray-300" : "text-gray-700"
+                  }`}
+                >
+                  Wholesale Profit
+                </th>
+                <th
+                  className={`px-4 py-3 text-left ${
+                    theme === "dark" ? "text-gray-300" : "text-gray-700"
+                  }`}
+                >
+                  Retailer Profit
+                </th>
+                <th
                   className={`px-4 py-3 text-center ${
                     theme === "dark" ? "text-gray-300" : "text-gray-700"
                   }`}
@@ -263,6 +277,28 @@ const StockCategoryList: React.FC = () => {
                     }`}
                   >
                     {cat.description || "-"}
+                  </td>
+                  <td
+                    className={`px-4 py-3 ${
+                      theme === "dark" ? "text-gray-100" : "text-gray-900"
+                    }`}
+                  >
+                    {cat.wholesale_profit !== null &&
+                    cat.wholesale_profit !== undefined &&
+                    cat.wholesale_profit !== ""
+                      ? `${cat.wholesale_profit}%`
+                      : "-"}
+                  </td>
+                  <td
+                    className={`px-4 py-3 ${
+                      theme === "dark" ? "text-gray-100" : "text-gray-900"
+                    }`}
+                  >
+                    {cat.retailer_profit !== null &&
+                    cat.retailer_profit !== undefined &&
+                    cat.retailer_profit !== ""
+                      ? `${cat.retailer_profit}%`
+                      : "-"}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-center space-x-2">

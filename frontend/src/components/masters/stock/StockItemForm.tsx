@@ -401,6 +401,15 @@ const StockItemForm = () => {
             maintainInPieces: !!item.maintainInPieces,
             secondaryUnit: item.secondaryUnit || "",
             image: item.image || "",
+            wholesale_profit:
+              item.wholesale_profit !== null &&
+              item.wholesale_profit !== undefined
+                ? String(item.wholesale_profit)
+                : "",
+            retailer_profit:
+              item.retailer_profit !== null && item.retailer_profit !== undefined
+                ? String(item.retailer_profit)
+                : "",
           });
 
           if (item.image) {
@@ -594,6 +603,8 @@ const StockItemForm = () => {
     secondaryUnit: string;
     image: string;
     enableAttributeTracking: boolean;
+    wholesale_profit: string;
+    retailer_profit: string;
   }
 
   interface Errors {
@@ -628,6 +639,8 @@ const StockItemForm = () => {
     secondaryUnit: "",
     image: "",
     enableAttributeTracking: false,
+    wholesale_profit: "",
+    retailer_profit: "",
   });
 
   const [imageFile, setImageFile] = useState<File | null>(null);
@@ -896,6 +909,8 @@ const StockItemForm = () => {
       allowNegativeStock: formData.allowNegativeStock,
       maintainInPieces: formData.maintainInPieces,
       secondaryUnit: formData.secondaryUnit,
+      wholesale_profit: formData.wholesale_profit,
+      retailer_profit: formData.retailer_profit,
 
       batches: trackingSystem === "batch" 
         ? batchRows
@@ -1067,6 +1082,22 @@ const StockItemForm = () => {
               options={categories}
               required
               error={errors.categoryId}
+            />
+
+            <InputField
+              id="wholesale_profit"
+              name="wholesale_profit"
+              label="Wholesale Profit (%) — leave blank to inherit category/default"
+              value={formData.wholesale_profit}
+              onChange={handleChange}
+            />
+
+            <InputField
+              id="retailer_profit"
+              name="retailer_profit"
+              label="Retailer Profit (%) — leave blank to inherit category/default"
+              value={formData.retailer_profit}
+              onChange={handleChange}
             />
 
             <SelectField
