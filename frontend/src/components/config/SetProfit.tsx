@@ -36,8 +36,6 @@ const SetProfit: React.FC = () => {
     ownerType === "employee" ? "employee_id" : "user_id"
   );
 
-  console.log("this is ", companyId, ownerType, ownerId);
-
   const [profitSettings, setProfitSettings] = useState({
     defaultProfitMethod: "percentage", // percentage, fixed_amount, markup
     defaultProfitValue: 20,
@@ -51,6 +49,7 @@ const SetProfit: React.FC = () => {
     enableQuantityBasedProfit: false,
     enableCustomerGroupPricing: false,
   });
+  const [isSaving, setIsSaving] = useState(false);
 
   const [profitRules, setProfitRules] = useState<ProfitRule[]>([]);
 
@@ -68,6 +67,12 @@ const SetProfit: React.FC = () => {
       method: "",
       value: "",
     },
+  });
+
+  // Separate display of values already saved in DB (not shown in input fields)
+  const [savedProfit, setSavedProfit] = useState({
+    wholesale: { method: "", value: "" },
+    retailer: { method: "", value: "" },
   });
 
   const [isLoading] = useState(false);
@@ -117,8 +122,18 @@ const SetProfit: React.FC = () => {
             id: cat.id,
             categoryName: cat.name,
             description: cat.description || "-",
-            groupId: parentGroup?.id || null,
+            parent: parentId || null,
+            groupId: parentGroup?.id || parentId || null,
             groupName: parentGroup?.name || "-",
+            wholesaleProfit:
+              cat.wholesale_profit !== null &&
+              cat.wholesale_profit !== undefined
+                ? String(cat.wholesale_profit)
+                : "",
+            retailerProfit:
+              cat.retailer_profit !== null && cat.retailer_profit !== undefined
+                ? String(cat.retailer_profit)
+                : "",
           };
         });
 
@@ -135,6 +150,86 @@ const SetProfit: React.FC = () => {
 
   //get setProfit
   // 🔽 Load saved profit from backend
+  const applyLoadedConfig = (d: any) => {
+    const wholesaleMethod =
+      d.wholesale_method ||
+      (Number(d.wholesale_value) > 0 ? "profit_percentage" : "");
+    const retailerMethod =
+      d.retailer_method ||
+      (Number(d.retailer_value) > 0 ? "profit_percentage" : "");
+
+    const wholesaleValue =
+      d.wholesale_value !== null && d.wholesale_value !== undefined
+        ? String(d.wholesale_value)
+        : "";
+    const retailerValue =
+      retailerMethod === "on_mrp"
+        ? "0"
+        : d.retailer_value !== null && d.retailer_value !== undefined
+          ? String(d.retailer_value)
+          : "";
+
+    setSavedProfit({
+      wholesale: { method: wholesaleMethod, value: wholesaleValue },
+      retailer: { method: retailerMethod, value: retailerValue },
+    });
+
+    // Methods load for radio; values stay empty in inputs — shown separately as Saved
+    setProfitConfig({
+      customerType:
+        d.customer_type ||
+        (wholesaleMethod ? "wholesale" : retailerMethod ? "retailer" : "wholesale"),
+      wholesale: {
+        method: wholesaleMethod,
+        value: "",
+      },
+      retailer: {
+        method: retailerMethod,
+        value: retailerMethod === "on_mrp" ? "0" : "",
+      },
+    });
+
+    setProfitSettings((prev) => ({
+      ...prev,
+      profitCalculationBase: d.calculation_base || prev.profitCalculationBase,
+      profitRoundingMethod: d.rounding_method || prev.profitRoundingMethod,
+      profitDecimalPlaces:
+        d.decimal_places !== null && d.decimal_places !== undefined
+          ? Number(d.decimal_places)
+          : prev.profitDecimalPlaces,
+      autoCalculateSellingPrice:
+        d.auto_calculate_selling_price !== null &&
+        d.auto_calculate_selling_price !== undefined
+          ? Boolean(Number(d.auto_calculate_selling_price))
+          : prev.autoCalculateSellingPrice,
+      showProfitInVouchers:
+        d.show_profit_in_vouchers !== null &&
+        d.show_profit_in_vouchers !== undefined
+          ? Boolean(Number(d.show_profit_in_vouchers))
+          : prev.showProfitInVouchers,
+      allowNegativeProfit:
+        d.allow_negative_profit !== null &&
+        d.allow_negative_profit !== undefined
+          ? Boolean(Number(d.allow_negative_profit))
+          : prev.allowNegativeProfit,
+      enableDynamicPricing:
+        d.enable_dynamic_pricing !== null &&
+        d.enable_dynamic_pricing !== undefined
+          ? Boolean(Number(d.enable_dynamic_pricing))
+          : prev.enableDynamicPricing,
+      enableQuantityBasedProfit:
+        d.enable_quantity_based_profit !== null &&
+        d.enable_quantity_based_profit !== undefined
+          ? Boolean(Number(d.enable_quantity_based_profit))
+          : prev.enableQuantityBasedProfit,
+      enableCustomerGroupPricing:
+        d.enable_customer_group_pricing !== null &&
+        d.enable_customer_group_pricing !== undefined
+          ? Boolean(Number(d.enable_customer_group_pricing))
+          : prev.enableCustomerGroupPricing,
+    }));
+  };
+
   const fetchProfitConfig = async () => {
     if (!ownerId || !ownerType) return;
 
@@ -146,21 +241,7 @@ const SetProfit: React.FC = () => {
       const result = await res.json();
 
       if (result.success && result.data) {
-        const d = result.data;
-
-        setProfitConfig({
-          customerType: d.wholesale_method ? "wholesale" : "retailer",
-
-          wholesale: {
-            method: d.wholesale_method || "",
-            value: d.wholesale_value?.toString() || "",
-          },
-
-          retailer: {
-            method: d.retailer_method || "",
-            value: d.retailer_value?.toString() || "",
-          },
-        });
+        applyLoadedConfig(result.data);
       }
     } catch (err) {
       console.error("Fetch profit failed:", err);
@@ -172,10 +253,42 @@ const SetProfit: React.FC = () => {
   }, [ownerId, ownerType]);
 
   const handleSave = async () => {
-    const ownerType = localStorage.getItem("supplier") || "admin";
-    const ownerId =
-      localStorage.getItem("employee_id") || localStorage.getItem("user_id");
+    // Keep the same owner key used for load (fixes save/display mismatch)
+    const saveOwnerType = localStorage.getItem("supplier") || "admin";
+    const saveOwnerId = localStorage.getItem(
+      saveOwnerType === "employee" ? "employee_id" : "user_id"
+    );
 
+    if (!saveOwnerId || !saveOwnerType) {
+      Swal.fire({
+        icon: "error",
+        title: "Failed",
+        text: "Owner information missing. Please login again.",
+      });
+      return;
+    }
+
+    // Keep previously saved value if input left empty
+    const wholesaleMethod =
+      profitConfig.wholesale.method ||
+      savedProfit.wholesale.method ||
+      (Number(profitConfig.wholesale.value) > 0 ? "profit_percentage" : "");
+    const retailerMethod =
+      profitConfig.retailer.method ||
+      savedProfit.retailer.method ||
+      (Number(profitConfig.retailer.value) > 0 ? "profit_percentage" : "");
+    const wholesaleValue =
+      profitConfig.wholesale.value !== ""
+        ? profitConfig.wholesale.value
+        : savedProfit.wholesale.value;
+    const retailerValue =
+      profitConfig.retailer.method === "on_mrp"
+        ? "0"
+        : profitConfig.retailer.value !== ""
+          ? profitConfig.retailer.value
+          : savedProfit.retailer.value;
+
+    setIsSaving(true);
     try {
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/set-profit`,
@@ -183,14 +296,22 @@ const SetProfit: React.FC = () => {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            wholesale_method: profitConfig.wholesale.method,
-            wholesale_value: profitConfig.wholesale.value,
-
-            retailer_method: profitConfig.retailer.method,
-            retailer_value: profitConfig.retailer.value,
-
-            ownerType,
-            ownerId,
+            wholesale_method: wholesaleMethod,
+            wholesale_value: wholesaleValue,
+            retailer_method: retailerMethod,
+            retailer_value: retailerValue,
+            customer_type: profitConfig.customerType,
+            calculation_base: profitSettings.profitCalculationBase,
+            rounding_method: profitSettings.profitRoundingMethod,
+            decimal_places: profitSettings.profitDecimalPlaces,
+            auto_calculate_selling_price: profitSettings.autoCalculateSellingPrice,
+            show_profit_in_vouchers: profitSettings.showProfitInVouchers,
+            allow_negative_profit: profitSettings.allowNegativeProfit,
+            enable_dynamic_pricing: profitSettings.enableDynamicPricing,
+            enable_quantity_based_profit: profitSettings.enableQuantityBasedProfit,
+            enable_customer_group_pricing: profitSettings.enableCustomerGroupPricing,
+            ownerType: saveOwnerType,
+            ownerId: saveOwnerId,
           }),
         }
       );
@@ -199,9 +320,39 @@ const SetProfit: React.FC = () => {
 
       if (!data.success) throw new Error(data.message);
 
+      if (data.data) {
+        applyLoadedConfig(data.data);
+      } else {
+        await fetchProfitConfig();
+      }
+
+      // Save category-wise profit to stock_categories
+      await Promise.all(
+        mappedData.map((row) =>
+          fetch(
+            `${import.meta.env.VITE_API_URL}/api/stock-categories/${row.id}`,
+            {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name: row.categoryName,
+                parent: row.parent || row.groupId || null,
+                description:
+                  row.description === "-" ? "" : row.description || "",
+                wholesale_profit: row.wholesaleProfit,
+                retailer_profit: row.retailerProfit,
+                ownerType: saveOwnerType,
+                ownerId: saveOwnerId,
+              }),
+            }
+          )
+        )
+      );
+
       Swal.fire({
         icon: "success",
         title: "Saved Successfully!",
+        text: "Default and category profit settings saved.",
         timer: 2000,
         showConfirmButton: false,
       });
@@ -211,7 +362,19 @@ const SetProfit: React.FC = () => {
         title: "Failed",
         text: "Unable to save profit settings",
       });
+    } finally {
+      setIsSaving(false);
     }
+  };
+
+  const handleCategoryProfitChange = (
+    id: string,
+    field: "wholesaleProfit" | "retailerProfit",
+    value: string
+  ) => {
+    setMappedData((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, [field]: value } : row))
+    );
   };
 
   const handleReset = () => {
@@ -322,11 +485,11 @@ const SetProfit: React.FC = () => {
             </button>
             <button
               onClick={handleSave}
-              disabled={isLoading}
+              disabled={isLoading || isSaving}
               className="flex items-center space-x-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
             >
               <Save className="h-4 w-4" />
-              <span>{isLoading ? "Saving..." : "Save Settings"}</span>
+              <span>{isSaving ? "Saving..." : "Save Settings"}</span>
             </button>
           </div>
         </div>
@@ -340,6 +503,69 @@ const SetProfit: React.FC = () => {
             <h3 className="text-lg font-semibold text-gray-900">
               Default Profit Settings
             </h3>
+          </div>
+
+          {/* Saved values — shown separately, not inside input fields */}
+          <div className="mb-5 rounded-xl border border-slate-200 bg-gradient-to-br from-slate-50 to-white p-4 shadow-sm">
+            <div className="mb-3 flex items-center gap-2">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                <Percent className="h-3.5 w-3.5" />
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-slate-800">
+                  Currently Saved
+                </p>
+                <p className="text-xs text-slate-500">
+                  Default profit applied when category/item has no override
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-lg border border-blue-100 bg-blue-50/70 px-3 py-3">
+                <p className="text-xs font-medium uppercase tracking-wide text-blue-600">
+                  Wholesale
+                </p>
+                <p className="mt-1 text-xl font-semibold text-slate-900">
+                  {savedProfit.wholesale.method === "profit_percentage" &&
+                  savedProfit.wholesale.value !== ""
+                    ? `${Number(savedProfit.wholesale.value)}%`
+                    : savedProfit.wholesale.method
+                      ? savedProfit.wholesale.method
+                      : "—"}
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {savedProfit.wholesale.method === "profit_percentage"
+                    ? "Profit percentage"
+                    : savedProfit.wholesale.method
+                      ? "Configured"
+                      : "Not set"}
+                </p>
+              </div>
+              <div className="rounded-lg border border-violet-100 bg-violet-50/70 px-3 py-3">
+                <p className="text-xs font-medium uppercase tracking-wide text-violet-600">
+                  Retailer
+                </p>
+                <p className="mt-1 text-xl font-semibold text-slate-900">
+                  {savedProfit.retailer.method === "on_mrp"
+                    ? "On MRP"
+                    : savedProfit.retailer.method === "profit_percentage" &&
+                        savedProfit.retailer.value !== ""
+                      ? `${Number(savedProfit.retailer.value)}%`
+                      : savedProfit.retailer.method
+                        ? savedProfit.retailer.method
+                        : "—"}
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {savedProfit.retailer.method === "on_mrp"
+                    ? "Sell at MRP"
+                    : savedProfit.retailer.method === "profit_percentage"
+                      ? "Profit percentage"
+                      : savedProfit.retailer.method
+                        ? "Configured"
+                        : "Not set"}
+                </p>
+              </div>
+            </div>
           </div>
 
           {/*  wholsel and retailer section */}
@@ -427,7 +653,8 @@ const SetProfit: React.FC = () => {
                       setProfitConfig({
                         ...profitConfig,
                         wholesale: {
-                          ...profitConfig.wholesale,
+                          method:
+                            profitConfig.wholesale.method || "profit_percentage",
                           value: e.target.value,
                         },
                       })
@@ -500,7 +727,9 @@ const SetProfit: React.FC = () => {
                         setProfitConfig({
                           ...profitConfig,
                           retailer: {
-                            ...profitConfig.retailer,
+                            method:
+                              profitConfig.retailer.method ||
+                              "profit_percentage",
                             value: e.target.value,
                           },
                         })
@@ -707,92 +936,100 @@ const SetProfit: React.FC = () => {
           <div className="flex items-center space-x-2">
             <Percent className="h-5 w-5 text-purple-600" />
             <h3 className="text-lg font-semibold text-gray-900">
-              Custom Profit Rules
+              Stock Category Profit
             </h3>
           </div>
-          <button
-            onClick={() => setShowAddRuleModal(true)}
-            className="flex items-center space-x-2 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Add Rule</span>
-          </button>
         </div>
+        <p className="text-sm text-gray-600 mb-4">
+          Set Wholesale and Retailer profit % for each stock category. These
+          values come from Stock Categories and apply to all items under that
+          category.
+        </p>
 
         <div className="overflow-x-auto">
           <table className="w-full border-collapse border border-gray-300">
             <thead>
               <tr className="bg-gray-50">
                 <th className="border border-gray-300 px-4 py-2 text-left">
-                  Name
+                  Stock Category
                 </th>
                 <th className="border border-gray-300 px-4 py-2 text-left">
-                  Parent Categories
+                  Parent Category
                 </th>
                 <th className="border border-gray-300 px-4 py-2 text-left">
-                  Description
-                </th>
-
-                <th className="border border-gray-300 px-4 py-2 text-left">
-                  Value
+                  Wholesale Profit (%)
                 </th>
                 <th className="border border-gray-300 px-4 py-2 text-left">
-                  Categories
+                  Retailer Profit (%)
                 </th>
-                <th className="border border-gray-300 px-4 py-2 text-left">
-                  Quantity Range
-                </th>
-                <th className="border border-gray-300 px-4 py-2 text-left">
-                  Status
-                </th>
-                {/* <th className="border border-gray-300 px-4 py-2 text-left">
-                  Actions
-                </th> */}
               </tr>
             </thead>
             <tbody>
-              {mappedData.map((row) => (
-                <tr key={row.id} className="hover:bg-gray-50">
-                  {/* Name */}
-                  <td className="border border-gray-300 px-4 py-2">
-                    {row.categoryName}
+              {mappedData.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={4}
+                    className="border border-gray-300 px-4 py-4 text-center text-gray-500"
+                  >
+                    No stock categories found
                   </td>
-
-                  {/* Parent Category */}
-                  <td className="border border-gray-300 px-4 py-2">
-                    {row.groupName}
-                  </td>
-
-                  {/* Description */}
-                  <td className="border border-gray-300 px-4 py-2">
-                    {row.description}
-                  </td>
-
-                  {/* Value */}
-                  <td className="border border-gray-300 px-4 py-2"></td>
-
-                  {/* Categories */}
-                  <td className="border border-gray-300 px-4 py-2">
-                    {row.categoryName}
-                  </td>
-
-                  {/* Quantity Range */}
-                  <td className="border border-gray-300 px-4 py-2"></td>
-
-                  {/* Status */}
-                  <td className="border border-gray-300 px-4 py-2">Active</td>
-
-                  {/* Actions */}
-                  {/* <td className="border border-gray-300 px-4 py-2 flex gap-2">
-                    <button className="text-blue-600 hover:underline">
-                      
-                    </button>
-                    <button className="text-red-600 hover:underline">
-                      
-                    </button>
-                  </td> */}
                 </tr>
-              ))}
+              ) : (
+                mappedData.map((row) => (
+                  <tr key={row.id} className="hover:bg-gray-50">
+                    <td className="border border-gray-300 px-4 py-2">
+                      {row.categoryName}
+                    </td>
+                    <td className="border border-gray-300 px-4 py-2">
+                      {row.groupName}
+                    </td>
+                    <td className="border border-gray-300 px-4 py-2">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="e.g. 2"
+                        value={
+                          row.wholesaleProfit !== null &&
+                          row.wholesaleProfit !== undefined
+                            ? row.wholesaleProfit
+                            : ""
+                        }
+                        onChange={(e) =>
+                          handleCategoryProfitChange(
+                            row.id,
+                            "wholesaleProfit",
+                            e.target.value
+                          )
+                        }
+                        className="w-full px-2 py-1 border border-gray-300 rounded"
+                      />
+                    </td>
+                    <td className="border border-gray-300 px-4 py-2">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="e.g. 3"
+                        value={
+                          row.retailerProfit !== null &&
+                          row.retailerProfit !== undefined
+                            ? row.retailerProfit
+                            : ""
+                        }
+                        onChange={(e) =>
+                          handleCategoryProfitChange(
+                            row.id,
+                            "retailerProfit",
+                            e.target.value
+                          )
+                        }
+                        className="w-full px-2 py-1 border border-gray-300 rounded"
+                      />
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

@@ -37,6 +37,12 @@ import {
   distributeDebitEquallyToCredits,
   equalizeEntriesFromEdit,
 } from "../../../utils/voucherEqualSplit";
+import {
+  resolveProfit,
+  applyProfitToRate,
+  getProfitOwnerKeys,
+  type DefaultProfitConfig,
+} from "../../../utils/profitResolver";
 
 // DRY Constants for Tailwind Classes
 const FORM_STYLES = {
@@ -569,6 +575,11 @@ const SalesVoucher: React.FC = () => {
         tracking_type:
           (item as any).tracking_type ||
           ((item as any).enableBatchTracking ? "batch" : ""),
+        wholesale_profit: (item as any).wholesale_profit,
+        retailer_profit: (item as any).retailer_profit,
+        category_wholesale_profit: (item as any).category_wholesale_profit,
+        category_retailer_profit: (item as any).category_retailer_profit,
+        categoryId: (item as any).categoryId,
       });
     }
 
@@ -750,6 +761,8 @@ const SalesVoucher: React.FC = () => {
     method: "",
     value: 0,
   });
+  const [defaultProfitConfig, setDefaultProfitConfig] =
+    useState<DefaultProfitConfig | null>(null);
 
   const getInitialFormData = (): Omit<VoucherEntry, "id"> => {
     if (isEditMode && id) {
@@ -1086,11 +1099,16 @@ const SalesVoucher: React.FC = () => {
 
   // Add this useEffect() in component (below states)
   useEffect(() => {
-    const ownerId = localStorage.getItem("employee_id") || 1;
-    const ownerType = localStorage.getItem("supplier") || "admin";
+    const { ownerId, ownerType } = getProfitOwnerKeys();
 
     if (!profitConfig.customerType || !profitConfig.method) {
       setStatusMsg("");
+      return;
+    }
+
+    if (!ownerId || !ownerType) {
+      setStatusMsg("Not Set");
+      setStatusColor("text-red-600 font-semibold");
       return;
     }
 
@@ -1100,15 +1118,17 @@ const SalesVoucher: React.FC = () => {
       .then((res) => res.json())
       .then((data) => {
         if (!data.success || !data.data) {
+          setDefaultProfitConfig(null);
           setStatusMsg("Not Set");
           setStatusColor("text-red-600 font-semibold");
           return;
         }
 
         const saved = data.data;
+        setDefaultProfitConfig(saved);
 
         let savedMethod = "";
-        let savedValue = "";
+        let savedValue: number | string = "";
 
         // 🔥 IMPORTANT MAPPING
         if (profitConfig.customerType === "wholesale") {
@@ -1119,15 +1139,41 @@ const SalesVoucher: React.FC = () => {
           savedValue = saved.retailer_value;
         }
 
-        if (savedMethod === profitConfig.method && Number(savedValue) > 0) {
+        // on_mrp is valid with value 0; percentage needs value > 0
+        const methodMatches = savedMethod === profitConfig.method;
+        const isOnMrp =
+          profitConfig.method === "on_mrp" && methodMatches;
+        const isPercentOk =
+          profitConfig.method === "profit_percentage" &&
+          methodMatches &&
+          Number(savedValue) > 0;
+
+        if (isOnMrp || isPercentOk) {
           setPricingRule({
             customerType: profitConfig.customerType as any,
             method: savedMethod as any,
-            value: Number(savedValue),
+            value: Number(savedValue) || 0,
           });
 
+          if (isOnMrp) {
+            setStatusMsg(`Value: Retailer On MRP (Default)`);
+          } else {
+            setStatusMsg(
+              `Value: ${profitConfig.customerType} Profit Percentage ${savedValue}% (Default — category/item may override)`
+            );
+          }
+          setStatusColor("text-green-600 font-semibold");
+        } else if (profitConfig.method === "profit_percentage") {
+          // Still keep defaults loaded so category/item profit can apply
+          setPricingRule({
+            customerType: profitConfig.customerType as any,
+            method: "profit_percentage",
+            value: Number(savedValue) || 0,
+          });
           setStatusMsg(
-            `Value: ${profitConfig.customerType} Profit Percentage ${savedValue}%`
+            Number(savedValue) > 0
+              ? `Value: Default ${savedValue}% (category/item may override)`
+              : "Using category/item profit when available"
           );
           setStatusColor("text-green-600 font-semibold");
         } else {
@@ -1830,25 +1876,70 @@ const SalesVoucher: React.FC = () => {
     }
   };
 
-  const applyProfit = (baseRate: number, mrp: number = 0) => {
+  const applyProfit = (
+    baseRate: number,
+    mrp: number = 0,
+    itemId?: string | number | null
+  ) => {
     // 1️⃣ On MRP (Retailer only)
     if (
       profitConfig.customerType === "retailer" &&
       profitConfig.method === "on_mrp"
     ) {
-      // If MRP exists, use it. Otherwise fall back to baseRate (or 0)
-      return mrp > 0 ? mrp : baseRate;
+      return applyProfitToRate(
+        baseRate,
+        mrp,
+        "retailer",
+        "on_mrp",
+        0,
+        defaultProfitConfig?.rounding_method || "round",
+        Number(defaultProfitConfig?.decimal_places ?? 2)
+      );
     }
 
-    // 2️⃣ Profit Percentage (Saved Rule) - Only if method matches
-    if (
-      profitConfig.method === "profit_percentage" &&
-      pricingRule.method === "profit_percentage" &&
-      Number(pricingRule.value) > 0
-    ) {
-      return Number(
-        (baseRate + (baseRate * Number(pricingRule.value)) / 100).toFixed(2)
+    // 2️⃣ Resolve Item > Category > Default
+    if (profitConfig.method === "profit_percentage") {
+      const rawItem = itemId
+        ? stockItems.find((i: any) => String(i.id) === String(itemId))
+        : null;
+      const category = rawItem?.categoryId
+        ? stockCategories.find(
+            (c: any) => String(c.id) === String(rawItem.categoryId)
+          )
+        : null;
+      const item = rawItem
+        ? {
+            ...rawItem,
+            category_wholesale_profit:
+              (rawItem as any).category_wholesale_profit ??
+              category?.wholesale_profit ??
+              null,
+            category_retailer_profit:
+              (rawItem as any).category_retailer_profit ??
+              category?.retailer_profit ??
+              null,
+          }
+        : null;
+      const resolved = resolveProfit(
+        profitConfig.customerType,
+        item,
+        defaultProfitConfig
       );
+
+      if (
+        resolved.method === "profit_percentage" &&
+        Number(resolved.value) > 0
+      ) {
+        return applyProfitToRate(
+          baseRate,
+          mrp,
+          profitConfig.customerType,
+          "profit_percentage",
+          Number(resolved.value),
+          defaultProfitConfig?.rounding_method || "round",
+          Number(defaultProfitConfig?.decimal_places ?? 2)
+        );
+      }
     }
 
     return baseRate;
@@ -1860,16 +1951,14 @@ const SalesVoucher: React.FC = () => {
     const profit = Number(ent.profit || 0);
 
     // ✅ GROSS amount (Qty * Rate) + Profit
-    return qty * rate + profit;
+    return Number((qty * rate + profit).toFixed(2));
   };
 
   useEffect(() => {
-    const isProfitPerc =
-      pricingRule.method === "profit_percentage" &&
-      Number(pricingRule.value) > 0;
     const isOnMrp =
       profitConfig.method === "on_mrp" &&
       profitConfig.customerType === "retailer";
+    const isProfitPerc = profitConfig.method === "profit_percentage";
 
     // If neither rule is active, do nothing
     if (!isProfitPerc && !isOnMrp) {
@@ -1907,7 +1996,7 @@ const SalesVoucher: React.FC = () => {
             if (bRate > 0) baseRate = bRate;
           }
         }
-        const newRate = applyProfit(baseRate, mrp);
+        const newRate = applyProfit(baseRate, mrp, entry.itemId);
 
         if (newRate === entry.rate) return entry;
 
@@ -1925,6 +2014,9 @@ const SalesVoucher: React.FC = () => {
     pricingRule.value,
     profitConfig.method,
     profitConfig.customerType,
+    defaultProfitConfig,
+    stockItems,
+    stockCategories,
   ]);
 
   const populateItemEntry = useCallback(
@@ -2005,7 +2097,7 @@ const SalesVoucher: React.FC = () => {
         }
       }
 
-      const newRate = applyProfit(initialRate, itemMrp);
+      const newRate = applyProfit(initialRate, itemMrp, value);
 
       let totalGst = 0;
       if (statesMatch) {
@@ -2254,8 +2346,8 @@ const SalesVoucher: React.FC = () => {
         const baseRate =
           bRate > 0 ? bRate : batchMrp > 0 ? batchMrp : Number(entry.rate || 0);
 
-        // ✅ profit apply karo
-        const finalRate = applyProfit(baseRate, batchMrp);
+        // ✅ profit apply karo (item > category > default)
+        const finalRate = applyProfit(baseRate, batchMrp, entry.itemId);
 
         updatedEntries[index] = {
           ...entry,
@@ -2274,6 +2366,7 @@ const SalesVoucher: React.FC = () => {
 
       // 3️⃣ QUANTITY UPDATE
       if (name === "quantity") {
+        if (value.includes(".") && (value.split(".")[1] || "").length > 2) return;
         const item = stockItems.find((i: any) => String(i.id) === String(entry.itemId));
         if (item) {
           const itemUnit = unitss.find((u: any) => u.symbol === item.unit || u.name === item.unit || String(u.id) === String(item.unit));
@@ -2337,6 +2430,7 @@ const SalesVoucher: React.FC = () => {
 
       // 4️⃣ Rate / Discount / Profit
       if (["rate", "discount", "profit"].includes(name)) {
+        if (value.includes(".") && (value.split(".")[1] || "").length > 2) return;
         // Discount/Profit: apply immediately
         if (name === "discount" || name === "profit") {
           updatedEntries[index][name] = Number(value) || 0;
@@ -2388,17 +2482,8 @@ const SalesVoucher: React.FC = () => {
 
             const rateToUse = rawRate;
 
-            if (
-              pricingRule.method === "profit_percentage" &&
-              Number(pricingRule.value) > 0
-            ) {
-              const adjusted = Number(
-                (
-                  rateToUse +
-                  (rateToUse * Number(pricingRule.value)) / 100
-                ).toFixed(2)
-              );
-              target.rate = adjusted;
+            if (profitConfig.method === "profit_percentage") {
+              target.rate = applyProfit(rateToUse, 0, target.itemId);
             } else {
               target.rate = rateToUse;
             }
@@ -2457,6 +2542,7 @@ const SalesVoucher: React.FC = () => {
       }
     }
 
+    if (type === "number" && value.includes(".") && (value.split(".")[1] || "").length > 2) return;
     updatedEntries[index] = {
       ...updatedEntries[index],
       [name]: type === "number" ? Number(value) || 0 : value,
@@ -4360,13 +4446,13 @@ const SalesVoucher: React.FC = () => {
                                         className="px-1 py-2 text-center text-xs align-top pt-3 font-medium truncate"
                                         title={entry.sgstLedgerId ? getLedgerNameById(entry.sgstLedgerId) : undefined}
                                       >
-                                        {`${Number(entry.sgstRate || 0)}%`}
+                                        {`${Number(Number(entry.sgstRate || 0).toFixed(2))}%`}
                                       </td>
                                       <td
                                         className="px-1 py-2 text-center text-xs align-top pt-3 font-medium truncate"
                                         title={entry.cgstLedgerId ? getLedgerNameById(entry.cgstLedgerId) : undefined}
                                       >
-                                        {`${Number(entry.cgstRate || 0)}%`}
+                                        {`${Number(Number(entry.cgstRate || 0).toFixed(2))}%`}
                                       </td>
                                     </>
                                   );
@@ -4376,7 +4462,7 @@ const SalesVoucher: React.FC = () => {
                                       className="px-1 py-2 text-center text-xs align-top pt-3 font-medium truncate"
                                       title={entry.igstLedgerId ? getLedgerNameById(entry.igstLedgerId) : undefined}
                                     >
-                                      {`${Number(entry.igstRate || 0)}%`}
+                                      {`${Number(Number(entry.igstRate || 0).toFixed(2))}%`}
                                     </td>
                                   );
                                 }
@@ -4384,7 +4470,7 @@ const SalesVoucher: React.FC = () => {
 
                             {/* AMOUNT */}
                             <td className="px-1 py-2 text-center min-w-[75px] font-medium text-xs align-top">
-                              {Number(entry.amount ?? 0).toLocaleString()}
+                              {Number(entry.amount ?? 0).toFixed(2)}
                             </td>
 
                             {/* DISCOUNT */}
@@ -4556,7 +4642,7 @@ const SalesVoucher: React.FC = () => {
                                 Taxable Value:
                               </td>
                               <td className="px-4 py-2 text-right">
-                                ₹{subtotal.toLocaleString()}
+                                ₹{Number(subtotal).toFixed(2)}
                               </td>
                             </tr>
 
@@ -4685,6 +4771,7 @@ const SalesVoucher: React.FC = () => {
                                       value={formData.discountPercent ?? ""}
                                       onChange={(e) => {
                                         const val = e.target.value;
+                                        if (val.includes(".") && (val.split(".")[1] || "").length > 2) return;
                                         if (val === "") {
                                           setFormData((prev) => ({
                                             ...prev,
@@ -4754,6 +4841,7 @@ const SalesVoucher: React.FC = () => {
                                     }
                                     onChange={(e) => {
                                       const val = e.target.value;
+                                      if (val.includes(".") && (val.split(".")[1] || "").length > 2) return;
                                       if (val === "") {
                                         setFormData((prev) => ({
                                           ...prev,

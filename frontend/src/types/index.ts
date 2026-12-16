@@ -483,6 +483,9 @@ export type StockCategory = {
   name: string;
   parent: string;
   description: string;
+  parent_id?: string;
+  wholesale_profit?: number | string | null;
+  retailer_profit?: number | string | null;
 };
 
 export type GstClassification = {

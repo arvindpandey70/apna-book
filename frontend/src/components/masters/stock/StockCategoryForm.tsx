@@ -32,6 +32,8 @@ const StockCategoryForm: React.FC = () => {
     name: "",
     parent: "",
     description: "",
+    wholesale_profit: "",
+    retailer_profit: "",
   };
 
   const [formData, setFormData] = useState<StockCategory>(
@@ -88,6 +90,16 @@ const StockCategoryForm: React.FC = () => {
             name: data.data.name || "",
             parent: data.data.parent || "",
             description: data.data.description || "",
+            wholesale_profit:
+              data.data.wholesale_profit !== null &&
+              data.data.wholesale_profit !== undefined
+                ? String(data.data.wholesale_profit)
+                : "",
+            retailer_profit:
+              data.data.retailer_profit !== null &&
+              data.data.retailer_profit !== undefined
+                ? String(data.data.retailer_profit)
+                : "",
           });
         } else {
           Swal.fire(

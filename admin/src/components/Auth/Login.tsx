@@ -1,6 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useAdmin } from '../../hooks/useAdmin';
-import { gsap } from 'gsap';
 import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import AuthFrame from './AuthFrame';
 import { useNavigate } from 'react-router-dom';
@@ -18,23 +17,6 @@ const Login: React.FC = () => {
     password: '',
     rememberMe: false
   });
-  const containerRef = useRef<HTMLDivElement>(null);
-  const formRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const tl = gsap.timeline();
-
-    tl.fromTo(containerRef.current,
-      { opacity: 0 },
-      { opacity: 1, duration: 0.5, ease: "power2.out" }
-    );
-
-    tl.fromTo(formRef.current,
-      { y: 30, opacity: 0 },
-      { y: 0, opacity: 1, duration: 0.4, ease: "power2.out" }
-    );
-  }, []);
-
   const navigate = useNavigate();
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -72,12 +54,12 @@ const Login: React.FC = () => {
     'h-12 w-full rounded-xl border border-[#e1e6f2] bg-[#f7f8fc] pl-11 pr-11 text-sm text-[#10182c] outline-none transition placeholder:text-[#8b97b0] focus:border-[#3f4fe0] focus:bg-white focus:ring-4 focus:ring-[#3f4fe0]/10';
 
   return (
-    <div ref={containerRef}>
+    <div className="page-enter">
       <AuthFrame
         title={isLogin ? 'Welcome back' : 'Create account'}
         subtitle={isLogin ? 'Sign in to the ApnaBook admin desk.' : 'Set up a new admin account.'}
       >
-        <div ref={formRef}>
+        <div>
           <form onSubmit={handleSubmit} className="space-y-4">
             {errors.submit && (
               <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">

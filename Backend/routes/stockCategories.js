@@ -2,6 +2,40 @@ const express = require("express");
 const router = express.Router();
 const db = require("../db");
 
+const ensureProfitColumns = async () => {
+  try {
+    const ensureColumn = async (column, definition) => {
+      const [rows] = await db.query(
+        `
+        SELECT COUNT(*) AS count
+        FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = 'stock_categories'
+          AND COLUMN_NAME = ?
+        `,
+        [column]
+      );
+      if (rows[0].count === 0) {
+        await db.query(
+          `ALTER TABLE stock_categories ADD COLUMN ${column} ${definition}`
+        );
+      }
+    };
+    await ensureColumn("wholesale_profit", "DECIMAL(10,2) NULL");
+    await ensureColumn("retailer_profit", "DECIMAL(10,2) NULL");
+  } catch (err) {
+    console.error("stock_categories profit column migration error:", err);
+  }
+};
+
+ensureProfitColumns();
+
+const parseNullableProfit = (v) => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
 // GET all stock categories scoped to tenant+role
 router.get("/", async (req, res) => {
   const { company_id, owner_type, owner_id } = req.query;
@@ -11,6 +45,7 @@ router.get("/", async (req, res) => {
       .json({ message: "company_id, owner_type, and owner_id are required" });
   }
   try {
+    await ensureProfitColumns();
     const [rows] = await db.execute(
       "SELECT * FROM stock_categories WHERE company_id = ? AND owner_type = ? AND owner_id = ? ORDER BY name",
       [company_id, owner_type, owner_id]
@@ -36,6 +71,7 @@ router.get("/:id", async (req, res) => {
   }
 
   try {
+    await ensureProfitColumns();
     const [rows] = await db.execute(
       "SELECT * FROM stock_categories WHERE id = ? AND owner_type = ? AND owner_id = ?",
       [id, owner_type, owner_id]
@@ -70,6 +106,8 @@ router.post("/", async (req, res) => {
     name,
     parent,
     description,
+    wholesale_profit,
+    retailer_profit,
     ownerType,
     ownerId,
     companyId,
@@ -86,15 +124,18 @@ router.post("/", async (req, res) => {
   }
 
   try {
+    await ensureProfitColumns();
     await db.execute(
       `INSERT INTO stock_categories 
-        (id, name, parent, description, company_id, owner_type, owner_id) 
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        (id, name, parent, description, wholesale_profit, retailer_profit, company_id, owner_type, owner_id) 
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         name,
         parent || null,
         description || null,
+        parseNullableProfit(wholesale_profit),
+        parseNullableProfit(retailer_profit),
         finalCompanyId,
         ownerType,
         ownerId,
@@ -117,16 +158,36 @@ router.post("/", async (req, res) => {
 
 // UPDATE stock category (scoped)
 router.put("/:id", async (req, res) => {
-  const { name, parent, description, ownerType, ownerId } = req.body;
+  const {
+    name,
+    parent,
+    description,
+    wholesale_profit,
+    retailer_profit,
+    ownerType,
+    ownerId,
+  } = req.body;
 
   if (!ownerType || !ownerId) {
     return res.status(400).json({ success: false, message: "ownerType and ownerId are required" });
   }
 
   try {
+    await ensureProfitColumns();
     const [result] = await db.execute(
-      "UPDATE stock_categories SET name = ?, parent = ?, description = ? WHERE id = ? AND owner_type = ? AND owner_id = ?",
-      [name, parent || null, description || null, req.params.id, ownerType, ownerId]
+      `UPDATE stock_categories
+       SET name = ?, parent = ?, description = ?, wholesale_profit = ?, retailer_profit = ?
+       WHERE id = ? AND owner_type = ? AND owner_id = ?`,
+      [
+        name,
+        parent || null,
+        description || null,
+        parseNullableProfit(wholesale_profit),
+        parseNullableProfit(retailer_profit),
+        req.params.id,
+        ownerType,
+        ownerId,
+      ]
     );
 
     if (result.affectedRows === 0) {
