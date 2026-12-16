@@ -189,6 +189,99 @@ export const getBusinessTypeSuggestion = (gstNumber: string): string => {
   }
 };
 
+/**
+ * Lowercase and strip spaces/punctuation so "R K", "R.K", "RK" compare equal.
+ */
+export const normalizeLedgerSearchText = (value: string): string =>
+  String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+
+const editDistance = (a: string, b: string): number => {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+
+  const rows = a.length + 1;
+  const cols = b.length + 1;
+  const prev = new Array<number>(cols);
+  const curr = new Array<number>(cols);
+
+  for (let j = 0; j < cols; j++) prev[j] = j;
+
+  for (let i = 1; i < rows; i++) {
+    curr[0] = i;
+    for (let j = 1; j < cols; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    for (let j = 0; j < cols; j++) prev[j] = curr[j];
+  }
+
+  return prev[b.length];
+};
+
+const maxTypoDistance = (tokenLength: number): number => {
+  if (tokenLength >= 8) return 2;
+  if (tokenLength >= 4) return 1;
+  return 0;
+};
+
+const tokenMatchesCompact = (compactText: string, compactToken: string): boolean => {
+  if (!compactToken) return true;
+  if (compactText.includes(compactToken)) return true;
+
+  const allowed = maxTypoDistance(compactToken.length);
+  if (!allowed || compactText.length < compactToken.length - allowed) return false;
+
+  // Compare against same-length / near-length windows for light typo tolerance
+  const minLen = Math.max(1, compactToken.length - allowed);
+  const maxLen = compactToken.length + allowed;
+
+  for (let len = minLen; len <= maxLen; len++) {
+    for (let i = 0; i + len <= compactText.length; i++) {
+      if (editDistance(compactText.slice(i, i + len), compactToken) <= allowed) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+};
+
+/**
+ * Flexible ledger name/alias match for search boxes.
+ * Handles case, spaces ("RK" vs "R K"), punctuation ("R.K."), and light typos.
+ */
+export const matchesLedgerSearch = (
+  text: string | null | undefined,
+  searchTerm: string
+): boolean => {
+  const term = String(searchTerm || "").trim();
+  if (!term) return true;
+  if (!text) return false;
+
+  const rawLower = String(text).toLowerCase();
+  const termLower = term.toLowerCase();
+
+  if (rawLower.includes(termLower)) return true;
+
+  const compactText = normalizeLedgerSearchText(text);
+  const compactTerm = normalizeLedgerSearchText(term);
+  if (compactTerm && compactText.includes(compactTerm)) return true;
+
+  const tokens = termLower.split(/\s+/).filter(Boolean);
+  if (tokens.length <= 1) {
+    return tokenMatchesCompact(compactText, compactTerm);
+  }
+
+  return tokens.every((token) => {
+    if (rawLower.includes(token)) return true;
+    const compactToken = normalizeLedgerSearchText(token);
+    return tokenMatchesCompact(compactText, compactToken);
+  });
+};
+
 export default {
   validateGSTIN,
   categorizeLedgers,
@@ -196,6 +289,8 @@ export default {
   getGSTStateCode,
   extractStateCode,
   formatGSTNumber,
-  getBusinessTypeSuggestion
+  getBusinessTypeSuggestion,
+  normalizeLedgerSearchText,
+  matchesLedgerSearch,
 };
 

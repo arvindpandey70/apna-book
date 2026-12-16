@@ -24,6 +24,7 @@ import domtoimage from "dom-to-image-more";
 import { jsPDF } from "jspdf";
 import PeriodFilter from "../common/PeriodFilter";
 import { getSettlementPeriodLabel } from "../../utils/settlementPeriod";
+import { matchesLedgerSearch } from "../../utils/ledgerUtils";
 import Swal from "sweetalert2";
 
 interface DayBookEntry {
@@ -283,7 +284,7 @@ const LedgerReport: React.FC = () => {
     };
   }, [selectedLedgerObj]);
 
-  // Dynamic filter for ledgers
+  // Dynamic filter for ledgers (spaces/punct/typos tolerant: "RK construction" → "R K Construction")
   const filteredLedgers = useMemo(() => {
     if (!ledgerSearchTerm) return ledgers;
 
@@ -294,10 +295,10 @@ const LedgerReport: React.FC = () => {
       return ledgers;
     }
 
-    const term = ledgerSearchTerm.toLowerCase().trim();
+    const term = ledgerSearchTerm.trim();
     return ledgers.filter((l) => {
-      const nameMatch = l.name ? l.name.toLowerCase().includes(term) : false;
-      const aliasMatch = (l as any).alias ? (l as any).alias.toLowerCase().includes(term) : false;
+      const nameMatch = matchesLedgerSearch(l.name, term);
+      const aliasMatch = matchesLedgerSearch((l as any).alias, term);
       return nameMatch || aliasMatch;
     });
   }, [ledgers, ledgerSearchTerm, selectedLedgerObj]);
