@@ -2156,6 +2156,7 @@ const PurchaseVoucher: React.FC = () => {
             : prev.entries,
       }));
     } else {
+      if (name === "discountAmount" && value.includes(".") && (value.split(".")[1] || "").length > 2) return;
       setFormData((prev) => ({ ...prev, [name]: value }));
     }
     setErrors((prev) => ({ ...prev, [name]: "" }));
@@ -2545,6 +2546,7 @@ const PurchaseVoucher: React.FC = () => {
 
       // 3️⃣ QUANTITY / RATE / AMOUNT CHANGE
       if (["quantity", "rate", "amount"].includes(name)) {
+        if (value.includes(".") && (value.split(".")[1] || "").length > 2) return;
         if (name === "quantity") {
           const item = stockItems.find((i: any) => String(i.id) === String(entry.itemId));
           if (item) {
@@ -2590,7 +2592,7 @@ const PurchaseVoucher: React.FC = () => {
 
         // Logic: if user enters amount but not rate, calculate rate
         if (name === "amount" && newQty > 0) {
-          newRate = newAmount / newQty;
+          newRate = Number((newAmount / newQty).toFixed(2));
         }
 
         const currentEntryForGst = { ...entry, [name]: newVal };
@@ -2624,12 +2626,12 @@ const PurchaseVoucher: React.FC = () => {
         updatedEntries[index] = {
           ...entry,
           quantity: newQty,
-          rate: calculated.rate,
-          amount: name === "amount" ? newAmount : calculated.amount,
+          rate: Number(Number(calculated.rate).toFixed(2)),
+          amount: name === "amount" ? Number(Number(newAmount).toFixed(2)) : calculated.amount,
           gstRate: gst,
-          cgstRate: calculated.cgstRate,
-          sgstRate: calculated.sgstRate,
-          igstRate: calculated.igstRate,
+          cgstRate: Number(Number(calculated.cgstRate).toFixed(2)),
+          sgstRate: Number(Number(calculated.sgstRate).toFixed(2)),
+          igstRate: Number(Number(calculated.igstRate).toFixed(2)),
           cgstLedgerId,
           sgstLedgerId,
           gstLedgerId,
@@ -2663,6 +2665,7 @@ const PurchaseVoucher: React.FC = () => {
           igstRate: undefined,
         };
       } else if (name === "amount") {
+        if (value.includes(".") && (value.split(".")[1] || "").length > 2) return;
         updatedEntries[index] = {
           ...entry,
           amount: value === "" ? "" : (value.includes(".") ? value : (isNaN(Number(value)) ? value : Number(value))),
@@ -4785,7 +4788,7 @@ const PurchaseVoucher: React.FC = () => {
                                     r = r / 2;
                                   }
                                   if (!r) r = resolveEntryGstRate(entry, ledgers, stockItems) / 2;
-                                  return r || extractGstPercent(getLedgerNameById(entry.sgstLedgerId, ledgers));
+                                  return Number((r || extractGstPercent(getLedgerNameById(entry.sgstLedgerId, ledgers))).toFixed(2));
                                 })()}%
                               </td>
 
@@ -4796,7 +4799,7 @@ const PurchaseVoucher: React.FC = () => {
                                     r = r / 2;
                                   }
                                   if (!r) r = resolveEntryGstRate(entry, ledgers, stockItems) / 2;
-                                  return r || extractGstPercent(getLedgerNameById(entry.cgstLedgerId, ledgers));
+                                  return Number((r || extractGstPercent(getLedgerNameById(entry.cgstLedgerId, ledgers))).toFixed(2));
                                 })()}%
                               </td>
                             </>
@@ -4807,7 +4810,7 @@ const PurchaseVoucher: React.FC = () => {
                             <td className="px-1 py-2 text-xs text-center align-top">
                               {(() => {
                                 const r = entry.igstRate ?? resolveEntryGstRate(entry, ledgers, stockItems);
-                                return r || extractGstPercent(getLedgerNameById(entry.gstLedgerId, ledgers));
+                                return Number((r || extractGstPercent(getLedgerNameById(entry.gstLedgerId, ledgers))).toFixed(2));
                               })()}%
                             </td>
                           )}
@@ -4924,7 +4927,7 @@ const PurchaseVoucher: React.FC = () => {
                             </td>
 
                             <td className="px-4 py-2 text-right">
-                              {subtotal.toLocaleString()}
+                              {Number(subtotal).toFixed(2)}
                             </td>
 
                             <td colSpan={colSpanAfterAmount}></td>
@@ -4967,7 +4970,7 @@ const PurchaseVoucher: React.FC = () => {
 
                               {/* Amount */}
                               <td className="px-4 py-2 text-right font-bold">
-                                {tdsAmount.toLocaleString()}
+                                {Number(tdsAmount).toFixed(2)}
                               </td>
 
                               {/* Empty Space */}
@@ -4992,7 +4995,7 @@ const PurchaseVoucher: React.FC = () => {
                                 </td>
 
                                 <td className="px-4 py-2 text-right">
-                                  {sgstTotal.toLocaleString()}
+                                  {Number(sgstTotal).toFixed(2)}
                                 </td>
 
                                 <td colSpan={colSpanAfterAmount}></td>
@@ -5009,7 +5012,7 @@ const PurchaseVoucher: React.FC = () => {
                                 </td>
 
                                 <td className="px-4 py-2 text-right">
-                                  {cgstTotal.toLocaleString()}
+                                  {Number(cgstTotal).toFixed(2)}
                                 </td>
 
                                 <td colSpan={colSpanAfterAmount}></td>
@@ -5027,7 +5030,7 @@ const PurchaseVoucher: React.FC = () => {
                               </td>
 
                               <td className="px-4 py-2 text-right">
-                                {igstTotal.toLocaleString()}
+                                {Number(igstTotal).toFixed(2)}
                               </td>
 
                               <td colSpan={colSpanAfterAmount}></td>
@@ -5090,7 +5093,7 @@ const PurchaseVoucher: React.FC = () => {
                             </td>
 
                             <td className="px-4 py-2 text-right font-bold text-green-600">
-                              {total.toLocaleString()}
+                              {Number(total).toFixed(2)}
                             </td>
 
                             <td colSpan={colSpanAfterAmount}></td>

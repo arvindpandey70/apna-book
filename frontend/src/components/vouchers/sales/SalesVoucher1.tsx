@@ -1860,7 +1860,7 @@ const SalesVoucher: React.FC = () => {
     const profit = Number(ent.profit || 0);
 
     // ✅ GROSS amount (Qty * Rate) + Profit
-    return qty * rate + profit;
+    return Number((qty * rate + profit).toFixed(2));
   };
 
   useEffect(() => {
@@ -2274,6 +2274,7 @@ const SalesVoucher: React.FC = () => {
 
       // 3️⃣ QUANTITY UPDATE
       if (name === "quantity") {
+        if (value.includes(".") && (value.split(".")[1] || "").length > 2) return;
         const item = stockItems.find((i: any) => String(i.id) === String(entry.itemId));
         if (item) {
           const itemUnit = unitss.find((u: any) => u.symbol === item.unit || u.name === item.unit || String(u.id) === String(item.unit));
@@ -2337,6 +2338,7 @@ const SalesVoucher: React.FC = () => {
 
       // 4️⃣ Rate / Discount / Profit
       if (["rate", "discount", "profit"].includes(name)) {
+        if (value.includes(".") && (value.split(".")[1] || "").length > 2) return;
         // Discount/Profit: apply immediately
         if (name === "discount" || name === "profit") {
           updatedEntries[index][name] = Number(value) || 0;
@@ -2457,6 +2459,7 @@ const SalesVoucher: React.FC = () => {
       }
     }
 
+    if (type === "number" && value.includes(".") && (value.split(".")[1] || "").length > 2) return;
     updatedEntries[index] = {
       ...updatedEntries[index],
       [name]: type === "number" ? Number(value) || 0 : value,
@@ -4360,13 +4363,13 @@ const SalesVoucher: React.FC = () => {
                                         className="px-1 py-2 text-center text-xs align-top pt-3 font-medium truncate"
                                         title={entry.sgstLedgerId ? getLedgerNameById(entry.sgstLedgerId) : undefined}
                                       >
-                                        {`${Number(entry.sgstRate || 0)}%`}
+                                        {`${Number(Number(entry.sgstRate || 0).toFixed(2))}%`}
                                       </td>
                                       <td
                                         className="px-1 py-2 text-center text-xs align-top pt-3 font-medium truncate"
                                         title={entry.cgstLedgerId ? getLedgerNameById(entry.cgstLedgerId) : undefined}
                                       >
-                                        {`${Number(entry.cgstRate || 0)}%`}
+                                        {`${Number(Number(entry.cgstRate || 0).toFixed(2))}%`}
                                       </td>
                                     </>
                                   );
@@ -4376,7 +4379,7 @@ const SalesVoucher: React.FC = () => {
                                       className="px-1 py-2 text-center text-xs align-top pt-3 font-medium truncate"
                                       title={entry.igstLedgerId ? getLedgerNameById(entry.igstLedgerId) : undefined}
                                     >
-                                      {`${Number(entry.igstRate || 0)}%`}
+                                      {`${Number(Number(entry.igstRate || 0).toFixed(2))}%`}
                                     </td>
                                   );
                                 }
@@ -4384,7 +4387,7 @@ const SalesVoucher: React.FC = () => {
 
                             {/* AMOUNT */}
                             <td className="px-1 py-2 text-center min-w-[75px] font-medium text-xs align-top">
-                              {Number(entry.amount ?? 0).toLocaleString()}
+                              {Number(entry.amount ?? 0).toFixed(2)}
                             </td>
 
                             {/* DISCOUNT */}
@@ -4556,7 +4559,7 @@ const SalesVoucher: React.FC = () => {
                                 Taxable Value:
                               </td>
                               <td className="px-4 py-2 text-right">
-                                ₹{subtotal.toLocaleString()}
+                                ₹{Number(subtotal).toFixed(2)}
                               </td>
                             </tr>
 
@@ -4685,6 +4688,7 @@ const SalesVoucher: React.FC = () => {
                                       value={formData.discountPercent ?? ""}
                                       onChange={(e) => {
                                         const val = e.target.value;
+                                        if (val.includes(".") && (val.split(".")[1] || "").length > 2) return;
                                         if (val === "") {
                                           setFormData((prev) => ({
                                             ...prev,
@@ -4754,6 +4758,7 @@ const SalesVoucher: React.FC = () => {
                                     }
                                     onChange={(e) => {
                                       const val = e.target.value;
+                                      if (val.includes(".") && (val.split(".")[1] || "").length > 2) return;
                                       if (val === "") {
                                         setFormData((prev) => ({
                                           ...prev,
