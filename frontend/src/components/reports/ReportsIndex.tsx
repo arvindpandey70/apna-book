@@ -57,7 +57,7 @@ const ReportsIndex: React.FC = () => {
         { icon: <FileText size={20} />, name: 'Account Summary', path: '/app/reports/account-summary' },
         { icon: <ShieldCheck size={20} />, name: 'Books vs ATS 168', path: '/app/reports/books-vs-ats-168', isPending: false },
         { icon: <FileText size={20} />, name: 'Books vs AIS', path: '/app/reports/books-vs-ais', isPending: false },
-        { icon: <BookCopy size={20} />, name: 'Books Status', path: '/app/reports/books-status', isPending: true },
+        { icon: <BookCopy size={20} />, name: 'Books Status', path: '/app/reports/books-status', isPending: false },
         { icon: <FileText size={20} />, name: 'Income and Expenditure', path: '/app/reports/income-expenditure', isPending: false },
         { icon: <FileText size={20} />, name: 'Capital Account', path: '/app/reports/capital-account' },
         { icon: <BarChart2 size={20} />, name: 'GST Assessment', path: '/app/reports/gst-analysis' },
@@ -65,7 +65,7 @@ const ReportsIndex: React.FC = () => {
         { icon: <FileText size={20} />, name: 'Tax Status', path: '/app/reports/tax-status', isPending: false },
         { icon: <BarChart2 size={20} />, name: 'Financial Analysis', path: '/app/reports/financial-analysis', isPending: true },
         { icon: <TrendingUp size={20} />, name: 'Ratio Analysis', path: '/app/reports/ratio-analysis' },
-        { icon: <Activity size={20} />, name: 'Financial Changes', path: '/app/reports/financial-changes', isPending: true },
+        { icon: <Activity size={20} />, name: 'Financial Changes', path: '/app/reports/financial-changes' },
         { icon: <PackageX size={20} />, name: 'Dead Stock Report', path: '/app/reports/ded-stock', isPending: false, isRed: false }
       ]
     },

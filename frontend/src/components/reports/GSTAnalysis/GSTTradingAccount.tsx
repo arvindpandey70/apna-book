@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { TrendingUp, ArrowDownRight, ArrowUpRight, Layers, ListTree, RefreshCw, AlertCircle } from "lucide-react";
+import { TrendingUp, ArrowDownRight, ArrowUpRight, Layers, ListTree, RefreshCw, AlertCircle, Calculator } from "lucide-react";
 
 export interface TradingRow {
   gstRate: number;
@@ -143,6 +143,21 @@ const GSTTradingAccount: React.FC = () => {
   const totalCreditSide = totalGrossProfit >= 0 ? totalCreditBeforeBalancing : totalCreditBeforeBalancing + Math.abs(totalGrossProfit);
 
   const isBalanced = Math.abs(totalDebitSide - totalCreditSide) < 0.05;
+
+  // GST Liability base = Direct Expenses + Gross Profit (overall)
+  // Then each Particulars GST % → that % of the base total
+  const liabilityCombinedTotal = useMemo(
+    () => Number((totalDirectExpense + totalGrossProfit).toFixed(2)),
+    [totalDirectExpense, totalGrossProfit]
+  );
+
+  const gstLiabilityPercentRows = useMemo(() => {
+    return data.map((row) => {
+      const gstRate = Number(row.gstRate || 0);
+      const amount = Number(((liabilityCombinedTotal * gstRate) / 100).toFixed(2));
+      return { gstRate, amount };
+    });
+  }, [data, liabilityCombinedTotal]);
 
   const tdClass = "py-3 px-4 border border-gray-200 text-left";
   const tdCenterClass = "py-3 px-4 border border-gray-200 text-center font-mono";
@@ -567,6 +582,78 @@ const GSTTradingAccount: React.FC = () => {
             </div>
           </>
         )}
+      </div>
+
+      {/* GST Liability Calculation — total base, then each Particulars % of that total */}
+      <div className="border-t border-gray-200">
+        <div className="bg-gradient-to-r from-slate-700 to-slate-800 px-6 py-4 text-white flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-white/10 rounded-lg">
+              <Calculator size={20} className="text-amber-300" />
+            </div>
+            <div>
+              <h3 className="text-lg font-bold tracking-tight">GST Liability Calculation</h3>
+              <p className="text-xs text-slate-300">Direct Expenses + Gross Profit</p>
+            </div>
+          </div>
+          <div className="text-right">
+            <p className="text-[11px] uppercase tracking-wide text-slate-300">Total</p>
+            <p
+              className={`text-xl font-bold font-mono ${
+                liabilityCombinedTotal >= 0 ? "text-amber-300" : "text-red-300"
+              }`}
+            >
+              {formatINR(liabilityCombinedTotal)}
+            </p>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto p-6 pt-4">
+          <table className="w-full border-collapse border border-gray-200 text-sm">
+            <thead>
+              <tr className="bg-gray-100 text-gray-800 font-bold border-b border-gray-200">
+                <th className="py-4 px-4 text-left border border-gray-200 min-w-[240px]">
+                  Particulars
+                </th>
+                {gstLiabilityPercentRows.map((row) => (
+                  <th
+                    key={row.gstRate}
+                    className="py-4 px-3 text-center border border-gray-200 min-w-[110px]"
+                  >
+                    {row.gstRate}%
+                  </th>
+                ))}
+                <th className="py-4 px-4 text-right border border-gray-200 min-w-[140px] bg-gray-200 text-gray-900 font-bold">
+                  Total
+                </th>
+              </tr>
+            </thead>
+            <tbody className="text-gray-700 font-medium">
+              <tr className="hover:bg-gray-50/80 transition-colors">
+                <td className={tdClass}>GST Liability (% of Total)</td>
+                {gstLiabilityPercentRows.map((row) => (
+                  <td
+                    key={`pct-${row.gstRate}`}
+                    className={`${tdCenterClass} font-semibold ${
+                      row.amount >= 0 ? "text-gray-900" : "text-red-600"
+                    }`}
+                  >
+                    {formatINR(row.amount)}
+                  </td>
+                ))}
+                <td
+                  className={`${tdTotalClass} ${
+                    liabilityCombinedTotal >= 0 ? "text-slate-900" : "text-red-600"
+                  }`}
+                >
+                  {formatINR(
+                    gstLiabilityPercentRows.reduce((sum, r) => sum + r.amount, 0)
+                  )}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
     </div>
