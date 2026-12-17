@@ -171,6 +171,7 @@ const BooksVs2bReport = lazy(() => import("./components/reports/BooksVs2bReport"
 const BooksVsGstr1Report = lazy(() => import("./components/reports/BooksVsGstr1Report"));
 const BooksVsGstr3bReport = lazy(() => import("./components/reports/BooksVsGstr3bReport"));
 const BooksVsAisReport = lazy(() => import("./components/reports/BooksVsAisReport"));
+const BooksComparisonSummary = lazy(() => import("./components/reports/BooksComparisonSummary"));
 const RCMReport = lazy(() => import("./components/reports/RCMReport"));
 const ReceiptPaymentAccount = lazy(() => import("./components/reports/ReceiptPaymentAccount"));
 const IncomeExpenditure = lazy(() => import("./components/reports/IncomeExpenditure"));
@@ -2084,6 +2085,16 @@ function App() {
                   }
                 />
                 <Route
+                  path="reports/books-comparison"
+                  element={
+                    <RequireCompany>
+                      <RequireSubscription>
+                        <BooksComparisonSummary />
+                      </RequireSubscription>
+                    </RequireCompany>
+                  }
+                />
+                <Route
                   path="reports/books-vs-gstr1"
                   element={
                     <RequireCompany>
@@ -2208,7 +2219,7 @@ function App() {
                   element={
                     <RequireCompany>
                       <RequireSubscription>
-                        <ReportComingSoon title="Books Status" category="Accounting Reports" />
+                        <BooksComparisonSummary />
                       </RequireSubscription>
                     </RequireCompany>
                   }
