@@ -139,6 +139,7 @@ const CashFlow = lazy(() => import("./components/reports/CashFlow"));
 const CashFlowSummary = lazy(() => import("./components/reports/CashFlowSummary"));
 const GroupCashFlow = lazy(() => import("./components/reports/GroupCashFlow"));
 const FundFlow = lazy(() => import("./components/reports/FundFlow"));
+const FinancialChanges = lazy(() => import("./components/reports/FinancialChanges"));
 const RatioAnalysis = lazy(() => import("./components/reports/RatioAnalysis"));
 const LedgerVouchers = lazy(() => import("./components/reports/LedgerVouchers"));
 const VoucherView = lazy(() => import("./components/vouchers/view/VoucherView"));
@@ -2237,7 +2238,7 @@ function App() {
                   element={
                     <RequireCompany>
                       <RequireSubscription>
-                        <ReportComingSoon title="Financial Changes" category="Accounting Reports" />
+                        <FinancialChanges />
                       </RequireSubscription>
                     </RequireCompany>
                   }

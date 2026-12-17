@@ -298,6 +298,9 @@ app.use("/api/", dashboard);
 const fundflow = require("./routes/fundflow");
 app.use("/api/fund-flow", fundflow);
 
+const financialChanges = require("./routes/financialChanges");
+app.use("/api/financial-changes", financialChanges);
+
 const salesreport = require("./routes/sales-report");
 app.use("/api/sales-report", salesreport);
 
