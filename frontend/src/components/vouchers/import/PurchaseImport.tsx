@@ -2032,8 +2032,8 @@ const PurchaseImport: React.FC = () => {
             });
 
             const example2A: Record<string, string | number> = {
-                "GSTIN of supplier": "20AABCM4621M1ZR",
-                "SupplierName": "MONGIA STEEL LIMITED",
+                "GSTIN of supplier": "20ABCDE1234F1Z5",
+                "SupplierName": "SAMPLE SUPPLIER PVT LTD",
                 "Invoice number": "EXAMPLE-001",
                 "Invoice Date": "2026-11-19",
                 "Place of supply": "Jharkhand",
@@ -2099,13 +2099,13 @@ const PurchaseImport: React.FC = () => {
                 "sgst14%": (rowNumber) => blankOr("28% intra state purchase", rowNumber, `${colLetter("28% intra state purchase")}${rowNumber}*14%`),
             };
             const example: Record<string, string | number> = {
-                "GSTIN of supplier": "20AABCM4621M1ZR",
-                "SupplierName": "MONGIA STEEL LIMITED",
+                "GSTIN of supplier": "20ABCDE1234F1Z5",
+                "SupplierName": "SAMPLE SUPPLIER PVT LTD",
                 "Invoice number": "EXAMPLE-001",
                 "Invoice Date": "2026-11-19",
                 "Place of supply": "Jharkhand",
                 "Supply Attract Reverse Charge": "N",
-                ...(mode === "Item Invoice" ? { "Item Name": "MS Plate", "Quantity": 1, "Rate": 10000 } : {}),
+                ...(mode === "Item Invoice" ? { "Item Name": "Sample Item", "Quantity": 1, "Rate": 10000 } : {}),
                 "18% intra state purchase": 10000,
             };
             const exampleFormulaValue: Record<string, number> = {
@@ -2978,8 +2978,8 @@ const PurchaseImport: React.FC = () => {
                                         <tr>
                                             {ACCOUNTING_2A_HEADERS.map((header) => {
                                                 const sampleValues: Record<string, string> = {
-                                                    "GSTIN of supplier": "20AABCM4621M1ZR",
-                                                    "SupplierName": "MONGIA STEEL LIMITED",
+                                                    "GSTIN of supplier": "20ABCDE1234F1Z5",
+                                                    "SupplierName": "SAMPLE SUPPLIER PVT LTD",
                                                     "Invoice number": "EXAMPLE-001",
                                                     "Invoice Date": "2026-11-19",
                                                     "Invoice Value (₹)": "11800",
@@ -3031,8 +3031,8 @@ const PurchaseImport: React.FC = () => {
                                         <tr>
                                             {ACCOUNTING_HEADERS.filter(Boolean).map((header) => {
                                                 const sampleValues: Record<string, string> = {
-                                                    "GSTIN of supplier": "20AABCM4621M1ZR",
-                                                    "SupplierName": "MONGIA STEEL LIMITED",
+                                                    "GSTIN of supplier": "20ABCDE1234F1Z5",
+                                                    "SupplierName": "SAMPLE SUPPLIER PVT LTD",
                                                     "Invoice number": "EXAMPLE-001",
                                                     "Invoice Date": "2026-11-19",
                                                     "Place of supply": "Jharkhand",
@@ -3083,13 +3083,13 @@ const PurchaseImport: React.FC = () => {
                                         <tr>
                                             {ITEM_TEMPLATE_HEADERS.filter(Boolean).map((header) => {
                                                 const sampleValues: Record<string, string> = {
-                                                    "GSTIN of supplier": "20AABCM4621M1ZR",
-                                                    "SupplierName": "MONGIA STEEL LIMITED",
+                                                    "GSTIN of supplier": "20ABCDE1234F1Z5",
+                                                    "SupplierName": "SAMPLE SUPPLIER PVT LTD",
                                                     "Invoice number": "EXAMPLE-001",
                                                     "Invoice Date": "2026-11-19",
                                                     "Place of supply": "Jharkhand",
                                                     "Supply Attract Reverse Charge": "N",
-                                                    "Item Name": "MS Plate",
+                                                    "Item Name": "Sample Item",
                                                     "Quantity": "1",
                                                     "Rate": "10000",
                                                     "18% intra state purchase": "10000",
