@@ -420,17 +420,16 @@ const VouchersIndex: React.FC = () => {
         },
         {
           id: "gstr2a-import",
-          icon: <PieChart size={20} className="text-red-600 dark:text-red-400" />,
+          icon: <PieChart size={20} />,
           name: "GSTR2A",
           path: "/app/vouchers/import/books-vs-2a",
           color:
             theme === "dark"
-              ? "bg-red-950/30 border border-red-800/60 hover:bg-red-900/40 text-red-300"
-              : "bg-red-50 border border-red-200 hover:bg-red-100 text-red-700",
-          iconBg: theme === "dark" ? "bg-red-900/60 text-red-300" : "bg-red-100 text-red-600",
+              ? "bg-gray-800 border border-gray-700 hover:bg-gray-700 text-gray-200"
+              : "bg-gray-50 border border-gray-200 hover:bg-gray-100 text-gray-800",
+          iconBg: theme === "dark" ? "bg-gray-700 text-gray-200" : "bg-gray-100 text-gray-600",
           description: "Import GSTR-2A data",
           category: "import",
-          isPendingItem: true,
         },
         {
           id: "gstr2b-import",
