@@ -21,6 +21,7 @@ export interface TradingRow {
   salesIntra?: number;
   salesInter?: number;
   creditNote?: number;
+  directIncome?: number;
   closingStock: number;
   closingStockByGroup?: Record<string, number>;
   closingStockByItem?: Record<string, number>;
@@ -61,7 +62,7 @@ const GSTTradingAccount: React.FC = () => {
       setError(null);
 
       const res = await fetch(
-        `${import.meta.env.VITE_API_URL}/api/gst-assessment/trading-account?company_id=${company_id}&owner_type=${owner_type}&owner_id=${owner_id}`
+        `${import.meta.env.VITE_API_URL}/api/gst-assessment/trading-account?company_id=${company_id}&owner_type=${owner_type}&owner_id=${owner_id}&item_wise=${showItemWise}`
       );
       const json = await res.json();
 
@@ -81,7 +82,7 @@ const GSTTradingAccount: React.FC = () => {
 
   useEffect(() => {
     fetchTradingAccount();
-  }, [company_id, owner_type, owner_id]);
+  }, [company_id, owner_type, owner_id, showItemWise]);
 
   // Format currency in Indian Rupees
   const formatINR = (amount: number) => {
@@ -135,29 +136,42 @@ const GSTTradingAccount: React.FC = () => {
   const totalCreditNote = useMemo(() => data.reduce((sum, r) => sum + (r.creditNote || 0), 0), [data]);
   const totalSales = useMemo(() => data.reduce((sum, r) => sum + (r.sales || 0), 0), [data]);
 
+  const totalDirectIncome = useMemo(() => data.reduce((sum, r) => sum + (r.directIncome || 0), 0), [data]);
   const totalClosingStock = useMemo(() => data.reduce((sum, r) => sum + (r.closingStock || 0), 0), [data]);
-  const totalCreditBeforeBalancing = totalSales + totalClosingStock;
+  const totalCreditBeforeBalancing = totalSales + totalDirectIncome + totalClosingStock;
 
   const totalGrossProfit = totalCreditBeforeBalancing - totalDebitBeforeGP;
   const totalDebitSide = totalGrossProfit >= 0 ? totalDebitBeforeGP + totalGrossProfit : totalDebitBeforeGP;
   const totalCreditSide = totalGrossProfit >= 0 ? totalCreditBeforeBalancing : totalCreditBeforeBalancing + Math.abs(totalGrossProfit);
 
+  const hasAnyGrossProfit = useMemo(() => data.some((r) => r.grossProfit > 0) || totalGrossProfit > 0, [data, totalGrossProfit]);
+  const hasAnyGrossLoss = useMemo(() => data.some((r) => r.grossProfit < 0) || totalGrossProfit < 0, [data, totalGrossProfit]);
+
   const isBalanced = Math.abs(totalDebitSide - totalCreditSide) < 0.05;
 
-  // GST Liability base = Direct Expenses + Gross Profit (overall)
-  // Then each Particulars GST % → that % of the base total
-  const liabilityCombinedTotal = useMemo(
-    () => Number((totalDirectExpense + totalGrossProfit).toFixed(2)),
-    [totalDirectExpense, totalGrossProfit]
-  );
+  // GST Liability base = Direct Expenses + Gross Profit (per GST slab)
+  // Do not calculate GST Liability when in Gross Loss
+  const isOverallLoss = totalGrossProfit < 0;
+
+  const liabilityCombinedTotal = useMemo(() => {
+    if (isOverallLoss) return 0;
+    return Number(Math.max(0, totalDirectExpense + totalGrossProfit).toFixed(2));
+  }, [isOverallLoss, totalDirectExpense, totalGrossProfit]);
 
   const gstLiabilityPercentRows = useMemo(() => {
     return data.map((row) => {
       const gstRate = Number(row.gstRate || 0);
-      const amount = Number(((liabilityCombinedTotal * gstRate) / 100).toFixed(2));
+      if (isOverallLoss || row.grossProfit < 0) {
+        return { gstRate, amount: 0 };
+      }
+      const slabBase = Number(((row.directExpense || 0) + (row.grossProfit || 0)).toFixed(2));
+      if (slabBase <= 0) {
+        return { gstRate, amount: 0 };
+      }
+      const amount = Number(((slabBase * gstRate) / 100).toFixed(2));
       return { gstRate, amount };
     });
-  }, [data, liabilityCombinedTotal]);
+  }, [data, isOverallLoss]);
 
   const tdClass = "py-3 px-4 border border-gray-200 text-left";
   const tdCenterClass = "py-3 px-4 border border-gray-200 text-center font-mono";
@@ -400,39 +414,26 @@ const GSTTradingAccount: React.FC = () => {
               <td className={tdTotalClass}>{formatINR(totalDebitBeforeGP)}</td>
             </tr>
 
-            {/* 6. Gross Profit */}
-            <tr className="bg-emerald-50/30 hover:bg-emerald-50/50 transition-colors font-semibold">
-              <td className={`${tdClass} flex items-center gap-1.5`}>
-                {totalGrossProfit >= 0 ? (
+            {/* 6. Gross Profit (Debit Side — shown only when positive) */}
+            {hasAnyGrossProfit && (
+              <tr className="bg-emerald-50/30 hover:bg-emerald-50/50 transition-colors font-semibold">
+                <td className={`${tdClass} flex items-center gap-1.5`}>
                   <ArrowUpRight size={16} className="text-emerald-600" />
-                ) : (
-                  <ArrowDownRight size={16} className="text-red-600" />
-                )}
-                <span className={totalGrossProfit >= 0 ? "text-emerald-800" : "text-red-700"}>
-                  Gross Profit
-                </span>
-              </td>
-              {data.map((row) => {
-                const isPos = row.grossProfit >= 0;
-                return (
+                  <span className="text-emerald-800">Gross Profit</span>
+                </td>
+                {data.map((row) => (
                   <td
                     key={row.gstRate}
-                    className={`${tdCenterClass} font-bold ${
-                      isPos ? "text-emerald-700" : "text-red-600"
-                    }`}
+                    className={`${tdCenterClass} font-bold text-emerald-700`}
                   >
-                    {formatINR(row.grossProfit)}
+                    {formatINR(row.grossProfit > 0 ? row.grossProfit : 0)}
                   </td>
-                );
-              })}
-              <td
-                className={`${tdTotalClass} ${
-                  totalGrossProfit >= 0 ? "text-emerald-800" : "text-red-600"
-                }`}
-              >
-                {formatINR(totalGrossProfit)}
-              </td>
-            </tr>
+                ))}
+                <td className={`${tdTotalClass} text-emerald-800`}>
+                  {formatINR(totalGrossProfit > 0 ? totalGrossProfit : 0)}
+                </td>
+              </tr>
+            )}
 
             {/* 7. Total (Debit Side) */}
             <tr className="bg-gray-800 text-white border-t-2 border-gray-900 font-bold">
@@ -495,6 +496,17 @@ const GSTTradingAccount: React.FC = () => {
               </>
             )}
 
+            {/* 8b. Direct Income */}
+            <tr className="hover:bg-gray-50/80 transition-colors">
+              <td className={tdClass}>Direct Income</td>
+              {data.map((row) => (
+                <td key={row.gstRate} className={tdCenterClass}>
+                  {formatINR(row.directIncome || 0)}
+                </td>
+              ))}
+              <td className={tdTotalClass}>{formatINR(totalDirectIncome)}</td>
+            </tr>
+
             {/* 9. Closing Stock (Total) */}
             <tr className="hover:bg-gray-50/80 transition-colors">
               <td className={tdClass}>Closing Stock (Total)</td>
@@ -539,6 +551,27 @@ const GSTTradingAccount: React.FC = () => {
                 </tr>
               );
             })}
+
+            {/* 9b. Gross Loss (Credit Side — shown only when negative) */}
+            {hasAnyGrossLoss && (
+              <tr className="bg-red-50/30 hover:bg-red-50/50 transition-colors font-semibold">
+                <td className={`${tdClass} flex items-center gap-1.5`}>
+                  <ArrowDownRight size={16} className="text-red-600" />
+                  <span className="text-red-700">Gross Loss</span>
+                </td>
+                {data.map((row) => (
+                  <td
+                    key={row.gstRate}
+                    className={`${tdCenterClass} font-bold text-red-600`}
+                  >
+                    {formatINR(row.grossProfit < 0 ? Math.abs(row.grossProfit) : 0)}
+                  </td>
+                ))}
+                <td className={`${tdTotalClass} text-red-600`}>
+                  {formatINR(totalGrossProfit < 0 ? Math.abs(totalGrossProfit) : 0)}
+                </td>
+              </tr>
+            )}
 
             {/* 10. Total (Credit Side) */}
             <tr className="bg-gray-800 text-white border-t-2 border-gray-900 font-bold">
@@ -593,7 +626,9 @@ const GSTTradingAccount: React.FC = () => {
             </div>
             <div>
               <h3 className="text-lg font-bold tracking-tight">GST Liability Calculation</h3>
-              <p className="text-xs text-slate-300">Direct Expenses + Gross Profit</p>
+              <p className="text-xs text-slate-300">
+                {isOverallLoss ? "Not applicable (Gross Loss)" : "Direct Expenses + Gross Profit"}
+              </p>
             </div>
           </div>
           <div className="text-right">

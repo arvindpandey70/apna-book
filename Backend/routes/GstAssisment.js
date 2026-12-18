@@ -910,7 +910,8 @@ router.get("/debit-note", async (req, res) => {
 
 router.get("/trading-account", async (req, res) => {
   try {
-    const { company_id, owner_type, owner_id, year } = req.query;
+    const { company_id, owner_type, owner_id, year, item_wise } = req.query;
+    const isItemWise = String(item_wise || "false").toLowerCase() === "true";
 
     if (!company_id || !owner_type || !owner_id) {
       return res.status(400).json({
@@ -937,7 +938,7 @@ router.get("/trading-account", async (req, res) => {
 
     // 1. Fetch all ledgers to build lookup and rate extractor
     const [ledgers] = await db.execute(
-      `SELECT id, name, group_id, opening_balance, balance_type 
+      `SELECT id, name, group_id, opening_balance, closing_balance, balance_type 
        FROM ledgers 
        WHERE company_id = ? AND owner_type = ? AND (owner_id = ? OR owner_id = 0)`,
       [company_id, owner_type, owner_id]
@@ -988,7 +989,7 @@ router.get("/trading-account", async (req, res) => {
 
     // 3. Fetch stock items
     const [stockItems] = await db.execute(
-      `SELECT id, name, categoryId, batches, gstRate, gstLedgerId, cgstLedgerId, sgstLedgerId 
+      `SELECT * 
        FROM stock_items 
        WHERE company_id = ? AND owner_type = ? AND owner_id = ?`,
       [company_id, owner_type, owner_id]
@@ -1013,8 +1014,8 @@ router.get("/trading-account", async (req, res) => {
       return 0;
     };
 
-    // 4. Compute Opening Stock grouped by GST Rate
-    const openingStockByRate = {};
+    // 4. Compute Opening Stock grouped by GST Rate (Item-wise)
+    const openingStockItemWiseByRate = {};
     const openingStockByRateAndGroup = {};
     const openingStockByRateAndItem = {};
     const itemMap = {};
@@ -1042,6 +1043,7 @@ router.get("/trading-account", async (req, res) => {
       } catch (e) {}
 
       let opVal = 0;
+      let batchesProcessed = false;
       if (batches && batches.length > 0) {
         batches.forEach(b => {
           const q = Number(b.batchQuantity || 0);
@@ -1051,11 +1053,20 @@ router.get("/trading-account", async (req, res) => {
             opVal += v;
             itemMap[item.id].openingQty += q;
             itemMap[item.id].openingValue += v;
+            batchesProcessed = true;
           }
         });
       }
 
-      openingStockByRate[rate] = (openingStockByRate[rate] || 0) + opVal;
+      if (!batchesProcessed && (Number(item.openingBalance || 0) > 0 || Number(item.openingValue || 0) > 0)) {
+        const q = Number(item.openingBalance || 0);
+        const v = Number(item.openingValue || 0);
+        opVal += v;
+        itemMap[item.id].openingQty += q;
+        itemMap[item.id].openingValue += v;
+      }
+
+      openingStockItemWiseByRate[rate] = (openingStockItemWiseByRate[rate] || 0) + opVal;
       if (!openingStockByRateAndGroup[rate]) openingStockByRateAndGroup[rate] = {};
       openingStockByRateAndGroup[rate][groupName] = (openingStockByRateAndGroup[rate][groupName] || 0) + opVal;
 
@@ -1246,8 +1257,9 @@ router.get("/trading-account", async (req, res) => {
       } catch (err) {}
     });
 
-    // 9. Compute Closing Stock by rate using weighted average cost
-    const closingStockByRate = {};
+    // 9. Compute Closing Stock
+    // Item-wise weighted average cost (used when item_wise=true)
+    const closingStockItemWiseByRate = {};
     const closingStockByRateAndGroup = {};
     const closingStockByRateAndItem = {};
 
@@ -1261,7 +1273,7 @@ router.get("/trading-account", async (req, res) => {
       const closingQty = totalInQty - item.outwardQty;
       const closingValue = Math.max(0, closingQty * avgRate);
 
-      closingStockByRate[rate] = (closingStockByRate[rate] || 0) + closingValue;
+      closingStockItemWiseByRate[rate] = (closingStockItemWiseByRate[rate] || 0) + closingValue;
 
       if (!closingStockByRateAndGroup[rate]) closingStockByRateAndGroup[rate] = {};
       closingStockByRateAndGroup[rate][groupName] = (closingStockByRateAndGroup[rate][groupName] || 0) + closingValue;
@@ -1270,26 +1282,128 @@ router.get("/trading-account", async (req, res) => {
       closingStockByRateAndItem[rate][itemName] = (closingStockByRateAndItem[rate][itemName] || 0) + closingValue;
     });
 
-    // 10. Direct Expenses
-    const [groups] = await db.execute(`SELECT id, name, parent FROM ledger_groups`);
-    const directGroups = new Set([-7]);
-    let added = true;
-    while (added) {
-      added = false;
+    // Fetch ledger groups for Stock-in-hand, Purchase, Sales, Direct Expenses & Direct Income
+    const [groups] = await db.execute(`SELECT id, name, type, parent FROM ledger_groups`);
+
+    const normalizeStr = (s) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const buildGroupSet = (seedIds, matcher) => {
+      const set = new Set(seedIds);
       groups.forEach(g => {
-        if (g.parent && directGroups.has(Number(g.parent)) && !directGroups.has(g.id)) {
-          directGroups.add(g.id);
-          added = true;
+        if (matcher(normalizeStr(g.name), normalizeStr(g.type))) {
+          set.add(Number(g.id));
         }
+      });
+      let changed = true;
+      while (changed) {
+        changed = false;
+        groups.forEach(g => {
+          if (g.parent && set.has(Number(g.parent)) && !set.has(Number(g.id))) {
+            set.add(Number(g.id));
+            changed = true;
+          }
+        });
+      }
+      return set;
+    };
+
+    const stockGroupIds = buildGroupSet([-108], (n, t) => n.includes("stock") || t.includes("stock"));
+    const directGroups = buildGroupSet([-7], (n, t) => n === "directexpenses" || n === "directexpense" || t === "directexpenses" || t === "directexpense");
+    const directIncomeGroups = buildGroupSet([-8], (n, t) => n === "directincome" || n === "directincomes" || t === "directincome" || t === "directincomes");
+    const purchaseGroupIds = buildGroupSet([-15], (n, t) => n === "purchaseaccounts" || t === "purchase");
+    const salesGroupIds = buildGroupSet([-16], (n, t) => n === "salesaccounts" || t === "sales");
+
+    const isTaxLedger = (l) => {
+      const lname = (l.name || "").toLowerCase();
+      return lname.includes("cgst") || lname.includes("sgst") || lname.includes("igst") || lname.includes("tax payable") || lname.includes("gst payable");
+    };
+
+    // Include Journal / non-invoice voucher entries posted directly to Purchase & Sales ledgers
+    const purchaseLedgersForJournal = Array.from(ledgerMap.values()).filter(l => purchaseGroupIds.has(Number(l.group_id)) && !isTaxLedger(l));
+    for (const ledger of purchaseLedgersForJournal) {
+      const [entries] = await db.execute(
+        `SELECT SUM(CASE WHEN ve.entry_type = 'debit' THEN ve.amount ELSE -ve.amount END) AS balance
+         FROM voucher_entries ve
+         JOIN voucher_main v ON ve.voucher_id = v.id AND ve.voucher_type = v.voucher_type
+         WHERE ve.ledger_id = ? AND v.company_id = ? AND v.owner_type = ? AND v.owner_id = ?
+         AND LOWER(v.voucher_type) NOT IN ('purchase', 'sales', 'debit_note', 'credit_note')
+         ${year ? "AND YEAR(v.date) = ?" : ""}`,
+        year ? [ledger.id, company_id, owner_type, owner_id, year] : [ledger.id, company_id, owner_type, owner_id]
+      );
+      const amt = Number(entries[0]?.balance || 0);
+      if (amt !== 0) {
+        const extracted = extractRateFromName(ledger.name);
+        const rate = extracted !== null ? extracted : 0;
+        purchaseByRate[rate] = (purchaseByRate[rate] || 0) + amt;
+        const pName = (ledger.name || "").toLowerCase();
+        if (pName.includes("inter")) {
+          purchaseInterByRate[rate] = (purchaseInterByRate[rate] || 0) + amt;
+        } else {
+          purchaseIntraByRate[rate] = (purchaseIntraByRate[rate] || 0) + amt;
+        }
+      }
+    }
+
+    const salesLedgersForJournal = Array.from(ledgerMap.values()).filter(l => salesGroupIds.has(Number(l.group_id)) && !isTaxLedger(l));
+    for (const ledger of salesLedgersForJournal) {
+      const [entries] = await db.execute(
+        `SELECT SUM(CASE WHEN ve.entry_type = 'credit' THEN ve.amount ELSE -ve.amount END) AS balance
+         FROM voucher_entries ve
+         JOIN voucher_main v ON ve.voucher_id = v.id AND ve.voucher_type = v.voucher_type
+         WHERE ve.ledger_id = ? AND v.company_id = ? AND v.owner_type = ? AND v.owner_id = ?
+         AND LOWER(v.voucher_type) NOT IN ('purchase', 'sales', 'debit_note', 'credit_note')
+         ${year ? "AND YEAR(v.date) = ?" : ""}`,
+        year ? [ledger.id, company_id, owner_type, owner_id, year] : [ledger.id, company_id, owner_type, owner_id]
+      );
+      const amt = Number(entries[0]?.balance || 0);
+      if (amt !== 0) {
+        const extracted = extractRateFromName(ledger.name);
+        const rate = extracted !== null ? extracted : 0;
+        salesByRate[rate] = (salesByRate[rate] || 0) + amt;
+        const sName = (ledger.name || "").toLowerCase();
+        if (sName.includes("inter")) {
+          salesInterByRate[rate] = (salesInterByRate[rate] || 0) + amt;
+        } else {
+          salesIntraByRate[rate] = (salesIntraByRate[rate] || 0) + amt;
+        }
+      }
+    }
+
+    // Ledger-linked Opening & Closing Stock from Stock-in-hand ledgers (matches ProfitLoss.tsx default)
+    const stockLedgers = Array.from(ledgerMap.values()).filter(l => stockGroupIds.has(Number(l.group_id)));
+    const openingStockLedgerByRate = {};
+    stockLedgers.forEach(l => {
+      const balance = Number(l.opening_balance || 0);
+      if (balance === 0) return;
+      const extracted = extractRateFromName(l.name);
+      const rate = extracted !== null ? extracted : 0;
+      openingStockLedgerByRate[rate] = (openingStockLedgerByRate[rate] || 0) + balance;
+    });
+
+    const openingStockByRate = (isItemWise && stockItems.length > 0)
+      ? openingStockItemWiseByRate
+      : openingStockLedgerByRate;
+
+    const closingStockLedgerByRate = {};
+    const totalOpeningVal = Object.values(openingStockByRate).reduce((s, v) => s + Number(v || 0), 0);
+    const totalPurchaseVal = Object.values(purchaseByRate).reduce((s, v) => s + Number(v || 0), 0);
+    const totalSalesVal = Object.values(salesByRate).reduce((s, v) => s + Number(v || 0), 0);
+
+    if (!(totalOpeningVal === 0 && totalPurchaseVal === 0 && totalSalesVal === 0)) {
+      stockLedgers.forEach(l => {
+        const balance = Number(l.closing_balance || 0);
+        if (balance === 0) return;
+        const extracted = extractRateFromName(l.name);
+        const rate = extracted !== null ? extracted : 0;
+        closingStockLedgerByRate[rate] = (closingStockLedgerByRate[rate] || 0) + balance;
       });
     }
 
-    const directLedgers = Array.from(ledgerMap.values()).filter(l => {
-      const isDirect = directGroups.has(Number(l.group_id));
-      const lname = (l.name || "").toLowerCase();
-      const isTax = lname.includes("cgst") || lname.includes("sgst") || lname.includes("igst") || lname.includes("tax payable") || lname.includes("gst payable");
-      return isDirect && !isTax;
-    });
+    const closingStockByRate = (isItemWise && stockItems.length > 0)
+      ? closingStockItemWiseByRate
+      : closingStockLedgerByRate;
+
+    // 10. Direct Expenses
+    const directLedgers = Array.from(ledgerMap.values()).filter(l => directGroups.has(Number(l.group_id)) && !isTaxLedger(l));
     const directExpensesByRate = {};
 
     for (const ledger of directLedgers) {
@@ -1301,12 +1415,35 @@ router.get("/trading-account", async (req, res) => {
          ${year ? "AND YEAR(v.date) = ?" : ""}`,
         year ? [ledger.id, company_id, owner_type, owner_id, year] : [ledger.id, company_id, owner_type, owner_id]
       );
-      const balance = Number(entries[0]?.balance || 0) + Number(ledger.opening_balance || 0);
+      const opBal = Number(ledger.opening_balance || 0) * ((ledger.balance_type || "").toLowerCase() === "credit" ? -1 : 1);
+      const balance = Number(entries[0]?.balance || 0) + opBal;
       if (balance === 0) continue;
 
       const rate = extractRateFromName(ledger.name);
       const targetRate = rate !== null ? rate : 0;
       directExpensesByRate[targetRate] = (directExpensesByRate[targetRate] || 0) + balance;
+    }
+
+    // 10b. Direct Income
+    const directIncomeLedgers = Array.from(ledgerMap.values()).filter(l => directIncomeGroups.has(Number(l.group_id)) && !isTaxLedger(l));
+    const directIncomeByRate = {};
+
+    for (const ledger of directIncomeLedgers) {
+      const [entries] = await db.execute(
+        `SELECT SUM(CASE WHEN entry_type = 'credit' THEN amount ELSE -amount END) AS balance
+         FROM voucher_entries ve
+         JOIN voucher_main v ON ve.voucher_id = v.id AND ve.voucher_type = v.voucher_type
+         WHERE ve.ledger_id = ? AND v.company_id = ? AND v.owner_type = ? AND v.owner_id = ?
+         ${year ? "AND YEAR(v.date) = ?" : ""}`,
+        year ? [ledger.id, company_id, owner_type, owner_id, year] : [ledger.id, company_id, owner_type, owner_id]
+      );
+      const opBal = Number(ledger.opening_balance || 0) * ((ledger.balance_type || "").toLowerCase() === "debit" ? -1 : 1);
+      const balance = Number(entries[0]?.balance || 0) + opBal;
+      if (balance === 0) continue;
+
+      const rate = extractRateFromName(ledger.name);
+      const targetRate = rate !== null ? rate : 0;
+      directIncomeByRate[targetRate] = (directIncomeByRate[targetRate] || 0) + balance;
     }
 
     // 11. Normalize all rates dynamically from company trading ledgers, transactions, and stock items
@@ -1323,11 +1460,12 @@ router.get("/trading-account", async (req, res) => {
     const dataRates = new Set();
 
     // Rates from trading transactions with data
-    Object.keys(openingStockByRate).forEach(r => { if (Number(openingStockByRate[r]) > 0) dataRates.add(Number(r)); });
+    Object.keys(openingStockByRate).forEach(r => { if (Number(openingStockByRate[r]) !== 0) dataRates.add(Number(r)); });
     Object.keys(purchaseByRate).forEach(r => { if (Number(purchaseByRate[r]) !== 0) dataRates.add(Number(r)); });
     Object.keys(salesByRate).forEach(r => { if (Number(salesByRate[r]) !== 0) dataRates.add(Number(r)); });
-    Object.keys(closingStockByRate).forEach(r => { if (Number(closingStockByRate[r]) > 0) dataRates.add(Number(r)); });
-    Object.keys(directExpensesByRate).forEach(r => { if (Number(directExpensesByRate[r]) > 0) dataRates.add(Number(r)); });
+    Object.keys(closingStockByRate).forEach(r => { if (Number(closingStockByRate[r]) !== 0) dataRates.add(Number(r)); });
+    Object.keys(directExpensesByRate).forEach(r => { if (Number(directExpensesByRate[r]) !== 0) dataRates.add(Number(r)); });
+    Object.keys(directIncomeByRate).forEach(r => { if (Number(directIncomeByRate[r]) !== 0) dataRates.add(Number(r)); });
     Object.keys(debitNoteByRate).forEach(r => { if (Number(debitNoteByRate[r]) !== 0) dataRates.add(Number(r)); });
     Object.keys(creditNoteByRate).forEach(r => { if (Number(creditNoteByRate[r]) !== 0) dataRates.add(Number(r)); });
 
@@ -1361,8 +1499,9 @@ router.get("/trading-account", async (req, res) => {
       const creditNote = Number((creditNoteByRate[rate] || 0).toFixed(2));
       const sales = Number((grossSales - creditNote).toFixed(2));
 
+      const directIncome = Number((directIncomeByRate[rate] || 0).toFixed(2));
       const closingStock = Number((closingStockByRate[rate] || 0).toFixed(2));
-      const totalCredit = Number((sales + closingStock).toFixed(2));
+      const totalCredit = Number((sales + directIncome + closingStock).toFixed(2));
 
       // Accounting Balancing:
       const grossProfit = Number((totalCredit - totalDebitBeforeGP).toFixed(2));
@@ -1389,6 +1528,7 @@ router.get("/trading-account", async (req, res) => {
         salesIntra,
         salesInter,
         creditNote,
+        directIncome,
         closingStock,
         closingStockByGroup: closingStockByRateAndGroup[rate] || {},
         closingStockByItem: closingStockByRateAndItem[rate] || {},

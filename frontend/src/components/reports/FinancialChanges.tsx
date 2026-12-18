@@ -1,571 +1,625 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  ArrowLeft,
-  ChevronDown,
-  ChevronRight,
-  Download,
-  Loader2,
-  Printer,
-  RefreshCw,
-} from "lucide-react";
+import { ArrowLeft, Printer, Download, Settings, Calendar } from "lucide-react";
 import { useAppContext } from "../../context/AppContext";
 import { useCompany } from "../../context/CompanyContext";
-import {
-  getAvailableFinYears,
-  useFinancialYear,
-} from "../../hooks/useFinancialYear";
+import { useAuth } from "../../home/context/AuthContext";
+import { useFinancialYear, getFinancialYearRange, getAvailableFinYears } from "../../hooks/useFinancialYear";
 
-interface LineItem {
+interface Ledger {
   id: number;
   name: string;
-  previous: number;
-  current: number;
-  difference: number;
+  groupId: number;
+  openingBalance: number;
+  balanceType: "debit" | "credit";
+  groupName: string;
+  groupType: string | null;
+  companyId: number;
+  companyName: string;
+  closing_balance?: number;
 }
 
-interface ChangeRow {
-  key: string;
+interface LedgerGroup {
+  id: number;
   name: string;
-  section: string;
-  isLiability: boolean;
-  previous: number;
-  current: number;
-  difference: number;
-  items: LineItem[];
+  type: string | null;
+  parent: number | null;
+  companyId: number;
 }
 
-interface SectionTotals {
-  previous: number;
-  current: number;
-  difference: number;
+type PeriodKey = "previous" | "current";
+
+interface PeriodData {
+  debitCreditData: Record<string, { debit: number; credit: number }>;
+  sales: number;
+  purchase: number;
 }
 
-interface ReportSection {
-  key: string;
-  title: string;
-  rows: ChangeRow[];
-  totals: SectionTotals;
-}
+const PERIODS: PeriodKey[] = ["previous", "current"];
 
-interface YearMeta {
-  label: string;
-  fullLabel: string;
-  closingDate: string;
-  closingLabel: string;
-}
+const emptyPeriod: PeriodData = { debitCreditData: {}, sales: 0, purchase: 0 };
 
-const formatAmount = (amount: number) => {
-  if (Math.abs(amount) < 0.005) return "—";
-  return Math.abs(amount).toLocaleString("en-IN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+const formatINR = (value: number) => {
+  if (value === undefined || value === null || isNaN(value)) return "₹0.00";
+  return "₹" + Math.abs(value).toLocaleString("en-IN", { minimumFractionDigits: 2 });
+};
+
+const formatDiff = (value: number) => {
+  if (Math.abs(value) < 0.005) return "₹0.00";
+  return (value > 0 ? "+" : "−") + formatINR(value);
+};
+
+const previousFinYear = (finYear: string) => {
+  const start = parseInt(finYear.match(/\d{4}/)?.[0] || String(new Date().getFullYear()), 10) - 1;
+  return `${start}-${String(start + 1).slice(-2)}`;
 };
 
 const FinancialChanges: React.FC = () => {
   const { theme } = useAppContext();
+  const { user } = useAuth();
   const { activeCompanyId, companyInfo } = useCompany();
   const { selectedFinYear, setSelectedFinYear } = useFinancialYear();
   const navigate = useNavigate();
 
-  const isDark = theme === "dark";
-  const companyId = activeCompanyId ?? localStorage.getItem("company_id") ?? "";
-  const rawOwnerType = localStorage.getItem("supplier") || "";
-  const employeeId = localStorage.getItem("employee_id");
+  const employeeId = localStorage.getItem("employee_id") || "";
   const userId = localStorage.getItem("user_id") || "";
+  const userType = localStorage.getItem("userType") || "";
+  const supplier = localStorage.getItem("supplier") || "employee";
+  const ownerId = supplier === "employee" ? employeeId : userId;
+  const companyId = Number(activeCompanyId ?? localStorage.getItem("company_id") ?? 0);
 
-  const ownerType =
-    rawOwnerType === "ca" ||
-    rawOwnerType === "ca_employee" ||
-    rawOwnerType === "new_ca" ||
-    rawOwnerType === "employee" ||
-    employeeId
-      ? "employee"
-      : rawOwnerType || "employee";
+  const prevFinYear = previousFinYear(selectedFinYear);
+  const yearLabels: Record<PeriodKey, string> = {
+    previous: `Previous FY ${prevFinYear}`,
+    current: `Current FY ${selectedFinYear}`,
+  };
 
-  const ownerId =
-    rawOwnerType === "ca" ||
-    rawOwnerType === "ca_employee" ||
-    rawOwnerType === "new_ca" ||
-    rawOwnerType === "employee" ||
-    employeeId
-      ? employeeId || userId
-      : userId;
-
-  const [sections, setSections] = useState<ReportSection[]>([]);
-  const [previous, setPrevious] = useState<YearMeta | null>(null);
-  const [current, setCurrent] = useState<YearMeta | null>(null);
+  const [companyName, setCompanyName] = useState("");
+  const [ledgers, setLedgers] = useState<Ledger[]>([]);
+  const [ledgerGroups, setLedgerGroups] = useState<LedgerGroup[]>([]);
+  const [periodData, setPeriodData] = useState<Record<PeriodKey, PeriodData>>({
+    previous: emptyPeriod,
+    current: emptyPeriod,
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [isDetailedView, setIsDetailedView] = useState(false);
 
-  const finYears = useMemo(() => getAvailableFinYears(2020), []);
-
-  const fetchData = async () => {
-    if (!companyId || !ownerType || !ownerId) {
-      setError("Missing company / tenant information.");
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-    try {
-      const url = new URL(`${import.meta.env.VITE_API_URL}/api/financial-changes`);
-      url.searchParams.set("company_id", companyId);
-      url.searchParams.set("owner_type", ownerType);
-      url.searchParams.set("owner_id", ownerId);
-      url.searchParams.set("financialYear", selectedFinYear);
-
-      const res = await fetch(url.toString());
-      if (!res.ok) throw new Error(`Failed to load financial changes (${res.status})`);
-      const data = await res.json();
-
-      setPrevious(data.previous || null);
-      setCurrent(data.current || null);
-      setSections(data.sections || []);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to load report");
-      setSections([]);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [showItemWise, setShowItemWise] = useState(false);
+  const [stockItems, setStockItems] = useState<any[]>([]);
+  const [purchaseHistory, setPurchaseHistory] = useState<any[]>([]);
+  const [salesHistory, setSalesHistory] = useState<any[]>([]);
 
   useEffect(() => {
+    const fetchPeriod = async (finYear: string) => {
+      const { startDate, endDate } = getFinancialYearRange(finYear);
+      const startStr = startDate.toISOString().split("T")[0];
+      const endStr = endDate.toISOString().split("T")[0];
+      const url = `${import.meta.env.VITE_API_URL}/api/consolidated-balance-sheet?employee_id=${employeeId}&ca_id=${userId}&ca_employee_id=${userId}&user_type=${userType}&startDate=${startStr}&endDate=${endStr}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Failed to load financial changes data");
+      return res.json();
+    };
+
+    const fetchData = async () => {
+      if (!employeeId && !userId) return;
+      if (!companyId) {
+        setError("No company selected.");
+        return;
+      }
+      setLoading(true);
+      setError(null);
+      try {
+        const [prevData, currData] = await Promise.all([
+          fetchPeriod(prevFinYear),
+          fetchPeriod(selectedFinYear),
+        ]);
+
+        const company = (currData.companies || []).find((c: { id: number }) => Number(c.id) === companyId);
+        if (!company) throw new Error("Selected company not found in your assigned companies.");
+        setCompanyName(company.name);
+
+        setLedgers((currData.ledgers || []).filter((l: Ledger) => Number(l.companyId) === companyId));
+        setLedgerGroups(currData.ledgerGroups || []);
+
+        const toPeriod = (data: any): PeriodData => ({
+          debitCreditData: data.debitCreditData || {},
+          sales: Number(data.salesData?.[companyId]) || 0,
+          purchase: Number(data.purchaseData?.[companyId]) || 0,
+        });
+        setPeriodData({ previous: toPeriod(prevData), current: toPeriod(currData) });
+
+        const storedItemWise = localStorage.getItem("PL_SHOW_ITEM_WISE");
+        if (storedItemWise !== null) {
+          setShowItemWise(storedItemWise === "true");
+        }
+
+        const base = import.meta.env.VITE_API_URL;
+        const query = `company_id=${companyId}&owner_type=${supplier}&owner_id=${ownerId}`;
+        try {
+          const stockRes = await fetch(`${base}/api/stock-items?${query}`);
+          setStockItems((await stockRes.json()).data || []);
+        } catch (err) { console.error("Stock fetch error", err); }
+        try {
+          const purRes = await fetch(`${base}/api/purchase-vouchers/purchase-history?${query}`);
+          setPurchaseHistory((await purRes.json()).data || []);
+        } catch (err) { console.error("Purchase fetch error", err); }
+        try {
+          const saleRes = await fetch(`${base}/api/sales-vouchers/sale-history?${query}`);
+          setSalesHistory((await saleRes.json()).data || []);
+        } catch (err) { console.error("Sales fetch error", err); }
+      } catch (err: any) {
+        setError(err.message || "Unknown error occurred");
+      } finally {
+        setLoading(false);
+      }
+    };
     fetchData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [companyId, ownerType, ownerId, selectedFinYear]);
+  }, [employeeId, userId, companyId, selectedFinYear]);
 
-  const toggleRow = (key: string) => {
-    setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
+  const findSubGroups = (id: number): number[] => {
+    let results = [id];
+    ledgerGroups.filter((g) => Number(g.parent) === Number(id)).forEach((child) => {
+      results = [...results, ...findSubGroups(Number(child.id))];
+    });
+    return results;
   };
 
-  const handlePrint = () => window.print();
+  const calculateClosingBalance = (ledger: Ledger, p: PeriodKey): number => {
+    const opening = Number(ledger.openingBalance) || 0;
+    const key = `${ledger.companyId}_${ledger.id}`;
+    const debit = periodData[p].debitCreditData[key]?.debit || 0;
+    const credit = periodData[p].debitCreditData[key]?.credit || 0;
 
-  const handleDownload = () => {
-    if (!previous || !current) return;
+    if (ledger.groupName?.toLowerCase() === "stock-in-hand") {
+      return Number(ledger.closing_balance) || 0;
+    }
 
-    const lines: string[] = [
-      "Particulars,Previous Closing,Current Closing,Difference",
-    ];
+    return ledger.balanceType === "debit" ? (opening + debit - credit) : (opening + credit - debit);
+  };
 
-    sections.forEach((section) => {
-      lines.push(`"${section.title}",,,`);
-      section.rows.forEach((row) => {
-        lines.push(
-          `"${row.name}",${row.previous},${row.current},${row.difference}`
-        );
-        row.items.forEach((item) => {
-          lines.push(
-            `"  ${item.name}",${item.previous},${item.current},${item.difference}`
-          );
-        });
-      });
-      lines.push(
-        `"Total ${section.title}",${section.totals.previous},${section.totals.current},${section.totals.difference}`
-      );
+  const calculateGroupTotal = (groupId: number, p: PeriodKey): number => {
+    const allGroupIds = findSubGroups(groupId);
+    return ledgers
+      .filter((l) => allGroupIds.includes(Number(l.groupId)))
+      .reduce((sum, ledger) => sum + Math.abs(calculateClosingBalance(ledger, p)), 0);
+  };
+
+  const getStockLedgers = () =>
+    ledgers.filter((l) => {
+      const gname = (l.groupName || "").toLowerCase();
+      const gtype = (l.groupType || "").toLowerCase();
+      return gname.includes("stock") || gtype.includes("stock");
     });
 
+  const getItemOpening = (item: any) => {
+    let qty = 0;
+    let value = 0;
+    const batches = typeof item.batches === "string" ? JSON.parse(item.batches) : (item.batches || []);
+    if (batches.length > 0) {
+      batches.forEach((b: any) => {
+        qty += Number(b.batchQuantity || 0);
+        value += Number(b.batchQuantity || 0) * Number(b.openingRate || 0);
+      });
+    } else if (Number(item.openingBalance || 0) > 0) {
+      qty = Number(item.openingBalance);
+      value = qty * Number(item.openingRate || item.rate || 0);
+    }
+    return { qty, value };
+  };
+
+  const getItemStockValue = (itemName: string, isOpening: boolean) => {
+    const item = stockItems.find((i) => i.name === itemName);
+    if (!item) return 0;
+    const opening = getItemOpening(item);
+    if (isOpening) return opening.value;
+    const purchases = purchaseHistory.filter((ph) => ph.itemName === itemName);
+    const inwardQty = purchases.reduce((s, ph) => s + (Number(ph.purchaseQuantity) || 0), 0);
+    const inwardVal = purchases.reduce((s, ph) => s + Number(ph.purchaseQuantity) * Number(ph.rate || ph.purchaseRate || 0), 0);
+    const outwardQty = salesHistory
+      .filter((sh) => sh.itemName === itemName)
+      .reduce((s, sh) => s + Math.abs(Number(sh.qtyChange || sh.quantity || 0)), 0);
+    const totalInQty = opening.qty + inwardQty;
+    const totalInVal = opening.value + inwardVal;
+    const avgRate = totalInQty > 0 ? totalInVal / totalInQty : 0;
+    return Math.max(0, (totalInQty - outwardQty) * avgRate);
+  };
+
+  const getInventoryTotals = () => {
+    const names = new Set<string>(stockItems.map((i) => i.name));
+    purchaseHistory.forEach((ph) => names.add(ph.itemName));
+    let totalOpeningValue = 0;
+    let totalClosingValue = 0;
+    names.forEach((name) => {
+      const item = stockItems.find((i) => i.name === name);
+      const opening = item ? getItemOpening(item) : { qty: 0, value: 0 };
+      const purchases = purchaseHistory.filter((ph) => ph.itemName === name);
+      const inwardQty = purchases.reduce((s, ph) => s + Number(ph.purchaseQuantity || 0), 0);
+      const inwardVal = purchases.reduce((s, ph) => s + Number(ph.purchaseQuantity || 0) * Number(ph.rate || ph.purchaseRate || 0), 0);
+      const outwardQty = salesHistory
+        .filter((sh) => sh.itemName === name)
+        .reduce((s, sh) => s + Math.abs(Number(sh.qtyChange || sh.quantity || 0)), 0);
+      const totalInQty = opening.qty + inwardQty;
+      const totalInValue = opening.value + inwardVal;
+      const avgRate = totalInQty > 0 ? totalInValue / totalInQty : 0;
+      let closingValue = (totalInQty - outwardQty) * avgRate;
+      if (Math.abs(closingValue) < 0.01) closingValue = 0;
+      totalOpeningValue += opening.value;
+      totalClosingValue += Math.max(0, closingValue);
+    });
+    return { totalOpeningValue, totalClosingValue };
+  };
+
+  const getSales = (p: PeriodKey) => periodData[p].sales;
+  const getPurchase = (p: PeriodKey) => periodData[p].purchase;
+  const getDirectExpense = (p: PeriodKey) => calculateGroupTotal(-7, p);
+  const getDirectIncome = (p: PeriodKey) => calculateGroupTotal(-8, p);
+  const getIndirectExpense = (p: PeriodKey) => calculateGroupTotal(-10, p);
+  const getIndirectIncome = (p: PeriodKey) => calculateGroupTotal(-11, p);
+
+  const getOpeningStock = (_p: PeriodKey) => {
+    if (showItemWise) return getInventoryTotals().totalOpeningValue;
+    return getStockLedgers().reduce((sum, l) => sum + (Number(l.openingBalance) || 0), 0);
+  };
+
+  const getClosingStock = (p: PeriodKey) => {
+    if (getSales(p) === 0 && getPurchase(p) === 0) return 0;
+    if (showItemWise) return getInventoryTotals().totalClosingValue;
+    return getStockLedgers().reduce((sum, l) => sum + Math.abs(calculateClosingBalance(l, p)), 0);
+  };
+
+  const getGrossProfit = (p: PeriodKey) =>
+    (getSales(p) + getDirectIncome(p) + getClosingStock(p)) -
+    (getPurchase(p) + getOpeningStock(p) + getDirectExpense(p));
+
+  const getProfitLoss = (p: PeriodKey) => (getGrossProfit(p) + getIndirectIncome(p)) - getIndirectExpense(p);
+
+  const liabilityGroups = [
+    { id: -4, name: "Capital Account" },
+    { id: -13, name: "Loans (Liability)" },
+    { id: -6, name: "Current Liabilities" },
+    { id: -19, name: "TDS Payable" },
+  ];
+
+  const assetGroups = [
+    { id: -9, name: "Fixed Assets" },
+    { id: -5, name: "Current Assets" },
+  ];
+
+  const getTotalLiabilities = (p: PeriodKey) =>
+    liabilityGroups.reduce((sum, g) => sum + calculateGroupTotal(g.id, p), 0) + getProfitLoss(p);
+  const getTotalAssets = (p: PeriodKey) =>
+    assetGroups.reduce((sum, g) => sum + calculateGroupTotal(g.id, p), 0);
+  const getCreditSide = (p: PeriodKey) => getSales(p) + getDirectIncome(p) + getClosingStock(p);
+  const getDebitSide = (p: PeriodKey) => getPurchase(p) + getOpeningStock(p) + getDirectExpense(p);
+
+  const isDark = theme === "dark";
+  const tableClass = `w-full text-sm border-collapse`;
+  const thClass = `px-3 py-2 text-left font-semibold border border-gray-300 ${isDark ? "bg-gray-700 border-gray-600" : "bg-gray-100"}`;
+  const thRightClass = `px-3 py-2 text-right font-semibold border border-gray-300 ${isDark ? "bg-gray-700 border-gray-600" : "bg-gray-100"}`;
+  const tdClass = `px-3 py-2 border border-gray-300 ${isDark ? "border-gray-600" : ""}`;
+  const tdRightClass = `px-3 py-2 text-right font-mono border border-gray-300 ${isDark ? "border-gray-600" : ""}`;
+  const totalRowClass = `font-bold ${isDark ? "bg-gray-700" : "bg-gray-200"}`;
+
+  const diffCell = (getValue: (p: PeriodKey) => number, extraClass = "font-bold text-indigo-600") => (
+    <td className={`${tdRightClass} ${extraClass}`}>
+      {formatDiff(getValue("current") - getValue("previous"))}
+    </td>
+  );
+
+  const renderRowWithLedgers = (
+    label: string,
+    groupId: number | string,
+    getValue: (p: PeriodKey) => number
+  ) => {
+    const isGroup = typeof groupId === "number";
+    const isOpeningStock = label === "Opening Stock";
+    const isClosingStock = label === "Closing Stock";
+
+    return (
+      <React.Fragment key={label}>
+        <tr className={isDark ? "hover:bg-gray-700" : "hover:bg-gray-50"}>
+          <td className={tdClass}>{label}</td>
+          {PERIODS.map((p) => (
+            <td key={p} className={tdRightClass}>{formatINR(getValue(p))}</td>
+          ))}
+          {diffCell(getValue)}
+        </tr>
+
+        {isDetailedView && (
+          <>
+            {isGroup &&
+              Array.from(
+                new Set(
+                  ledgers
+                    .filter((l) => findSubGroups(groupId as number).includes(Number(l.groupId)))
+                    .map((l) => l.name)
+                )
+              ).map((ledgerName) => {
+                const ledger = ledgers.find((l) => l.name === ledgerName);
+                const ledgerValue = (p: PeriodKey) =>
+                  ledger
+                    ? Math.abs(isOpeningStock ? Number(ledger.openingBalance) || 0 : calculateClosingBalance(ledger, p))
+                    : 0;
+                return (
+                  <tr key={ledgerName} className={`text-xs ${isDark ? "bg-gray-750" : "bg-gray-50"}`}>
+                    <td className={`${tdClass} pl-6 italic text-gray-500`}>↳ {ledgerName}</td>
+                    {PERIODS.map((p) => (
+                      <td key={p} className={`${tdRightClass} text-gray-400`}>
+                        {ledgerValue(p) !== 0 ? formatINR(ledgerValue(p)) : "—"}
+                      </td>
+                    ))}
+                    {diffCell(ledgerValue, "text-indigo-400 font-medium")}
+                  </tr>
+                );
+              })}
+
+            {(isClosingStock || isOpeningStock) &&
+              stockItems.length > 0 &&
+              Array.from(new Set(stockItems.map((item) => item.name as string))).map((itemName) => {
+                const itemValue = () => getItemStockValue(itemName, isOpeningStock);
+                return (
+                  <tr
+                    key={itemName + (isClosingStock ? "_cl" : "_op")}
+                    className={`text-xs ${isDark ? "bg-gray-750" : "bg-gray-50"}`}
+                  >
+                    <td className={`${tdClass} pl-6 italic text-gray-500`}>↳ {itemName} (Item)</td>
+                    {PERIODS.map((p) => (
+                      <td key={p} className={`${tdRightClass} text-gray-400`}>
+                        {itemValue() > 0 ? formatINR(itemValue()) : "—"}
+                      </td>
+                    ))}
+                    {diffCell(itemValue, "text-indigo-400 font-medium")}
+                  </tr>
+                );
+              })}
+          </>
+        )}
+      </React.Fragment>
+    );
+  };
+
+  const handleDownload = () => {
+    const row = (label: string, getValue: (p: PeriodKey) => number) =>
+      `"${label}",${getValue("previous").toFixed(2)},${getValue("current").toFixed(2)},${(getValue("current") - getValue("previous")).toFixed(2)}`;
+    const lines = [
+      `Particulars,${yearLabels.previous},${yearLabels.current},Difference`,
+      "Trading Account,,,",
+      row("Sales", getSales),
+      row("Direct Income", getDirectIncome),
+      row("Closing Stock", getClosingStock),
+      row("Total of Credit side", getCreditSide),
+      row("Purchase", getPurchase),
+      row("Opening Stock", getOpeningStock),
+      row("Direct Expense", getDirectExpense),
+      row("Total of Debit side", getDebitSide),
+      row("Gross Profit", getGrossProfit),
+      "Profit & Loss Account,,,",
+      row("Indirect Income", getIndirectIncome),
+      row("Indirect Expense", getIndirectExpense),
+      row("Gross Profit (b/f)", getGrossProfit),
+      row("Net Profit", getProfitLoss),
+      "Liabilities,,,",
+      ...liabilityGroups.map((g) => row(g.name, (p) => calculateGroupTotal(g.id, p))),
+      row("Profit & Loss A/c", getProfitLoss),
+      row("Total Liabilities", getTotalLiabilities),
+      "Assets,,,",
+      ...assetGroups.map((g) => row(g.name, (p) => calculateGroupTotal(g.id, p))),
+      row("Total Assets", getTotalAssets),
+    ];
     const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `Financial_Changes_${previous.fullLabel}_vs_${current.fullLabel}.csv`;
+    a.download = `Financial_Changes_${prevFinYear}_vs_${selectedFinYear}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
 
-  const amountClass = (value: number, emphasize = false) => {
-    const base = emphasize ? "font-semibold" : "";
-    if (Math.abs(value) < 0.005) {
-      return `${base} ${isDark ? "text-gray-500" : "text-gray-400"}`;
-    }
-    if (value > 0) return `${base} text-emerald-600 dark:text-emerald-400`;
-    return `${base} text-rose-600 dark:text-rose-400`;
-  };
+  if (loading) return <div className="pt-[56px] px-4 text-center py-10">Loading financial changes...</div>;
+  if (!employeeId && !userId) return <div className="pt-[56px] px-4 text-center py-10">No employee ID found.</div>;
+  if (error) return <div className="pt-[56px] px-4 text-center py-10 text-red-600">{error}</div>;
 
-  const cardClass = isDark
-    ? "bg-gray-800 border-gray-700"
-    : "bg-white border-gray-200 shadow-sm";
-
-  const renderSidePanel = (
-    side: "previous" | "current",
-    yearMeta: YearMeta | null
-  ) => {
-    const isPrev = side === "previous";
-    const accent = isPrev
-      ? isDark
-        ? "from-slate-900/60 to-gray-800 border-slate-600"
-        : "from-slate-50 to-white border-slate-300"
-      : isDark
-        ? "from-blue-950/50 to-gray-800 border-blue-700"
-        : "from-blue-50 to-white border-blue-300";
-    const badge = isPrev
-      ? "bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100"
-      : "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-100";
-
-    return (
-      <div className={`flex-1 min-w-0 rounded-xl border bg-gradient-to-b ${accent} overflow-hidden`}>
-        <div
-          className={`px-4 py-3 border-b ${
-            isDark ? "border-gray-700" : "border-gray-200"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${badge}`}>
-              {isPrev ? "Left Partition" : "Right Partition"}
-            </span>
-            <span className={`text-xs ${isDark ? "text-gray-400" : "text-gray-500"}`}>
-              {isPrev ? "Previous FY" : "Current FY"}
-            </span>
-          </div>
-          <h3 className="text-lg font-bold">{yearMeta?.fullLabel || "—"}</h3>
-          <p className={`text-sm ${isDark ? "text-gray-300" : "text-gray-600"}`}>
-            Closing as on{" "}
-            <span className="font-semibold">{yearMeta?.closingLabel || "—"}</span>
-          </p>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className={isDark ? "bg-gray-900/50" : "bg-white/70"}>
-                <th className="p-3 text-left text-sm font-semibold">Particulars</th>
-                <th className="p-3 text-right text-sm font-semibold">Amount (₹)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sections.map((section) => (
-                <React.Fragment key={`${side}-${section.key}`}>
-                  <tr className={isDark ? "bg-gray-900/40" : "bg-gray-100/80"}>
-                    <td
-                      colSpan={2}
-                      className={`p-2.5 font-bold uppercase tracking-wide text-xs ${
-                        isDark ? "text-blue-300" : "text-blue-800"
-                      }`}
-                    >
-                      Part {section.key === "liabilities" ? "A" : "B"} — {section.title}
-                    </td>
-                  </tr>
-
-                  {section.rows.map((row) => {
-                    const amount = isPrev ? row.previous : row.current;
-                    return (
-                      <React.Fragment key={`${side}-${row.key}`}>
-                        <tr
-                          className={`border-b cursor-pointer ${
-                            isDark
-                              ? "border-gray-700 hover:bg-gray-900/30"
-                              : "border-gray-200 hover:bg-gray-50"
-                          }`}
-                          onClick={() => toggleRow(row.key)}
-                        >
-                          <td className="p-2.5 font-semibold text-sm">
-                            <span className="inline-flex items-center gap-1">
-                              {expanded[row.key] ? (
-                                <ChevronDown size={14} />
-                              ) : (
-                                <ChevronRight size={14} />
-                              )}
-                              {row.name}
-                            </span>
-                          </td>
-                          <td className="p-2.5 text-right tabular-nums text-sm font-medium">
-                            {formatAmount(amount)}
-                          </td>
-                        </tr>
-
-                        {expanded[row.key] &&
-                          row.items.map((item) => (
-                            <tr
-                              key={`${side}-${row.key}-${item.id}`}
-                              className={`border-b ${
-                                isDark
-                                  ? "border-gray-800 bg-gray-900/30"
-                                  : "border-gray-100 bg-gray-50/70"
-                              }`}
-                            >
-                              <td className="p-2 pl-8 text-xs opacity-90">{item.name}</td>
-                              <td className="p-2 text-right text-xs tabular-nums">
-                                {formatAmount(isPrev ? item.previous : item.current)}
-                              </td>
-                            </tr>
-                          ))}
-                      </React.Fragment>
-                    );
-                  })}
-
-                  <tr
-                    className={`border-b font-bold ${
-                      isDark ? "bg-gray-900/60 border-gray-600" : "bg-gray-100 border-gray-300"
-                    }`}
-                  >
-                    <td className="p-2.5 text-sm">Total {section.title}</td>
-                    <td className="p-2.5 text-right tabular-nums text-sm">
-                      {formatAmount(
-                        isPrev ? section.totals.previous : section.totals.current
-                      )}
-                    </td>
-                  </tr>
-                </React.Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    );
-  };
+  const displayCompanyName = companyName || (companyInfo as { companyName?: string } | null)?.companyName || "";
+  const balanceDifference = (p: PeriodKey) => getTotalAssets(p) - getTotalLiabilities(p);
 
   return (
-    <div className="pt-[56px] px-4 pb-8 print:pt-0">
-      <div className="flex items-center mb-6 print:hidden">
+    <div className={`pt-[56px] px-4 pb-8 min-h-screen ${isDark ? "bg-gray-900 text-white" : "bg-gray-50 text-gray-900"}`}>
+      {/* Header */}
+      <div className="flex items-center mb-6 flex-wrap gap-2">
         <button
-          type="button"
           title="Back to Reports"
+          type="button"
           onClick={() => navigate("/app/reports")}
-          className={`mr-4 p-2 rounded-full ${
-            isDark ? "hover:bg-gray-700" : "hover:bg-gray-200"
-          }`}
+          className={`p-2 rounded-full ${isDark ? "hover:bg-gray-700" : "hover:bg-gray-200"}`}
         >
           <ArrowLeft size={20} />
         </button>
-        <div className="flex-1">
-          <h1 className="text-2xl font-bold">Financial Changes</h1>
-          <p className={`text-sm ${isDark ? "text-gray-400" : "text-gray-500"}`}>
-            Previous vs current financial year — split partition view
-          </p>
+        <div className="flex-1 flex items-center gap-3">
+          <div>
+            <h1 className="text-xl font-bold">Financial Changes</h1>
+            <p className="text-xs text-gray-500">
+              {displayCompanyName} — {prevFinYear} vs {selectedFinYear}
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <select
-            value={selectedFinYear}
-            onChange={(e) => setSelectedFinYear(e.target.value)}
-            className={`px-3 py-2 rounded-lg border text-sm ${
-              isDark
-                ? "bg-gray-800 border-gray-600 text-white"
-                : "bg-white border-gray-300"
-            }`}
-            title="Select current financial year"
-          >
-            {finYears.map((y) => (
-              <option key={y} value={y}>
-                Current FY: {y}
-              </option>
-            ))}
-          </select>
+        <div className="flex items-center gap-2 print:hidden">
+          <div className="flex items-center gap-2 mr-2">
+            <Calendar size={16} className="text-indigo-500" />
+            <select
+              title="Select current financial year"
+              value={selectedFinYear}
+              onChange={(e) => setSelectedFinYear(e.target.value)}
+              className={`text-xs p-2 rounded border focus:outline-none focus:ring-1 focus:ring-indigo-500 transition-all ${isDark ? "bg-gray-800 border-gray-700 text-gray-200" : "bg-white border-gray-300 text-gray-700"
+                }`}
+            >
+              {getAvailableFinYears().map((year) => (
+                <option key={year} value={year}>{year}</option>
+              ))}
+            </select>
+          </div>
           <button
-            type="button"
-            title="Refresh"
-            onClick={fetchData}
-            className={`p-2 rounded-lg ${
-              isDark ? "bg-gray-700 hover:bg-gray-600" : "bg-gray-100 hover:bg-gray-200"
-            }`}
+            title="Toggle Item-wise Mode"
+            onClick={() => {
+              const newVal = !showItemWise;
+              setShowItemWise(newVal);
+              localStorage.setItem("PL_SHOW_ITEM_WISE", String(newVal));
+            }}
+            className={`flex items-center gap-2 px-3 py-2 rounded-md transition-all text-xs font-medium border ${showItemWise
+              ? "bg-indigo-600 text-white border-indigo-500 shadow-sm"
+              : isDark ? "bg-gray-800 text-gray-300 border-gray-700 hover:bg-gray-700" : "bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
+              }`}
           >
-            <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
+            <div className={`w-3 h-3 rounded-full ${showItemWise ? "bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)]" : "bg-gray-400"}`}></div>
+            Item-wise
           </button>
           <button
-            type="button"
-            title="Print"
-            onClick={handlePrint}
-            className={`p-2 rounded-lg ${
-              isDark ? "bg-gray-700 hover:bg-gray-600" : "bg-gray-100 hover:bg-gray-200"
-            }`}
+            title="Toggle Detailed View"
+            onClick={() => setIsDetailedView(!isDetailedView)}
+            className={`p-2 rounded-md transition-all ${isDetailedView ? "bg-blue-600 text-white" : isDark ? "hover:bg-gray-700" : "hover:bg-gray-200"}`}
           >
-            <Printer size={16} />
+            <Settings size={18} />
           </button>
-          <button
-            type="button"
-            title="Download CSV"
-            onClick={handleDownload}
-            className={`p-2 rounded-lg ${
-              isDark ? "bg-gray-700 hover:bg-gray-600" : "bg-gray-100 hover:bg-gray-200"
-            }`}
-          >
-            <Download size={16} />
-          </button>
+          <button title="Print" className={`p-2 rounded-md ${isDark ? "hover:bg-gray-700" : "hover:bg-gray-200"}`} onClick={() => window.print()}><Printer size={18} /></button>
+          <button title="Download" className={`p-2 rounded-md ${isDark ? "hover:bg-gray-700" : "hover:bg-gray-200"}`} onClick={handleDownload}><Download size={18} /></button>
         </div>
       </div>
 
-      {(companyInfo as { companyName?: string } | null)?.companyName && (
-        <div className="text-center mb-4 print:block">
-          <h2 className="text-lg font-semibold">
-            {(companyInfo as { companyName?: string }).companyName}
-          </h2>
-          <p className="text-sm opacity-70">Statement of Financial Changes</p>
+      {isDetailedView && (
+        <div className={`mb-4 p-3 rounded border text-sm ${isDark ? "bg-gray-800 border-gray-700" : "bg-blue-50 border-blue-200"}`}>
+          <strong>Detailed Mode:</strong> Showing ledger-wise breakdown for each group
         </div>
       )}
 
-      {loading && (
-        <div className="flex items-center justify-center py-16 gap-2 opacity-80">
-          <Loader2 className="animate-spin" size={20} />
-          <span>Loading financial changes…</span>
-        </div>
-      )}
-
-      {error && !loading && (
-        <div className="rounded-lg border border-rose-300 bg-rose-50 text-rose-700 p-4 mb-4">
-          {error}
-        </div>
-      )}
-
-      {!loading && !error && sections.length > 0 && (
-        <>
-          {/* Left | long partition line | Right */}
-          <div className="flex flex-col lg:flex-row items-stretch gap-0 mb-6">
-            {renderSidePanel("previous", previous)}
-
-            {/* Long vertical partition line (full height) */}
-            <div
-              className="hidden lg:flex w-10 flex-shrink-0 relative items-center justify-center self-stretch"
-              aria-hidden
-            >
-              <div
-                className={`absolute inset-y-0 left-1/2 -translate-x-1/2 w-[3px] rounded-full ${
-                  isDark ? "bg-gray-400" : "bg-gray-700"
-                }`}
-              />
-              <div
-                className={`relative z-10 px-2 py-1 rounded text-[10px] font-bold tracking-widest shadow ${
-                  isDark ? "bg-gray-700 text-gray-200" : "bg-gray-800 text-white"
-                }`}
-              >
-                VS
-              </div>
-            </div>
-
-            {/* Mobile / print horizontal long line */}
-            <div className="lg:hidden flex items-center gap-3 my-4 px-1" aria-hidden>
-              <div className={`h-[3px] flex-1 rounded-full ${isDark ? "bg-gray-400" : "bg-gray-700"}`} />
-              <span
-                className={`px-2 py-1 rounded text-[10px] font-bold tracking-widest ${
-                  isDark ? "bg-gray-700 text-gray-200" : "bg-gray-800 text-white"
-                }`}
-              >
-                VS
-              </span>
-              <div className={`h-[3px] flex-1 rounded-full ${isDark ? "bg-gray-400" : "bg-gray-700"}`} />
-            </div>
-
-            {renderSidePanel("current", current)}
+      <div className="hidden print:block mb-8 border-b-2 border-gray-800 pb-4">
+        <div className="flex justify-between items-start">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900 uppercase">Financial Changes</h1>
+            <p className="text-sm text-indigo-600 font-bold mt-1">{displayCompanyName} — FY: {prevFinYear} vs {selectedFinYear}</p>
+            <p className="text-xs text-gray-500 mt-1">Generated on: {new Date().toLocaleDateString("en-IN")} at {new Date().toLocaleTimeString("en-IN")}</p>
           </div>
+          <div className="text-right">
+            <h2 className="text-xl font-bold text-indigo-700">{user?.firstName} {user?.lastName}</h2>
+            <p className="text-sm text-gray-700">{user?.address}</p>
+            <p className="text-sm text-gray-700">Phone: {user?.phoneNumber} | Email: {user?.email}</p>
+            {user?.pan && <p className="text-sm font-semibold text-gray-800">PAN: {user.pan}</p>}
+          </div>
+        </div>
+      </div>
 
-          {/* Difference strip */}
-          <div className={`rounded-xl border overflow-hidden ${cardClass}`}>
-            <div
-              className={`px-4 py-3 border-b ${
-                isDark ? "border-gray-700 bg-amber-950/30" : "border-gray-200 bg-amber-50"
-              }`}
-            >
-              <h3 className="font-bold">Difference (Current − Previous)</h3>
-              <p className={`text-xs mt-0.5 ${isDark ? "text-gray-400" : "text-gray-600"}`}>
-                {current?.closingLabel} − {previous?.closingLabel}
-              </p>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[520px]">
-                <thead>
-                  <tr className={isDark ? "bg-gray-900/40" : "bg-gray-50"}>
-                    <th className="p-3 text-left text-sm font-semibold">Particulars</th>
-                    <th className="p-3 text-right text-sm font-semibold">
-                      Previous
-                      <div className="text-[10px] font-normal opacity-70">{previous?.fullLabel}</div>
-                    </th>
-                    <th className="p-3 text-right text-sm font-semibold">
-                      Current
-                      <div className="text-[10px] font-normal opacity-70">{current?.fullLabel}</div>
-                    </th>
-                    <th className="p-3 text-right text-sm font-semibold">Difference</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sections.map((section) => (
-                    <React.Fragment key={`diff-${section.key}`}>
-                      <tr className={isDark ? "bg-gray-900/30" : "bg-blue-50/70"}>
-                        <td
-                          colSpan={4}
-                          className={`p-2.5 font-bold uppercase tracking-wide text-xs ${
-                            isDark ? "text-blue-300" : "text-blue-800"
-                          }`}
-                        >
-                          Part {section.key === "liabilities" ? "A" : "B"} — {section.title}
-                        </td>
-                      </tr>
-                      {section.rows.map((row) => (
-                        <tr
-                          key={`diff-${row.key}`}
-                          className={`border-b ${
-                            isDark ? "border-gray-700" : "border-gray-200"
-                          }`}
-                        >
-                          <td className="p-2.5 text-sm font-medium">{row.name}</td>
-                          <td className="p-2.5 text-right text-sm tabular-nums">
-                            {formatAmount(row.previous)}
-                          </td>
-                          <td className="p-2.5 text-right text-sm tabular-nums">
-                            {formatAmount(row.current)}
-                          </td>
-                          <td
-                            className={`p-2.5 text-right text-sm tabular-nums ${amountClass(
-                              row.difference,
-                              true
-                            )}`}
-                          >
-                            {row.difference > 0 ? "+" : row.difference < 0 ? "−" : ""}
-                            {formatAmount(row.difference)}
-                          </td>
-                        </tr>
-                      ))}
-                      <tr
-                        className={`border-b font-bold ${
-                          isDark ? "bg-gray-900/50 border-gray-600" : "bg-gray-100 border-gray-300"
-                        }`}
-                      >
-                        <td className="p-2.5 text-sm">Total {section.title}</td>
-                        <td className="p-2.5 text-right text-sm tabular-nums">
-                          {formatAmount(section.totals.previous)}
-                        </td>
-                        <td className="p-2.5 text-right text-sm tabular-nums">
-                          {formatAmount(section.totals.current)}
-                        </td>
-                        <td
-                          className={`p-2.5 text-right text-sm tabular-nums ${amountClass(
-                            section.totals.difference,
-                            true
-                          )}`}
-                        >
-                          {section.totals.difference > 0
-                            ? "+"
-                            : section.totals.difference < 0
-                              ? "−"
-                              : ""}
-                          {formatAmount(section.totals.difference)}
-                        </td>
-                      </tr>
-                    </React.Fragment>
+      <div className={`rounded border overflow-hidden shadow-sm ${isDark ? "bg-gray-800 border-gray-700" : "bg-white border-gray-300"}`}>
+        <div className="overflow-x-auto">
+          <table className={tableClass}>
+            <thead>
+              <tr className={isDark ? "bg-gray-700" : "bg-gray-100"}>
+                <th className={thClass} style={{ minWidth: "250px" }}>Particulars</th>
+                {PERIODS.map((p) => (
+                  <th key={p} className={thRightClass}>{yearLabels[p]}</th>
+                ))}
+                <th className={`${thRightClass} text-indigo-600`}>Difference</th>
+              </tr>
+            </thead>
+            <tbody>
+              {/* TRADING ACCOUNT SECTION */}
+              <tr className={`${isDark ? "bg-gray-700/50" : "bg-gray-100/50"} font-bold`}>
+                <td colSpan={PERIODS.length + 2} className={tdClass}>Trading Account</td>
+              </tr>
+
+              {renderRowWithLedgers("Sales", -16, getSales)}
+              {renderRowWithLedgers("Direct Income", -8, getDirectIncome)}
+              {renderRowWithLedgers("Closing Stock", "closing_stock", getClosingStock)}
+
+              <tr className={`text-xs ${isDark ? "bg-gray-750" : "bg-blue-50/50"} font-semibold`}>
+                <td className={tdClass}>Total of Credit side</td>
+                {PERIODS.map((p) => (
+                  <td key={p} className={tdRightClass}>{formatINR(getCreditSide(p))}</td>
+                ))}
+                {diffCell(getCreditSide)}
+              </tr>
+
+              {renderRowWithLedgers("Purchase", -15, getPurchase)}
+              {renderRowWithLedgers("Opening Stock", "opening_stock", getOpeningStock)}
+              {renderRowWithLedgers("Direct Expense", -7, getDirectExpense)}
+
+              <tr className={`text-xs ${isDark ? "bg-gray-750" : "bg-red-50/50"} font-semibold`}>
+                <td className={tdClass}>Total of Debit side</td>
+                {PERIODS.map((p) => (
+                  <td key={p} className={tdRightClass}>{formatINR(getDebitSide(p))}</td>
+                ))}
+                {diffCell(getDebitSide)}
+              </tr>
+              <tr className={`${totalRowClass} border-t-2`}>
+                <td className={tdClass}>Gross Profit</td>
+                {PERIODS.map((p) => {
+                  const gp = getGrossProfit(p);
+                  return <td key={p} className={`${tdRightClass} ${gp >= 0 ? "text-green-600" : "text-red-600"}`}>{formatINR(gp)}</td>;
+                })}
+                {diffCell(getGrossProfit)}
+              </tr>
+
+              {/* P&L ACCOUNT SECTION */}
+              <tr className={`${isDark ? "bg-gray-700/50" : "bg-gray-100/50"} font-bold`}>
+                <td colSpan={PERIODS.length + 2} className={tdClass}>Profit & Loss Account</td>
+              </tr>
+
+              {renderRowWithLedgers("Indirect Income", -11, getIndirectIncome)}
+              {renderRowWithLedgers("Indirect Expense", -10, getIndirectExpense)}
+              {renderRowWithLedgers("Gross Profit (b/f)", "gp_bf", getGrossProfit)}
+
+              <tr className={`${totalRowClass} border-t-2`}>
+                <td className={tdClass}>Net Profit</td>
+                {PERIODS.map((p) => {
+                  const np = getProfitLoss(p);
+                  return <td key={p} className={`${tdRightClass} ${np >= 0 ? "text-green-600" : "text-red-600"}`}>{formatINR(np)}</td>;
+                })}
+                {diffCell(getProfitLoss)}
+              </tr>
+
+              {/* LIABILITIES SECTION */}
+              <tr className={`${isDark ? "bg-gray-700/50" : "bg-gray-100/50"} font-bold`}>
+                <td colSpan={PERIODS.length + 2} className={tdClass}>Liabilities</td>
+              </tr>
+              {liabilityGroups.map((group) => renderRowWithLedgers(group.name, group.id, (p) => calculateGroupTotal(group.id, p)))}
+
+              {renderRowWithLedgers("Profit & Loss A/c", "pl_ac", getProfitLoss)}
+
+              <tr className={`${totalRowClass} border-t-2`}>
+                <td className={tdClass}>Total Liabilities</td>
+                {PERIODS.map((p) => (
+                  <td key={p} className={tdRightClass}>{formatINR(getTotalLiabilities(p))}</td>
+                ))}
+                {diffCell(getTotalLiabilities)}
+              </tr>
+
+              {/* ASSETS SECTION */}
+              <tr className={`${isDark ? "bg-gray-700/50" : "bg-gray-100/50"} font-bold`}>
+                <td colSpan={PERIODS.length + 2} className={tdClass}>Assets</td>
+              </tr>
+              {assetGroups.map((group) => renderRowWithLedgers(group.name, group.id, (p) => calculateGroupTotal(group.id, p)))}
+
+              <tr className={`${totalRowClass} border-t-2`}>
+                <td className={tdClass}>Total Assets</td>
+                {PERIODS.map((p) => (
+                  <td key={p} className={tdRightClass}>{formatINR(getTotalAssets(p))}</td>
+                ))}
+                {diffCell(getTotalAssets)}
+              </tr>
+
+              {PERIODS.some((p) => balanceDifference(p) !== 0) && (
+                <tr className="bg-red-50 text-red-600 text-xs italic">
+                  <td className={tdClass}>Difference</td>
+                  {PERIODS.map((p) => (
+                    <td key={p} className={tdRightClass}>{formatINR(balanceDifference(p))}</td>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
-      )}
-
-      {!loading && !error && sections.length === 0 && (
-        <div className={`rounded-xl border p-8 text-center ${cardClass}`}>
-          No financial change data found for the selected year.
+                  {diffCell(balanceDifference, "")}
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
-      )}
-
-      <div
-        className={`mt-6 p-4 rounded-lg text-sm ${
-          isDark ? "bg-gray-800 text-gray-300" : "bg-blue-50 text-gray-700"
-        }`}
-      >
-        <span className="font-semibold">Note:</span> Left partition = previous FY closing
-        (31 March). Right partition = current FY closing (31 March). Beech ki lamba line dono
-        years ko alag karti hai; neeche difference (Current − Previous) dikhta hai.
       </div>
     </div>
   );

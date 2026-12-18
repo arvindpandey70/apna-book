@@ -176,6 +176,48 @@ const SALES_ACCOUNTING_HEADERS = [
     ...SALES_SLAB_HEADERS,
 ];
 
+const GST_STATE_CODE_MAP: Record<string, string> = {
+    "01": "Jammu and Kashmir",
+    "02": "Himachal Pradesh",
+    "03": "Punjab",
+    "04": "Chandigarh",
+    "05": "Uttarakhand",
+    "06": "Haryana",
+    "07": "Delhi",
+    "08": "Rajasthan",
+    "09": "Uttar Pradesh",
+    "10": "Bihar",
+    "11": "Sikkim",
+    "12": "Arunachal Pradesh",
+    "13": "Nagaland",
+    "14": "Manipur",
+    "15": "Mizoram",
+    "16": "Tripura",
+    "17": "Meghalaya",
+    "18": "Assam",
+    "19": "West Bengal",
+    "20": "Jharkhand",
+    "21": "Odisha",
+    "22": "Chhattisgarh",
+    "23": "Madhya Pradesh",
+    "24": "Gujarat",
+    "25": "Daman and Diu",
+    "26": "Dadra and Nagar Haveli and Daman and Diu",
+    "27": "Maharashtra",
+    "28": "Andhra Pradesh",
+    "29": "Karnataka",
+    "30": "Goa",
+    "31": "Lakshadweep",
+    "32": "Kerala",
+    "33": "Tamil Nadu",
+    "34": "Puducherry",
+    "35": "Andaman and Nicobar Islands",
+    "36": "Telangana",
+    "37": "Andhra Pradesh",
+    "38": "Ladakh",
+    "97": "Other Territory",
+};
+
 const SALES_ITEM_HEADERS = [
     "GSTIN of supplier", "SupplierName", "Invoice number", "Invoice Date", "Invoice Value (₹)",
     "Place of supply", "Supply Attract Reverse Charge", "Item Name", "Quantity", "Rate",
@@ -215,6 +257,15 @@ const SalesImport: React.FC = () => {
     const { companyInfo, updateCompany } = useCompany();
     const fileInputRef = useRef<HTMLInputElement>(null);
 
+    useEffect(() => {
+        window.scrollTo(0, 0);
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+        document.querySelectorAll("main, [data-scroll-container]").forEach((el) => {
+            if (el instanceof HTMLElement) el.scrollTop = 0;
+        });
+    }, []);
+
     const [ledgers, setLedgers] = useState<any[]>([]);
     const [items, setItems] = useState<any[]>([]);
     const [stockUnits, setStockUnits] = useState<any[]>([]);
@@ -225,6 +276,7 @@ const SalesImport: React.FC = () => {
     const [activeTab, setActiveTab] = useState<"import" | "preview" | "templates">("import");
     const [saveProgress, setSaveProgress] = useState({ done: 0, total: 0 });
     const [selectedMode, setSelectedMode] = useState<"Item Invoice" | "Accounting Invoice">("Item Invoice");
+    const [isJsonUpload, setIsJsonUpload] = useState(false);
     const [viewLayout, setViewLayout] = useState<"card" | "table">("card");
     const [sundryDebtorsGroupId, setSundryDebtorsGroupId] = useState<number | string>(-110);
     const [lastImportedFile, setLastImportedFile] = useState<File | null>(null);
@@ -303,9 +355,26 @@ const SalesImport: React.FC = () => {
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             "application/vnd.ms-excel",
             "text/csv",
+            "application/json",
+            "text/json",
         ];
-        if (!validTypes.includes(file.type)) {
-            alert("Please select a valid Excel (.xlsx, .xls) or CSV file");
+        const lowerName = file.name.toLowerCase();
+        const isJson = lowerName.endsWith(".json") || file.type === "application/json" || file.type === "text/json";
+        if (isJsonUpload && !isJson) {
+            alert("GSTR-1 JSON mode: please select a GSTR-1 JSON (.json) file");
+            return;
+        }
+        if (!isJsonUpload && isJson) {
+            alert("To import a JSON file, select the GSTR-1 JSON mode first");
+            return;
+        }
+        const hasValidExt =
+            lowerName.endsWith(".xlsx") ||
+            lowerName.endsWith(".xls") ||
+            lowerName.endsWith(".csv") ||
+            lowerName.endsWith(".json");
+        if (!validTypes.includes(file.type) && !hasValidExt) {
+            alert("Please select a valid Excel (.xlsx, .xls), CSV, or GSTR-1 JSON (.json) file");
             return;
         }
         processFile(file);
@@ -609,15 +678,146 @@ const SalesImport: React.FC = () => {
             const resolvedCompanyGstin = ensured.gstNumber;
             const resolvedCompanyState = ensured.state;
 
-            const data = await file.arrayBuffer();
-            const workbook = XLSX.read(data);
-            const sheetName = workbook.SheetNames[0];
-            const worksheet = workbook.Sheets[sheetName];
+            let rawRows: any[][] = [];
+            let worksheet: XLSX.WorkSheet | null = null;
+            const isJsonFile =
+                file.name.toLowerCase().endsWith(".json") ||
+                file.type === "application/json" ||
+                file.type === "text/json";
 
-            const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1 }) as any[][];
+            if (isJsonFile) {
+                const text = await file.text();
+                let parsedJson: any;
+                try {
+                    parsedJson = JSON.parse(text);
+                } catch {
+                    alert("Invalid JSON file. Please upload a valid GSTR-1 JSON file.");
+                    setIsProcessing(false);
+                    return;
+                }
+
+                const b2bList = Array.isArray(parsedJson?.b2b) ? parsedJson.b2b : [];
+                if (!b2bList.length) {
+                    alert("No B2B sales invoices found in this GSTR-1 JSON file.");
+                    setIsProcessing(false);
+                    return;
+                }
+
+                const mappedRows: any[][] = [];
+                for (const customer of b2bList) {
+                    const ctin = String(customer?.ctin || "").toUpperCase().trim();
+                    const matchedLedger = ledgers.find((l: any) => {
+                        const lGst = String(l.gst_number || l.gstNumber || "").toUpperCase().replace(/\s+/g, "").trim();
+                        return lGst && lGst === ctin;
+                    });
+                    const partyName =
+                        customer?.trdnm ||
+                        customer?.lgnm ||
+                        matchedLedger?.name ||
+                        matchedLedger?.ledger_name ||
+                        ctin;
+
+                    const invoices = Array.isArray(customer?.inv) ? customer.inv : [];
+                    for (const inv of invoices) {
+                        const invNum = String(inv?.inum || "").trim();
+                        const invDate = String(inv?.idt || "").trim();
+                        const invVal = Number(inv?.val || 0);
+                        const rawPos = String(inv?.pos || "").trim();
+                        const posCode = rawPos.padStart(2, "0");
+                        const posName = GST_STATE_CODE_MAP[posCode] || rawPos;
+                        const rchrg = String(inv?.rchrg || "N").trim();
+
+                        const itms = Array.isArray(inv?.itms) ? inv.itms : [];
+                        for (const itm of itms) {
+                            const det = itm?.itm_det || itm || {};
+                            const rt = Number(det?.rt || 0);
+                            const txval = Number(det?.txval || 0);
+                            const iamt = Number(det?.iamt || 0);
+                            const camt = Number(det?.camt || 0);
+                            const samt = Number(det?.samt || 0);
+                            const isInter = iamt > 0 && camt === 0 && samt === 0;
+
+                            const rowObj: Record<string, string | number> = {
+                                "GSTIN of supplier": ctin,
+                                "SupplierName": partyName,
+                                "Invoice number": invNum,
+                                "Invoice Date": invDate,
+                                "Invoice Value (₹)": invVal,
+                                "Place of supply": posName,
+                                "Supply Attract Reverse Charge": rchrg,
+                            };
+
+                            if (rt === 0) {
+                                rowObj["Exempt sales"] = txval;
+                            } else if (rt === 3) {
+                                if (isInter) {
+                                    rowObj["3% inter state sales"] = txval;
+                                    rowObj["Igst3%"] = iamt;
+                                } else {
+                                    rowObj["3% intra state sales"] = txval;
+                                    rowObj["cgst1.5%"] = camt;
+                                    rowObj["sgst1.5%"] = samt;
+                                }
+                            } else if (rt === 5) {
+                                if (isInter) {
+                                    rowObj["5% inter state sales"] = txval;
+                                    rowObj["Igst5%"] = iamt;
+                                } else {
+                                    rowObj["5% intra state sales"] = txval;
+                                    rowObj["cgst2.5%"] = camt;
+                                    rowObj["sgst2.5%"] = samt;
+                                }
+                            } else if (rt === 18) {
+                                if (isInter) {
+                                    rowObj["18% inter state sales"] = txval;
+                                    rowObj["Igst18%"] = iamt;
+                                } else {
+                                    rowObj["18% intra state sales"] = txval;
+                                    rowObj["cgst9%"] = camt;
+                                    rowObj["sgst9%"] = samt;
+                                }
+                            } else if (rt === 28) {
+                                if (isInter) {
+                                    rowObj["28% inter state sales"] = txval;
+                                    rowObj["Igst28%"] = iamt;
+                                } else {
+                                    rowObj["28% intra state sales"] = txval;
+                                    rowObj["cgst14%"] = camt;
+                                    rowObj["sgst14%"] = samt;
+                                }
+                            } else {
+                                if (isInter) {
+                                    rowObj["18% inter state sales"] = txval;
+                                    rowObj["Igst18%"] = iamt;
+                                } else {
+                                    rowObj["18% intra state sales"] = txval;
+                                    rowObj["cgst9%"] = camt;
+                                    rowObj["sgst9%"] = samt;
+                                }
+                            }
+
+                            mappedRows.push(SALES_ACCOUNTING_HEADERS.map((h) => rowObj[h] ?? ""));
+                        }
+                    }
+                }
+
+                if (!mappedRows.length) {
+                    alert("No invoice line items found in this GSTR-1 JSON file.");
+                    setIsProcessing(false);
+                    return;
+                }
+
+                rawRows = [SALES_ACCOUNTING_HEADERS, ...mappedRows];
+            } else {
+                const data = await file.arrayBuffer();
+                const workbook = XLSX.read(data);
+                const sheetName = workbook.SheetNames[0];
+                worksheet = workbook.Sheets[sheetName];
+                rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1 }) as any[][];
+            }
 
             if (!rawRows || !rawRows.length) {
-                alert("The Excel file is empty!");
+                alert("The uploaded file is empty!");
                 setIsProcessing(false);
                 return;
             }
@@ -2030,9 +2230,9 @@ const SalesImport: React.FC = () => {
                         <span className="text-xs font-bold uppercase tracking-wider text-gray-500 px-2">Transaction Mode:</span>
                         <div className="flex bg-gray-100 p-1 rounded-lg">
                             <button
-                                onClick={() => setSelectedMode("Item Invoice")}
+                                onClick={() => { setSelectedMode("Item Invoice"); setIsJsonUpload(false); }}
                                 className={`px-4 py-1.5 text-xs font-bold rounded-md transition-all ${
-                                    selectedMode === "Item Invoice"
+                                    selectedMode === "Item Invoice" && !isJsonUpload
                                         ? "bg-blue-600 text-white shadow-sm"
                                         : "text-gray-600 hover:text-gray-900"
                                 }`}
@@ -2040,14 +2240,24 @@ const SalesImport: React.FC = () => {
                                 Item Invoice
                             </button>
                             <button
-                                onClick={() => setSelectedMode("Accounting Invoice")}
+                                onClick={() => { setSelectedMode("Accounting Invoice"); setIsJsonUpload(false); }}
                                 className={`px-4 py-1.5 text-xs font-bold rounded-md transition-all ${
-                                    selectedMode === "Accounting Invoice"
+                                    selectedMode === "Accounting Invoice" && !isJsonUpload
                                         ? "bg-indigo-600 text-white shadow-sm"
                                         : "text-gray-600 hover:text-gray-900"
                                 }`}
                             >
                                 Accounting Invoice
+                            </button>
+                            <button
+                                onClick={() => { setSelectedMode("Accounting Invoice"); setIsJsonUpload(true); }}
+                                className={`px-4 py-1.5 text-xs font-bold rounded-md transition-all ${
+                                    isJsonUpload
+                                        ? "bg-emerald-600 text-white shadow-sm"
+                                        : "text-gray-600 hover:text-gray-900"
+                                }`}
+                            >
+                                GSTR-1 JSON
                             </button>
                         </div>
                     </div>
@@ -2095,10 +2305,14 @@ const SalesImport: React.FC = () => {
                                 <FileSpreadsheet className="h-10 w-10 text-blue-600" />
                             </div>
                             <h3 className="text-xl font-bold text-gray-900 mb-2">
-                                Upload Sales Excel Sheet ({selectedMode})
+                                {isJsonUpload
+                                    ? "Upload GSTR-1 JSON File"
+                                    : `Upload Sales Excel Sheet (${selectedMode})`}
                             </h3>
                             <p className="text-xs text-gray-500 mb-6 max-w-2xl mx-auto">
-                                {selectedMode === "Accounting Invoice"
+                                {isJsonUpload
+                                    ? "Upload the GSTR-1 JSON downloaded from the GST portal. B2B sales invoices are mapped into Accounting Invoice format (GSTIN, Place of Supply, slab-wise taxable value, IGST, CGST, SGST) with automatic customer, sales and output tax ledger mapping."
+                                    : selectedMode === "Accounting Invoice"
                                     ? "Accounting template: same columns as the item invoice, without Item Name, Quantity and Rate. Enter the taxable amount in the matching column. The customer is debited. Sales and output tax are credited."
                                     : "Item template: blue header, one invoice on one row. Enter the taxable amount in the matching column. Tax and invoice value calculate in Excel. The customer is debited. Sales and output tax are credited."}
                             </p>
@@ -2106,12 +2320,12 @@ const SalesImport: React.FC = () => {
                                 onClick={() => fileInputRef.current?.click()}
                                 className="px-8 py-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-all shadow-md font-semibold"
                             >
-                                Select Excel File (.xlsx)
+                                {isJsonUpload ? "Select JSON File (.json)" : "Select Excel File (.xlsx)"}
                             </button>
                             <input
                                 ref={fileInputRef}
                                 type="file"
-                                accept=".xlsx,.xls,.csv"
+                                accept={isJsonUpload ? ".json,application/json" : ".xlsx,.xls,.csv"}
                                 onChange={(e) => e.target.files?.[0] && handleFileSelect(e.target.files[0])}
                                 className="hidden"
                             />

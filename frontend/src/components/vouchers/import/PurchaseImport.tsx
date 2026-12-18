@@ -177,6 +177,48 @@ const ACCOUNTING_2A_HEADERS = [
     "State/UT Tax",
 ];
 
+const GST_STATE_CODE_MAP: Record<string, string> = {
+    "01": "Jammu and Kashmir",
+    "02": "Himachal Pradesh",
+    "03": "Punjab",
+    "04": "Chandigarh",
+    "05": "Uttarakhand",
+    "06": "Haryana",
+    "07": "Delhi",
+    "08": "Rajasthan",
+    "09": "Uttar Pradesh",
+    "10": "Bihar",
+    "11": "Sikkim",
+    "12": "Arunachal Pradesh",
+    "13": "Nagaland",
+    "14": "Manipur",
+    "15": "Mizoram",
+    "16": "Tripura",
+    "17": "Meghalaya",
+    "18": "Assam",
+    "19": "West Bengal",
+    "20": "Jharkhand",
+    "21": "Odisha",
+    "22": "Chhattisgarh",
+    "23": "Madhya Pradesh",
+    "24": "Gujarat",
+    "25": "Daman and Diu",
+    "26": "Dadra and Nagar Haveli and Daman and Diu",
+    "27": "Maharashtra",
+    "28": "Andhra Pradesh",
+    "29": "Karnataka",
+    "30": "Goa",
+    "31": "Lakshadweep",
+    "32": "Kerala",
+    "33": "Tamil Nadu",
+    "34": "Puducherry",
+    "35": "Andaman and Nicobar Islands",
+    "36": "Telangana",
+    "37": "Andhra Pradesh",
+    "38": "Ladakh",
+    "97": "Other Territory",
+};
+
 const cellNumber = (val: any): number => {
     if (val === undefined || val === null || val === "") return 0;
     const parsed = parseFloat(String(val).replace(/,/g, "").replace(/%/g, "").trim());
@@ -196,7 +238,19 @@ const parseTaxRate = (val: any): number => {
     return parsed;
 };
 
-const PurchaseImport: React.FC = () => {
+interface PurchaseImportProps {
+    initialMode?: "Item Invoice" | "Accounting Invoice" | "Accounting Invoice 2A";
+    initialJsonUpload?: boolean;
+    jsonOnly?: boolean;
+    pageTitle?: string;
+}
+
+const PurchaseImport: React.FC<PurchaseImportProps> = ({
+    initialMode = "Item Invoice",
+    initialJsonUpload = false,
+    jsonOnly = false,
+    pageTitle,
+}) => {
     const navigate = useNavigate();
     const { companyInfo, updateCompany } = useCompany();
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -209,7 +263,8 @@ const PurchaseImport: React.FC = () => {
     const [dragActive, setDragActive] = useState(false);
     const [activeTab, setActiveTab] = useState<"import" | "preview" | "templates">("import");
     const [saveProgress, setSaveProgress] = useState({ done: 0, total: 0 });
-    const [selectedMode, setSelectedMode] = useState<"Item Invoice" | "Accounting Invoice" | "Accounting Invoice 2A">("Item Invoice");
+    const [selectedMode, setSelectedMode] = useState<"Item Invoice" | "Accounting Invoice" | "Accounting Invoice 2A">(initialMode);
+    const [isJsonUpload, setIsJsonUpload] = useState(initialJsonUpload || jsonOnly);
     const [viewLayout, setViewLayout] = useState<"card" | "table">("card");
     const [sundryGroupId, setSundryGroupId] = useState<number | string>(-109);
     const [purchaseAccountsGroupId, setPurchaseAccountsGroupId] = useState<number | string>(-15);
@@ -292,9 +347,26 @@ const PurchaseImport: React.FC = () => {
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             "application/vnd.ms-excel",
             "text/csv",
+            "application/json",
+            "text/json",
         ];
-        if (!validTypes.includes(file.type)) {
-            alert("Please select a valid Excel (.xlsx, .xls) or CSV file");
+        const lowerName = file.name.toLowerCase();
+        const isJson = lowerName.endsWith(".json") || file.type === "application/json" || file.type === "text/json";
+        if (isJsonUpload && !isJson) {
+            alert("GSTR-2A JSON mode: please select a GSTR-2A JSON (.json) file");
+            return;
+        }
+        if (!isJsonUpload && isJson) {
+            alert("To import a JSON file, select the GSTR-2A JSON mode first");
+            return;
+        }
+        const hasValidExt =
+            lowerName.endsWith(".xlsx") ||
+            lowerName.endsWith(".xls") ||
+            lowerName.endsWith(".csv") ||
+            lowerName.endsWith(".json");
+        if (!validTypes.includes(file.type) && !hasValidExt) {
+            alert("Please select a valid Excel (.xlsx, .xls), CSV, or GSTR-2A JSON (.json) file");
             return;
         }
         processFile(file);
@@ -511,15 +583,90 @@ const PurchaseImport: React.FC = () => {
             const resolvedCompanyGstin = ensured.gstNumber;
             const resolvedCompanyState = ensured.state;
 
-            const data = await file.arrayBuffer();
-            const workbook = XLSX.read(data);
-            const sheetName = workbook.SheetNames[0];
-            const worksheet = workbook.Sheets[sheetName];
+            let rawRows: any[][] = [];
+            const isJsonFile =
+                file.name.toLowerCase().endsWith(".json") ||
+                file.type === "application/json" ||
+                file.type === "text/json";
 
-            const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1 }) as any[][];
+            if (isJsonFile) {
+                const text = await file.text();
+                let parsedJson: any;
+                try {
+                    parsedJson = JSON.parse(text);
+                } catch {
+                    alert("Invalid JSON file. Please upload a valid GSTR-2A JSON file.");
+                    setIsProcessing(false);
+                    return;
+                }
+
+                const b2bList = Array.isArray(parsedJson?.b2b) ? parsedJson.b2b : [];
+                if (!b2bList.length) {
+                    alert("No B2B purchase invoices found in this GSTR-2A JSON file.");
+                    setIsProcessing(false);
+                    return;
+                }
+
+                const mapped2ARows: any[][] = [];
+                for (const supplier of b2bList) {
+                    const ctin = String(supplier?.ctin || "").toUpperCase().trim();
+                    const matchedLedger = ledgers.find((l: any) => {
+                        const lGst = String(l.gst_number || l.gstNumber || "").toUpperCase().replace(/\s+/g, "").trim();
+                        return lGst && lGst === ctin;
+                    });
+                    const supplierName =
+                        supplier?.trdnm ||
+                        supplier?.lgnm ||
+                        matchedLedger?.name ||
+                        matchedLedger?.ledger_name ||
+                        ctin;
+
+                    const invoices = Array.isArray(supplier?.inv) ? supplier.inv : [];
+                    for (const inv of invoices) {
+                        const invNum = String(inv?.inum || "").trim();
+                        const invDate = String(inv?.idt || "").trim();
+                        const invVal = Number(inv?.val || 0);
+                        const rawPos = String(inv?.pos || "").trim();
+                        const posCode = rawPos.padStart(2, "0");
+                        const posName = GST_STATE_CODE_MAP[posCode] || rawPos;
+
+                        const itms = Array.isArray(inv?.itms) ? inv.itms : [];
+                        for (const itm of itms) {
+                            const det = itm?.itm_det || itm || {};
+                            mapped2ARows.push([
+                                ctin,
+                                supplierName,
+                                invNum,
+                                invDate,
+                                invVal,
+                                posName,
+                                Number(det?.rt || 0),
+                                Number(det?.txval || 0),
+                                Number(det?.iamt || 0),
+                                Number(det?.camt || 0),
+                                Number(det?.samt || 0),
+                            ]);
+                        }
+                    }
+                }
+
+                if (!mapped2ARows.length) {
+                    alert("No invoice line items found in this GSTR-2A JSON file.");
+                    setIsProcessing(false);
+                    return;
+                }
+
+                rawRows = [ACCOUNTING_2A_HEADERS, ...mapped2ARows];
+            } else {
+                const data = await file.arrayBuffer();
+                const workbook = XLSX.read(data);
+                const sheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[sheetName];
+                rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1 }) as any[][];
+            }
 
             if (!rawRows || !rawRows.length) {
-                alert("The Excel file is empty!");
+                alert("The uploaded file is empty!");
                 setIsProcessing(false);
                 return;
             }
@@ -2032,8 +2179,8 @@ const PurchaseImport: React.FC = () => {
             });
 
             const example2A: Record<string, string | number> = {
-                "GSTIN of supplier": "20AABCM4621M1ZR",
-                "SupplierName": "MONGIA STEEL LIMITED",
+                "GSTIN of supplier": "20ABCDE1234F1Z5",
+                "SupplierName": "SAMPLE SUPPLIER PVT LTD",
                 "Invoice number": "EXAMPLE-001",
                 "Invoice Date": "2026-11-19",
                 "Place of supply": "Jharkhand",
@@ -2099,13 +2246,13 @@ const PurchaseImport: React.FC = () => {
                 "sgst14%": (rowNumber) => blankOr("28% intra state purchase", rowNumber, `${colLetter("28% intra state purchase")}${rowNumber}*14%`),
             };
             const example: Record<string, string | number> = {
-                "GSTIN of supplier": "20AABCM4621M1ZR",
-                "SupplierName": "MONGIA STEEL LIMITED",
+                "GSTIN of supplier": "20ABCDE1234F1Z5",
+                "SupplierName": "SAMPLE SUPPLIER PVT LTD",
                 "Invoice number": "EXAMPLE-001",
                 "Invoice Date": "2026-11-19",
                 "Place of supply": "Jharkhand",
                 "Supply Attract Reverse Charge": "N",
-                ...(mode === "Item Invoice" ? { "Item Name": "MS Plate", "Quantity": 1, "Rate": 10000 } : {}),
+                ...(mode === "Item Invoice" ? { "Item Name": "Sample Item", "Quantity": 1, "Rate": 10000 } : {}),
                 "18% intra state purchase": 10000,
             };
             const exampleFormulaValue: Record<string, number> = {
@@ -2175,7 +2322,7 @@ const PurchaseImport: React.FC = () => {
                         <div>
                             <h2 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
                                 <ShoppingCart className="text-blue-600" size={24} />
-                                Purchase Voucher Import
+                                {pageTitle || "Purchase Voucher Import"}
                             </h2>
                             <p className="text-xs text-gray-500 mt-0.5">
                                 Master resolution for Party, Items, HSN/SAC, Units & Tax Ledgers with % calculations.
@@ -2184,11 +2331,12 @@ const PurchaseImport: React.FC = () => {
                     </div>
 
                     {/* Mode Selector */}
+                    {!jsonOnly && (
                     <div className="flex items-center gap-3 bg-white p-2 rounded-xl border border-gray-200 shadow-sm">
                         <span className="text-xs font-bold uppercase tracking-wider text-gray-500 px-2">Transaction Mode:</span>
                         <div className="flex bg-gray-100 p-1 rounded-lg">
                             <button
-                                onClick={() => setSelectedMode("Item Invoice")}
+                                onClick={() => { setSelectedMode("Item Invoice"); setIsJsonUpload(false); }}
                                 className={`px-4 py-1.5 text-xs font-bold rounded-md transition-all ${
                                     selectedMode === "Item Invoice"
                                         ? "bg-blue-600 text-white shadow-sm"
@@ -2198,7 +2346,7 @@ const PurchaseImport: React.FC = () => {
                                 Item Invoice
                             </button>
                             <button
-                                onClick={() => setSelectedMode("Accounting Invoice")}
+                                onClick={() => { setSelectedMode("Accounting Invoice"); setIsJsonUpload(false); }}
                                 className={`px-4 py-1.5 text-xs font-bold rounded-md transition-all ${
                                     selectedMode === "Accounting Invoice"
                                         ? "bg-indigo-600 text-white shadow-sm"
@@ -2208,26 +2356,37 @@ const PurchaseImport: React.FC = () => {
                                 Accounting Invoice
                             </button>
                             <button
-                                onClick={() => setSelectedMode("Accounting Invoice 2A")}
+                                onClick={() => { setSelectedMode("Accounting Invoice 2A"); setIsJsonUpload(false); }}
                                 className={`px-4 py-1.5 text-xs font-bold rounded-md transition-all ${
-                                    selectedMode === "Accounting Invoice 2A"
+                                    selectedMode === "Accounting Invoice 2A" && !isJsonUpload
                                         ? "bg-[#312E81] text-white shadow-sm"
                                         : "text-gray-600 hover:text-gray-900"
                                 }`}
                             >
                                 Accounting Invoice 2A
                             </button>
+                            <button
+                                onClick={() => { setSelectedMode("Accounting Invoice 2A"); setIsJsonUpload(true); }}
+                                className={`px-4 py-1.5 text-xs font-bold rounded-md transition-all ${
+                                    selectedMode === "Accounting Invoice 2A" && isJsonUpload
+                                        ? "bg-emerald-600 text-white shadow-sm"
+                                        : "text-gray-600 hover:text-gray-900"
+                                }`}
+                            >
+                                GSTR-2A JSON
+                            </button>
                         </div>
                     </div>
+                    )}
                 </div>
 
                 {/* Tabs Navigation */}
                 <div className="border-b border-gray-200 mb-6">
                     <nav className="flex space-x-8">
                         {[
-                            { id: "import", label: "Upload File", icon: <Upload size={18} /> },
+                            { id: "import", label: jsonOnly ? "Upload JSON File" : "Upload File", icon: <Upload size={18} /> },
                             { id: "preview", label: `Preview & Validate (${groupedVouchers.length})`, icon: <FileText size={18} /> },
-                            { id: "templates", label: "Download Excel Templates", icon: <Download size={18} /> },
+                            ...(!jsonOnly ? [{ id: "templates", label: "Download Excel Templates", icon: <Download size={18} /> }] : []),
                         ].map((tab) => (
                             <button
                                 key={tab.id}
@@ -2263,10 +2422,14 @@ const PurchaseImport: React.FC = () => {
                                 <FileSpreadsheet className="h-10 w-10 text-blue-600" />
                             </div>
                             <h3 className="text-xl font-bold text-gray-900 mb-2">
-                                Upload Purchase Excel Sheet ({selectedMode})
+                                {isJsonUpload
+                                    ? "Upload GSTR-2A JSON File"
+                                    : `Upload Purchase Excel Sheet (${selectedMode})`}
                             </h3>
                             <p className="text-xs text-gray-500 mb-6 max-w-2xl mx-auto">
-                                {selectedMode === "Accounting Invoice 2A"
+                                {isJsonUpload
+                                    ? "Upload the GSTR-2A JSON downloaded from the GST portal. B2B invoices are mapped to Accounting Invoice 2A (GSTIN, Place of Supply, Rate(%), Taxable Value, IGST, CGST, SGST) with automatic purchase/tax ledgers. Credit/Debit notes are skipped."
+                                    : selectedMode === "Accounting Invoice 2A"
                                     ? "Accounting Invoice 2A template: blue header with Rate(%), Taxable Value, Integrated Tax, Central Tax and State/UT Tax. Automatically maps purchase and tax ledgers like Accounting Invoice."
                                     : selectedMode === "Accounting Invoice"
                                         ? "Accounting template: blue header, one invoice on one row. No item, quantity or rate. Enter the taxable amount in the matching purchase column."
@@ -2276,12 +2439,12 @@ const PurchaseImport: React.FC = () => {
                                 onClick={() => fileInputRef.current?.click()}
                                 className="px-8 py-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-all shadow-md font-semibold"
                             >
-                                Select Excel File (.xlsx)
+                                {isJsonUpload ? "Select JSON File (.json)" : "Select Excel File (.xlsx)"}
                             </button>
                             <input
                                 ref={fileInputRef}
                                 type="file"
-                                accept=".xlsx,.xls,.csv"
+                                accept={isJsonUpload ? ".json,application/json" : ".xlsx,.xls,.csv"}
                                 onChange={(e) => e.target.files?.[0] && handleFileSelect(e.target.files[0])}
                                 className="hidden"
                             />
@@ -2978,8 +3141,8 @@ const PurchaseImport: React.FC = () => {
                                         <tr>
                                             {ACCOUNTING_2A_HEADERS.map((header) => {
                                                 const sampleValues: Record<string, string> = {
-                                                    "GSTIN of supplier": "20AABCM4621M1ZR",
-                                                    "SupplierName": "MONGIA STEEL LIMITED",
+                                                    "GSTIN of supplier": "20ABCDE1234F1Z5",
+                                                    "SupplierName": "SAMPLE SUPPLIER PVT LTD",
                                                     "Invoice number": "EXAMPLE-001",
                                                     "Invoice Date": "2026-11-19",
                                                     "Invoice Value (₹)": "11800",
@@ -3031,8 +3194,8 @@ const PurchaseImport: React.FC = () => {
                                         <tr>
                                             {ACCOUNTING_HEADERS.filter(Boolean).map((header) => {
                                                 const sampleValues: Record<string, string> = {
-                                                    "GSTIN of supplier": "20AABCM4621M1ZR",
-                                                    "SupplierName": "MONGIA STEEL LIMITED",
+                                                    "GSTIN of supplier": "20ABCDE1234F1Z5",
+                                                    "SupplierName": "SAMPLE SUPPLIER PVT LTD",
                                                     "Invoice number": "EXAMPLE-001",
                                                     "Invoice Date": "2026-11-19",
                                                     "Place of supply": "Jharkhand",
@@ -3083,13 +3246,13 @@ const PurchaseImport: React.FC = () => {
                                         <tr>
                                             {ITEM_TEMPLATE_HEADERS.filter(Boolean).map((header) => {
                                                 const sampleValues: Record<string, string> = {
-                                                    "GSTIN of supplier": "20AABCM4621M1ZR",
-                                                    "SupplierName": "MONGIA STEEL LIMITED",
+                                                    "GSTIN of supplier": "20ABCDE1234F1Z5",
+                                                    "SupplierName": "SAMPLE SUPPLIER PVT LTD",
                                                     "Invoice number": "EXAMPLE-001",
                                                     "Invoice Date": "2026-11-19",
                                                     "Place of supply": "Jharkhand",
                                                     "Supply Attract Reverse Charge": "N",
-                                                    "Item Name": "MS Plate",
+                                                    "Item Name": "Sample Item",
                                                     "Quantity": "1",
                                                     "Rate": "10000",
                                                     "18% intra state purchase": "10000",
