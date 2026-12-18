@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -14,7 +14,9 @@ import {
   BookCopy,
   ShieldCheck,
   Users,
-  PackageX
+  PackageX,
+  Search,
+  X
 } from 'lucide-react';
 
 interface ReportItem {
@@ -33,6 +35,11 @@ interface ReportCategory {
 const ReportsIndex: React.FC = () => {
   const { theme } = useAppContext(); // 👈 get role here
   const navigate = useNavigate();
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+
   // Read role from localStorage (always lowercase for safety)
   const role: string | null = localStorage.getItem("supplier")?.toLowerCase() || null;
   const reportCategories: ReportCategory[] = [
@@ -126,9 +133,184 @@ const ReportsIndex: React.FC = () => {
     }
   ];
 
+  const searchResults = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return [];
+
+    return reportCategories.flatMap((category) =>
+      category.items
+        .filter(
+          (item) =>
+            !((role === 'ca' || role === 'ca_employee') && item.name === 'Consolidation') &&
+            (item.name.toLowerCase().includes(query) ||
+              category.title.toLowerCase().includes(query))
+        )
+        .map((item) => ({
+          ...item,
+          categoryTitle: category.title
+        }))
+    );
+  }, [searchQuery, role]);
+
+  useEffect(() => {
+    setHighlightedIndex(0);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(event.target as Node)
+      ) {
+        setIsSearchOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleSelectReport = (path: string) => {
+    setSearchQuery('');
+    setIsSearchOpen(false);
+    navigate(path);
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!isSearchOpen || searchResults.length === 0) {
+      if (e.key === 'Escape') {
+        setIsSearchOpen(false);
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightedIndex((prev) => (prev + 1) % searchResults.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightedIndex((prev) => (prev - 1 + searchResults.length) % searchResults.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const selected = searchResults[highlightedIndex];
+      if (selected) {
+        handleSelectReport(selected.path);
+      }
+    } else if (e.key === 'Escape') {
+      setIsSearchOpen(false);
+    }
+  };
+
   return (
     <div className='pt-[56px] px-4 '>
-      <h1 className="text-2xl font-bold mb-6">Reports</h1>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
+        <h1 className="text-2xl font-bold">Reports</h1>
+
+        <div ref={searchContainerRef} className="relative w-full sm:w-80">
+          <div className="relative">
+            <Search
+              size={18}
+              className={`absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${
+                theme === 'dark' ? 'text-gray-400' : 'text-gray-500'
+              }`}
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setIsSearchOpen(true);
+              }}
+              onFocus={() => {
+                if (searchQuery.trim()) setIsSearchOpen(true);
+              }}
+              onKeyDown={handleSearchKeyDown}
+              placeholder="Search reports..."
+              aria-label="Search reports"
+              className={`w-full pl-10 pr-9 py-2 rounded-lg border text-sm outline-none transition-colors ${
+                theme === 'dark'
+                  ? 'bg-gray-800 border-gray-700 text-gray-100 placeholder-gray-400 focus:border-blue-500'
+                  : 'bg-white border-gray-300 text-gray-900 placeholder-gray-500 focus:border-blue-500 shadow-sm'
+              }`}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setIsSearchOpen(false);
+                }}
+                aria-label="Clear search"
+                className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded ${
+                  theme === 'dark'
+                    ? 'text-gray-400 hover:text-gray-200'
+                    : 'text-gray-400 hover:text-gray-600'
+                }`}
+              >
+                <X size={16} />
+              </button>
+            )}
+          </div>
+
+          {isSearchOpen && searchQuery.trim() && (
+            <div
+              className={`absolute left-0 right-0 mt-1.5 rounded-lg border shadow-lg z-50 max-h-80 overflow-y-auto ${
+                theme === 'dark'
+                  ? 'bg-gray-800 border-gray-700'
+                  : 'bg-white border-gray-200'
+              }`}
+            >
+              {searchResults.length > 0 ? (
+                searchResults.map((item, idx) => (
+                  <button
+                    key={`${item.categoryTitle}-${item.path}-${idx}`}
+                    type="button"
+                    onClick={() => handleSelectReport(item.path)}
+                    onMouseEnter={() => setHighlightedIndex(idx)}
+                    className={`w-full px-3 py-2.5 flex items-center gap-3 text-left text-sm transition-colors ${
+                      idx === highlightedIndex
+                        ? theme === 'dark'
+                          ? 'bg-gray-700 text-white'
+                          : 'bg-blue-50 text-blue-900'
+                        : theme === 'dark'
+                          ? 'text-gray-200 hover:bg-gray-700'
+                          : 'text-gray-800 hover:bg-gray-50'
+                    }`}
+                  >
+                    <span
+                      className={`p-1.5 rounded-full shrink-0 ${
+                        theme === 'dark'
+                          ? 'bg-gray-600 text-gray-200'
+                          : 'bg-blue-50 text-blue-600'
+                      }`}
+                    >
+                      {item.icon}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-medium truncate">{item.name}</div>
+                      <div
+                        className={`text-xs truncate ${
+                          theme === 'dark' ? 'text-gray-400' : 'text-gray-500'
+                        }`}
+                      >
+                        {item.categoryTitle}
+                      </div>
+                    </div>
+                  </button>
+                ))
+              ) : (
+                <div
+                  className={`px-4 py-3 text-sm ${
+                    theme === 'dark' ? 'text-gray-400' : 'text-gray-500'
+                  }`}
+                >
+                  No reports found for &ldquo;{searchQuery}&rdquo;
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
 
       <div className="grid grid-cols-1 gap-6">
         {reportCategories.map((category, index) => (
