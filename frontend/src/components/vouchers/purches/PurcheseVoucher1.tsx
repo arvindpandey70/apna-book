@@ -1784,7 +1784,7 @@ const PurchaseVoucher: React.FC = () => {
     supplierInvoiceDate: new Date().toISOString().split("T")[0],
     purchaseLedgerId: "",
     partyId: "",
-    mode: "item-invoice",
+    mode: "accounting-invoice",
     tdsLedgerId: "",
     tdsRate: 0,
     tdsAmount: 0,
@@ -1972,7 +1972,7 @@ const PurchaseVoucher: React.FC = () => {
       supplierInvoiceDate: new Date().toISOString().split("T")[0],
       purchaseLedgerId: "",
       partyId: "",
-      mode: "item-invoice",
+      mode: "accounting-invoice",
       tdsLedgerId: "",
       tdsRate: 0,
       tdsAmount: 0,
@@ -3822,6 +3822,21 @@ const PurchaseVoucher: React.FC = () => {
           >
             <h3 className="text-lg font-semibold mb-4">Table Settings</h3>
 
+            <div className="mb-4 pb-3 border-b border-gray-200 dark:border-gray-600">
+              <label className="block text-sm font-semibold mb-1.5">
+                Voucher Mode
+              </label>
+              <select
+                name="mode"
+                value={formData.mode}
+                onChange={handleChange}
+                className={getSelectClasses(theme)}
+              >
+                <option value="accounting-invoice">Accounting Invoice</option>
+                <option value="item-invoice">Item Invoice</option>
+              </select>
+            </div>
+
             {[
               { key: "attribute", label: "Show Attribute Column" },
               { key: "hsn", label: "Show HSN Column" },
@@ -4163,21 +4178,6 @@ const PurchaseVoucher: React.FC = () => {
                   })()}
                   {errors.partyId && <p className="text-red-500 text-xs mt-1">{errors.partyId}</p>}
                 </div>
-
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider mb-1 opacity-60">
-                  Transaction Mode
-                </label>
-                <select
-                  name="mode"
-                  value={formData.mode}
-                  onChange={handleChange}
-                  className={getSelectClasses(theme)}
-                >
-                  <option value="item-invoice">Item Invoice</option>
-                  <option value="accounting-invoice">Accounting Invoice</option>
-                </select>
-              </div>
 
               {formData.mode === "item-invoice" && visibleColumns.godown && (
                 <div>

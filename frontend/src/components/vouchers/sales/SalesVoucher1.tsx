@@ -781,7 +781,7 @@ const SalesVoucher: React.FC = () => {
       narration: "",
       referenceNo: "",
       partyId: "",
-      mode: "item-invoice",
+      mode: "accounting-invoice",
       dispatchDetails: {
         docNo: "",
         through: "",
@@ -1019,7 +1019,7 @@ const SalesVoucher: React.FC = () => {
       narration: "",
       referenceNo: "",
       partyId: "",
-      mode: "item-invoice",
+      mode: "accounting-invoice",
       dispatchDetails: {
         docNo: "",
         through: "",
@@ -3887,30 +3887,9 @@ const SalesVoucher: React.FC = () => {
                 </div>
               )}
 
-              {/* Row 3: Configuration & Mode */}
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-6 items-end">
-                <div>
-                  <label
-                    className="block text-sm font-semibold mb-1.5 opacity-80"
-                    htmlFor="mode"
-                  >
-                    Voucher Mode
-                  </label>
-                  <select
-                    id="mode"
-                    name="mode"
-                    value={formData.mode}
-                    onChange={handleChange}
-                    className={FORM_STYLES.select(theme)}
-                  >
-                    <option value="item-invoice">Item Invoice</option>
-                    <option value="accounting-invoice">
-                      Accounting Invoice
-                    </option>
-                  </select>
-                </div>
-
-                {formData.mode !== "accounting-invoice" && (
+              {/* Row 3: Pricing Rule / Customer Type (Item Invoice only) */}
+              {formData.mode !== "accounting-invoice" && (
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-6 items-end">
                   <div className="md:col-span-2">
                     <label className="block text-sm font-semibold mb-2 opacity-80">
                       Pricing Rule / Customer Type
@@ -4024,8 +4003,8 @@ const SalesVoucher: React.FC = () => {
                       )}
                     </div>
                   </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
 
             {/* Rubic Sales Item Card Grid */}
@@ -5180,6 +5159,27 @@ const SalesVoucher: React.FC = () => {
               </h2>
 
               <div className="space-y-4">
+                <div className="pb-3 border-b border-gray-200 dark:border-gray-600">
+                  <label
+                    className="block text-sm font-semibold mb-1.5"
+                    htmlFor="mode"
+                  >
+                    Voucher Mode
+                  </label>
+                  <select
+                    id="mode"
+                    name="mode"
+                    value={formData.mode}
+                    onChange={handleChange}
+                    className={FORM_STYLES.select(theme)}
+                  >
+                    <option value="accounting-invoice">
+                      Accounting Invoice
+                    </option>
+                    <option value="item-invoice">Item Invoice</option>
+                  </select>
+                </div>
+
                 <label className="flex justify-between items-center">
                   <span>Enable Godown Column</span>
                   <input
