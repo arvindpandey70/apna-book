@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Save } from "lucide-react";
+import { ArrowLeft, ChevronRight, Folder, Save } from "lucide-react";
 import { useAppContext } from "../../../context/AppContext";
 import { allSystemGroups } from "../../../constants/ledgerGroups";
 import Swal from "sweetalert2";
@@ -11,16 +11,21 @@ const OpeningBalance: React.FC = () => {
   const navigate = useNavigate();
   const [groups, setGroups] = useState<any[]>([]);
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
-  const [selectedGroup, setSelectedGroup] = useState<any | null>(null);
-  const [selectedSubGroupFilter, setSelectedSubGroupFilter] = useState<string>("all");
-  const [expandedGroups, setExpandedGroups] = useState<Record<number, boolean>>({});
+  const [groupStack, setGroupStack] = useState<any[]>([]);
   const [savingAll, setSavingAll] = useState(false);
 
-  const toggleGroupExpand = (groupId: number) => {
-    setExpandedGroups((prev) => ({
-      ...prev,
-      [groupId]: !prev[groupId],
-    }));
+  const selectedGroup = groupStack.length > 0 ? groupStack[groupStack.length - 1] : null;
+
+  const handleOpenGroup = (group: any) => {
+    setGroupStack((prev) => [...prev, group]);
+  };
+
+  const handleBack = () => {
+    if (groupStack.length > 0) {
+      setGroupStack((prev) => prev.slice(0, -1));
+    } else {
+      navigate("/app/masters/ledger");
+    }
   };
 
   useEffect(() => {
@@ -216,6 +221,80 @@ const OpeningBalance: React.FC = () => {
     return getGroupedLedgersForGroup(groupId).flatMap((b) => b.ledgers);
   };
 
+  const getDirectSubGroups = (parentGroup: any): any[] => {
+    if (!parentGroup) return [];
+    const parentId = Number(parentGroup.id);
+    const parentNameLower = String(parentGroup.name || "").trim().toLowerCase();
+    const seen = new Set<number>();
+
+    return groups.filter((g) => {
+      const gId = Number(g.id);
+      if (gId === parentId || seen.has(gId)) return false;
+
+      const rawParent =
+        g.parent !== undefined && g.parent !== null
+          ? g.parent
+          : g.parent_id !== undefined && g.parent_id !== null
+          ? g.parent_id
+          : g.under;
+
+      if (rawParent === undefined || rawParent === null || rawParent === "") return false;
+
+      let isChild = false;
+      if (!isNaN(Number(rawParent)) && Number(rawParent) === parentId) {
+        isChild = true;
+      } else if (
+        parentNameLower &&
+        typeof rawParent === "string" &&
+        rawParent.trim().toLowerCase() === parentNameLower
+      ) {
+        isChild = true;
+      }
+
+      if (isChild) {
+        seen.add(gId);
+        return true;
+      }
+      return false;
+    });
+  };
+
+  const getDirectLedgersForGroup = (targetGroup: any): Ledger[] => {
+    if (!targetGroup) return [];
+    const targetId = Number(targetGroup.id);
+    const targetNameLower = String(targetGroup.name || "").trim().toLowerCase();
+
+    return ledgers.filter((ledger) => {
+      const lGroupId =
+        ledger.groupId !== undefined && ledger.groupId !== null
+          ? ledger.groupId
+          : (ledger as any).group_id;
+      const lGroupName = (ledger as any).group_name || (ledger as any).group;
+
+      if (lGroupId !== undefined && lGroupId !== null && !isNaN(Number(lGroupId))) {
+        if (Number(lGroupId) === targetId) return true;
+      }
+
+      if (
+        lGroupId &&
+        typeof lGroupId === "string" &&
+        lGroupId.trim().toLowerCase() === targetNameLower
+      ) {
+        return true;
+      }
+
+      if (
+        lGroupName &&
+        typeof lGroupName === "string" &&
+        lGroupName.trim().toLowerCase() === targetNameLower
+      ) {
+        return true;
+      }
+
+      return false;
+    });
+  };
+
   const getLedgerOpeningAmount = (l: Ledger): number => {
     const val =
       l.openingBalance !== undefined && l.openingBalance !== null
@@ -386,7 +465,7 @@ const OpeningBalance: React.FC = () => {
         <div className="flex items-center gap-3">
           <button
             title="Back"
-            onClick={() => selectedGroup ? setSelectedGroup(null) : navigate("/app/masters/ledger")}
+            onClick={handleBack}
             className={`p-2 rounded-full transition-colors ${
               theme === "dark" ? "hover:bg-gray-700 text-gray-200" : "hover:bg-gray-200 text-gray-700"
             }`}
@@ -532,10 +611,7 @@ const OpeningBalance: React.FC = () => {
                     return (
                       <div 
                         key={group.id}
-                        onClick={() => {
-                          setSelectedGroup(group);
-                          setSelectedSubGroupFilter("all");
-                        }}
+                        onClick={() => handleOpenGroup(group)}
                         className="grid grid-cols-12 gap-2 items-center py-2.5 px-2 border-b border-gray-200 dark:border-gray-700 cursor-pointer transition-colors hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded"
                       >
                         <span className="col-span-5 text-blue-600 font-semibold hover:underline flex items-center gap-1.5 truncate" title={group.name}>
@@ -594,10 +670,7 @@ const OpeningBalance: React.FC = () => {
                     return (
                       <div 
                         key={group.id}
-                        onClick={() => {
-                          setSelectedGroup(group);
-                          setSelectedSubGroupFilter("all");
-                        }}
+                        onClick={() => handleOpenGroup(group)}
                         className="grid grid-cols-12 gap-2 items-center py-2.5 px-2 border-b border-gray-200 dark:border-gray-700 cursor-pointer transition-colors hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded"
                       >
                         <span className="col-span-5 text-blue-600 font-semibold hover:underline flex items-center gap-1.5 truncate" title={group.name}>
@@ -637,224 +710,342 @@ const OpeningBalance: React.FC = () => {
           </div>
         </>
       ) : (
-        <div className={`p-6 rounded-lg ${theme === "dark" ? "bg-gray-800 text-white" : "bg-white shadow"}`}>
+        <div className="space-y-6">
           {(() => {
-            const buckets = getGroupedLedgersForGroup(selectedGroup.id);
-            const displayLedgers = selectedSubGroupFilter === "all"
-              ? getLedgersForGroup(selectedGroup.id)
-              : (buckets.find(b => b.groupId.toString() === selectedSubGroupFilter)?.ledgers || []);
-            const debitLedgers = displayLedgers.filter((l) => getLedgerBalanceType(l) === "debit");
-            const creditLedgers = displayLedgers.filter((l) => getLedgerBalanceType(l) === "credit");
+            const subGroups = getDirectSubGroups(selectedGroup);
+            const directLedgers = getDirectLedgersForGroup(selectedGroup);
+            const debitLedgers = directLedgers.filter((l) => getLedgerBalanceType(l) === "debit");
+            const creditLedgers = directLedgers.filter((l) => getLedgerBalanceType(l) === "credit");
             const totalDebit = getGroupTotalAmount(debitLedgers);
             const totalCredit = getGroupTotalAmount(creditLedgers);
             const netDifference = Math.abs(totalDebit - totalCredit);
             const netType = totalDebit > totalCredit ? "DEBIT" : totalCredit > totalDebit ? "CREDIT" : "BALANCED";
 
+            const subGroupsGrandTotalLedgers = subGroups.reduce(
+              (sum, sg) => sum + getLedgersForGroup(Number(sg.id)).length,
+              0
+            );
+            const subGroupsGrandTotalAmount = subGroups.reduce(
+              (sum, sg) => sum + getGroupTotalAmount(getLedgersForGroup(Number(sg.id))),
+              0
+            );
+
             return (
               <>
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 border-b pb-4 border-gray-200 dark:border-gray-700">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-3">
-                      <h2 className="text-xl font-bold">Ledgers in {selectedGroup.name}</h2>
-                      <span className="text-xs font-semibold px-2.5 py-1 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-800 dark:text-blue-300 font-mono">
-                        Dr: ₹{formatINR(totalDebit)}
-                      </span>
-                      <span className="text-xs font-semibold px-2.5 py-1 rounded bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 font-mono">
-                        Cr: ₹{formatINR(totalCredit)}
-                      </span>
-                    </div>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                      Enter opening balance values and select Debit or Credit balance type for each ledger
-                    </p>
-                  </div>
-                  
-                  <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto justify-end">
-                    {/* Subgroup Filter Dropdown */}
-                    {buckets.length > 1 && (
-                      <div className="flex items-center gap-2">
-                        <label className="text-xs font-semibold text-gray-600 dark:text-gray-300 whitespace-nowrap">
-                          Filter Subgroup:
-                        </label>
-                        <select
-                          value={selectedSubGroupFilter}
-                          onChange={(e) => setSelectedSubGroupFilter(e.target.value)}
-                          className={`text-xs font-semibold px-3 py-1.5 rounded border outline-none transition-colors ${
-                            theme === "dark"
-                              ? "bg-gray-700 border-gray-600 text-white focus:border-blue-500"
-                              : "bg-white border-gray-300 text-gray-800 focus:border-blue-500"
-                          }`}
-                        >
-                          <option value="all">All Subgroups ({getLedgersForGroup(selectedGroup.id).length} ledgers)</option>
-                          {buckets.map((b) => (
-                            <option key={b.groupId} value={b.groupId.toString()}>
-                              {b.isDirect ? `Direct Ledgers (${selectedGroup.name})` : b.groupName} ({b.ledgers.length})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-
-                    {displayLedgers.length > 0 && (
-                      <button
-                        onClick={() => handleSaveAllLedgers(displayLedgers)}
-                        disabled={savingAll}
-                        className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white transition-colors disabled:opacity-50 cursor-pointer shadow-xs"
-                      >
-                        <Save size={14} />
-                        {savingAll ? "Saving..." : "Save All"}
-                      </button>
-                    )}
-
+                {/* Breadcrumb & Quick Actions Bar */}
+                <div
+                  className={`px-4 py-3 rounded-lg flex flex-wrap items-center justify-between gap-3 ${
+                    theme === "dark" ? "bg-gray-800 text-gray-200" : "bg-white shadow-xs border border-gray-200 text-gray-700"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-1.5 text-sm">
                     <button
-                      onClick={() => {
-                        setSelectedGroup(null);
-                        setSelectedSubGroupFilter("all");
-                      }}
-                      className={`text-xs font-semibold px-3 py-1.5 rounded border transition-colors ${
-                        theme === "dark" ? "border-gray-600 hover:bg-gray-700 text-gray-300" : "border-gray-300 hover:bg-gray-100 text-gray-700"
-                      }`}
+                      onClick={() => setGroupStack([])}
+                      className="text-blue-600 dark:text-blue-400 hover:underline font-medium cursor-pointer"
                     >
-                      ← Choose Another Group
+                      All Groups
                     </button>
+                    {groupStack.map((grp, idx) => {
+                      const isLast = idx === groupStack.length - 1;
+                      return (
+                        <React.Fragment key={grp.id}>
+                          <ChevronRight size={14} className="text-gray-400" />
+                          {isLast ? (
+                            <span className="font-semibold text-gray-900 dark:text-gray-100">
+                              {grp.name}
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => setGroupStack(groupStack.slice(0, idx + 1))}
+                              className="text-blue-600 dark:text-blue-400 hover:underline font-medium cursor-pointer"
+                            >
+                              {grp.name}
+                            </button>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
                   </div>
+
+                  <button
+                    onClick={handleBack}
+                    className={`text-xs font-semibold px-3 py-1.5 rounded border transition-colors cursor-pointer ${
+                      theme === "dark"
+                        ? "border-gray-600 hover:bg-gray-700 text-gray-300"
+                        : "border-gray-300 hover:bg-gray-100 text-gray-700"
+                    }`}
+                  >
+                    ← {groupStack.length > 1 ? `Back to ${groupStack[groupStack.length - 2].name}` : "Choose Another Group"}
+                  </button>
                 </div>
-                
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b-2 dark:border-gray-700 border-gray-400">
-                        <th className="py-3 px-4 font-semibold text-sm">Ledger Name</th>
-                        <th className="py-3 px-4 font-semibold text-sm">GST Number</th>
-                        <th className="py-3 px-4 text-right font-semibold text-sm">Opening Balance</th>
-                        <th className="py-3 px-4 text-center font-semibold text-sm">Type</th>
-                        <th className="py-3 px-4 text-center font-semibold text-sm">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {displayLedgers.length === 0 ? (
-                        <tr>
-                          <td colSpan={5} className="py-8 px-4 text-center opacity-70 italic">
-                            No ledgers found in this subgroup selection.
-                          </td>
-                        </tr>
-                      ) : (
-                        displayLedgers.map((ledger) => (
+
+                {/* Sub-Groups Section (like Balance Sheet -> SubGroupSummary) */}
+                {subGroups.length > 0 && (
+                  <div className={`p-6 rounded-lg ${theme === "dark" ? "bg-gray-800 text-white" : "bg-white shadow"}`}>
+                    <div className="flex items-center justify-between mb-4 border-b pb-3 border-gray-200 dark:border-gray-700">
+                      <div>
+                        <h2 className="text-xl font-bold text-blue-600 dark:text-blue-400">
+                          Sub-Groups in {selectedGroup.name}
+                        </h2>
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                          Click a sub-group to view its sub-groups or manage its ledger opening balances
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b-2 dark:border-gray-700 border-gray-400">
+                            <th className="py-3 px-4 font-semibold text-sm">Sub-Group Name</th>
+                            <th className="py-3 px-4 text-right font-semibold text-sm">Ledgers Count</th>
+                            <th className="py-3 px-4 text-right font-semibold text-sm">Opening Balance</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {subGroups.map((subGroup) => {
+                            const subGroupLedgers = getLedgersForGroup(Number(subGroup.id));
+                            const subGroupTotal = getGroupTotalAmount(subGroupLedgers);
+                            const childSubGroups = getDirectSubGroups(subGroup);
+
+                            return (
+                              <tr
+                                key={subGroup.id}
+                                onClick={() => handleOpenGroup(subGroup)}
+                                className={`border-b cursor-pointer transition-colors ${
+                                  theme === "dark"
+                                    ? "border-gray-700 hover:bg-gray-700/50"
+                                    : "border-gray-200 hover:bg-gray-50"
+                                }`}
+                              >
+                                <td className="py-3 px-4 text-blue-600 dark:text-blue-400 font-semibold">
+                                  <div className="flex items-center gap-2">
+                                    <Folder size={16} className="shrink-0 opacity-80" />
+                                    <span className="hover:underline">{subGroup.name}</span>
+                                    {childSubGroups.length > 0 && (
+                                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300">
+                                        {childSubGroups.length} {childSubGroups.length === 1 ? "Sub-Group" : "Sub-Groups"}
+                                      </span>
+                                    )}
+                                    {subGroupLedgers.length === 0 && childSubGroups.length === 0 && (
+                                      <span className="text-gray-400 text-xs font-normal">(No ledgers)</span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  <span
+                                    className={`text-xs font-semibold px-2.5 py-0.5 rounded-full inline-block ${
+                                      subGroupLedgers.length > 0
+                                        ? theme === "dark"
+                                          ? "bg-blue-900/50 text-blue-300"
+                                          : "bg-blue-100 text-blue-800"
+                                        : theme === "dark"
+                                        ? "bg-gray-700 text-gray-400"
+                                        : "bg-gray-200 text-gray-600"
+                                    }`}
+                                  >
+                                    {subGroupLedgers.length} {subGroupLedgers.length === 1 ? "Ledger" : "Ledgers"}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-right font-mono font-semibold text-sm">
+                                  ₹{formatINR(subGroupTotal)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                        <tfoot>
                           <tr
-                            key={ledger.id}
-                            className={`border-b transition-colors ${
+                            className={`font-bold border-t-2 ${
                               theme === "dark"
-                                ? "border-gray-700 hover:bg-gray-700/40"
-                                : "border-gray-200 hover:bg-gray-50"
+                                ? "border-gray-600 bg-gray-700/60"
+                                : "border-gray-300 bg-gray-100"
                             }`}
                           >
-                            <td className="py-3 px-4 text-blue-600 font-medium">
-                              {ledger.name}
+                            <td className="py-3 px-4 text-sm">Grand Total (Sub-Groups)</td>
+                            <td className="py-3 px-4 text-right text-xs font-semibold">
+                              {subGroupsGrandTotalLedgers} {subGroupsGrandTotalLedgers === 1 ? "Ledger" : "Ledgers"}
                             </td>
-                            <td className="py-3 px-4 font-mono text-sm opacity-80">{ledger.gstNumber || "-"}</td>
-                            <td className="py-3 px-4 text-right font-mono">
-                              <input
-                                type="number"
-                                value={ledger.openingBalance || ""}
-                                onChange={(e) => handleLedgerChange(ledger.id, "openingBalance", e.target.value)}
-                                className={`w-36 px-3 py-1.5 text-right font-mono text-sm border rounded outline-none transition-colors ${
-                                  theme === "dark"
-                                    ? "bg-gray-700 border-gray-600 text-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                                    : "bg-white border-gray-300 text-gray-900 focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                                }`}
-                                placeholder="0.00"
-                              />
-                            </td>
-                            <td className="py-3 px-4 text-center">
-                              <select
-                                value={getLedgerBalanceType(ledger)}
-                                onChange={(e) => handleLedgerChange(ledger.id, "balanceType", e.target.value)}
-                                className={`w-28 px-2 py-1.5 text-sm border rounded outline-none transition-colors ${
-                                  theme === "dark"
-                                    ? "bg-gray-700 border-gray-600 text-white focus:border-blue-500"
-                                    : "bg-white border-gray-300 text-gray-900 focus:border-blue-500"
-                                }`}
-                              >
-                                <option value="">Select</option>
-                                <option value="debit">DEBIT</option>
-                                <option value="credit">CREDIT</option>
-                              </select>
-                            </td>
-                            <td className="py-3 px-4 text-center">
-                              <button
-                                onClick={() => handleSaveLedger(ledger)}
-                                className={`p-2 rounded-lg transition-colors flex items-center justify-center mx-auto cursor-pointer ${
-                                  theme === "dark"
-                                    ? "bg-blue-600 hover:bg-blue-700 text-white"
-                                    : "bg-blue-600 hover:bg-blue-700 text-white"
-                                }`}
-                                title="Save Opening Balance"
-                              >
-                                <Save size={16} />
-                              </button>
+                            <td className="py-3 px-4 text-right font-mono text-base">
+                              ₹{formatINR(subGroupsGrandTotalAmount)}
                             </td>
                           </tr>
-                        ))
-                      )}
-                    </tbody>
-                    {displayLedgers.length > 0 && (
-                      <tfoot>
-                        <tr className="border-t-2 border-gray-400 dark:border-gray-600 font-semibold bg-gray-50/80 dark:bg-gray-700/30">
-                          <td className="py-2.5 px-4 text-sm text-blue-700 dark:text-blue-300">
-                            Total Debit ({debitLedgers.length} {debitLedgers.length === 1 ? "Ledger" : "Ledgers"})
-                          </td>
-                          <td className="py-2.5 px-4"></td>
-                          <td className="py-2.5 px-4 text-right font-mono font-bold text-sm text-blue-600 dark:text-blue-400">
-                            ₹{formatINR(totalDebit)}
-                          </td>
-                          <td className="py-2.5 px-4 text-center">
-                            <span className="text-xs font-semibold px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300">
-                              DEBIT
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-4"></td>
-                        </tr>
-                        <tr className="border-t border-gray-200 dark:border-gray-700 font-semibold bg-gray-50/80 dark:bg-gray-700/30">
-                          <td className="py-2.5 px-4 text-sm text-emerald-700 dark:text-emerald-300">
-                            Total Credit ({creditLedgers.length} {creditLedgers.length === 1 ? "Ledger" : "Ledgers"})
-                          </td>
-                          <td className="py-2.5 px-4"></td>
-                          <td className="py-2.5 px-4 text-right font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400">
-                            ₹{formatINR(totalCredit)}
-                          </td>
-                          <td className="py-2.5 px-4 text-center">
-                            <span className="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300">
-                              CREDIT
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-4"></td>
-                        </tr>
-                        <tr className="border-t-2 border-gray-400 dark:border-gray-600 font-bold bg-gray-100 dark:bg-gray-700/60">
-                          <td className="py-3 px-4 font-bold text-sm">
-                            Total ({displayLedgers.length} {displayLedgers.length === 1 ? "Ledger" : "Ledgers"}) — Net Balance
-                          </td>
-                          <td className="py-3 px-4"></td>
-                          <td className="py-3 px-4 text-right font-mono font-bold text-base text-gray-900 dark:text-gray-100">
-                            ₹{formatINR(netDifference)}
-                          </td>
-                          <td className="py-3 px-4 text-center">
-                            <span
-                              className={`text-xs font-bold px-2 py-0.5 rounded ${
-                                netType === "DEBIT"
-                                  ? "bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300"
-                                  : netType === "CREDIT"
-                                  ? "bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300"
-                                  : "bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-200"
+                        </tfoot>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* Direct Ledgers Section */}
+                {directLedgers.length > 0 && (
+                  <div className={`px-4 py-3 rounded-lg ${theme === "dark" ? "bg-gray-800 text-white" : "bg-white shadow"}`}>
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-3 border-b pb-3 border-gray-200 dark:border-gray-700">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-base font-bold leading-tight">
+                            {subGroups.length > 0 ? `Direct Ledgers in ${selectedGroup.name}` : `Ledgers in ${selectedGroup.name}`}
+                          </h2>
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-800 dark:text-blue-300 font-mono">
+                            Dr: ₹{formatINR(totalDebit)}
+                          </span>
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 font-mono">
+                            Cr: ₹{formatINR(totalCredit)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] leading-tight text-gray-500 dark:text-gray-400 mt-0.5">
+                          Enter opening balance values and select Debit or Credit balance type for each ledger
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto justify-end">
+                        <button
+                          onClick={() => handleSaveAllLedgers(directLedgers)}
+                          disabled={savingAll}
+                          className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white transition-colors disabled:opacity-50 cursor-pointer shadow-xs"
+                        >
+                          <Save size={14} />
+                          {savingAll ? "Saving..." : "Save All"}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b-2 dark:border-gray-700 border-gray-400">
+                            <th className="py-2 px-4 font-semibold text-sm">Ledger Name</th>
+                            <th className="py-2 px-4 font-semibold text-sm">GST Number</th>
+                            <th className="py-2 px-4 text-right font-semibold text-sm">Opening Balance</th>
+                            <th className="py-2 px-4 text-center font-semibold text-sm">Type</th>
+                            <th className="py-2 px-4 text-center font-semibold text-sm">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {directLedgers.map((ledger) => (
+                            <tr
+                              key={ledger.id}
+                              className={`border-b transition-colors ${
+                                theme === "dark"
+                                  ? "border-gray-700 hover:bg-gray-700/40"
+                                  : "border-gray-200 hover:bg-gray-50"
                               }`}
                             >
-                              {netType}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4"></td>
-                        </tr>
-                      </tfoot>
-                    )}
-                  </table>
-                </div>
+                              <td className="py-2 px-4 text-sm text-blue-600 font-medium">
+                                {ledger.name}
+                              </td>
+                              <td className="py-2 px-4 font-mono text-xs opacity-80">{ledger.gstNumber || "-"}</td>
+                              <td className="py-2 px-4 text-right font-mono">
+                                <input
+                                  type="number"
+                                  value={ledger.openingBalance || ""}
+                                  onChange={(e) => handleLedgerChange(ledger.id, "openingBalance", e.target.value)}
+                                  className={`w-36 px-3 py-1.5 text-right font-mono text-sm border rounded outline-none transition-colors ${
+                                    theme === "dark"
+                                      ? "bg-gray-700 border-gray-600 text-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                                      : "bg-white border-gray-300 text-gray-900 focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                                  }`}
+                                  placeholder="0.00"
+                                />
+                              </td>
+                              <td className="py-2 px-4 text-center">
+                                <select
+                                  value={getLedgerBalanceType(ledger)}
+                                  onChange={(e) => handleLedgerChange(ledger.id, "balanceType", e.target.value)}
+                                  className={`w-28 px-2 py-1.5 text-sm border rounded outline-none transition-colors ${
+                                    theme === "dark"
+                                      ? "bg-gray-700 border-gray-600 text-white focus:border-blue-500"
+                                      : "bg-white border-gray-300 text-gray-900 focus:border-blue-500"
+                                  }`}
+                                >
+                                  <option value="">Select</option>
+                                  <option value="debit">DEBIT</option>
+                                  <option value="credit">CREDIT</option>
+                                </select>
+                              </td>
+                              <td className="py-2 px-4 text-center">
+                                <button
+                                  onClick={() => handleSaveLedger(ledger)}
+                                  className={`p-2 rounded-lg transition-colors flex items-center justify-center mx-auto cursor-pointer ${
+                                    theme === "dark"
+                                      ? "bg-blue-600 hover:bg-blue-700 text-white"
+                                      : "bg-blue-600 hover:bg-blue-700 text-white"
+                                  }`}
+                                  title="Save Opening Balance"
+                                >
+                                  <Save size={16} />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr className="border-t-2 border-gray-400 dark:border-gray-600 font-semibold bg-gray-50/80 dark:bg-gray-700/30">
+                            <td className="py-2.5 px-4 text-sm text-blue-700 dark:text-blue-300">
+                              Total Debit ({debitLedgers.length} {debitLedgers.length === 1 ? "Ledger" : "Ledgers"})
+                            </td>
+                            <td className="py-2.5 px-4"></td>
+                            <td className="py-2.5 px-4 text-right font-mono font-bold text-sm text-blue-600 dark:text-blue-400">
+                              ₹{formatINR(totalDebit)}
+                            </td>
+                            <td className="py-2.5 px-4 text-center">
+                              <span className="text-xs font-semibold px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300">
+                                DEBIT
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-4"></td>
+                          </tr>
+                          <tr className="border-t border-gray-200 dark:border-gray-700 font-semibold bg-gray-50/80 dark:bg-gray-700/30">
+                            <td className="py-2.5 px-4 text-sm text-emerald-700 dark:text-emerald-300">
+                              Total Credit ({creditLedgers.length} {creditLedgers.length === 1 ? "Ledger" : "Ledgers"})
+                            </td>
+                            <td className="py-2.5 px-4"></td>
+                            <td className="py-2.5 px-4 text-right font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400">
+                              ₹{formatINR(totalCredit)}
+                            </td>
+                            <td className="py-2.5 px-4 text-center">
+                              <span className="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300">
+                                CREDIT
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-4"></td>
+                          </tr>
+                          <tr className="border-t-2 border-gray-400 dark:border-gray-600 font-bold bg-gray-100 dark:bg-gray-700/60">
+                            <td className="py-3 px-4 font-bold text-sm">
+                              Total ({directLedgers.length} {directLedgers.length === 1 ? "Ledger" : "Ledgers"}) — Net Balance
+                            </td>
+                            <td className="py-3 px-4"></td>
+                            <td className="py-3 px-4 text-right font-mono font-bold text-base text-gray-900 dark:text-gray-100">
+                              ₹{formatINR(netDifference)}
+                            </td>
+                            <td className="py-3 px-4 text-center">
+                              <span
+                                className={`text-xs font-bold px-2 py-0.5 rounded ${
+                                  netType === "DEBIT"
+                                    ? "bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300"
+                                    : netType === "CREDIT"
+                                    ? "bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300"
+                                    : "bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-200"
+                                }`}
+                              >
+                                {netType}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4"></td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* Empty State */}
+                {subGroups.length === 0 && directLedgers.length === 0 && (
+                  <div className={`p-6 rounded-lg text-center ${theme === "dark" ? "bg-gray-800 text-white" : "bg-white shadow"}`}>
+                    <p className="opacity-75 italic py-10">
+                      No sub-groups or ledgers found in {selectedGroup.name}.
+                    </p>
+                  </div>
+                )}
               </>
             );
           })()}
