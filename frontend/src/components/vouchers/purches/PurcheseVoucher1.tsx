@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { VoucherCalculatorButton } from "../../layout/VoucherCalculator";
 import { useReactToPrint } from "react-to-print";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { allSystemGroups as baseGroups } from "../../../constants/ledgerGroups";
@@ -1701,6 +1702,31 @@ const PurchaseVoucher: React.FC = () => {
     return map;
   }, [safeStockItems]);
 
+  const [selectedByLedgerId, setSelectedByLedgerId] = useState<string>("");
+
+  const byLedgers = useMemo(() => {
+    return (safeLedgers || []).filter((l: any) => {
+      const name = String(l.name || "").toLowerCase();
+      const groupName = String(
+        l.groupName || l.group_name || (l.group && l.group.name) || ""
+      ).toLowerCase();
+      const groupId = Number(l.groupId ?? l.group_id ?? (l.group && l.group.id));
+
+      const isCashInHandGroup =
+        groupName.includes("cash-in-hand") ||
+        groupName.includes("cash in hand") ||
+        groupId === -112;
+      const isBankAccountGroup =
+        groupName.includes("bank account") ||
+        groupId === -113;
+
+      return (
+        (isCashInHandGroup && name.includes("cash")) ||
+        (isBankAccountGroup && name.includes("upi"))
+      );
+    });
+  }, [safeLedgers]);
+
   const discount = safeLedgers.filter(
     (l) =>
       l.groupId === -11 &&
@@ -1784,7 +1810,7 @@ const PurchaseVoucher: React.FC = () => {
     supplierInvoiceDate: new Date().toISOString().split("T")[0],
     purchaseLedgerId: "",
     partyId: "",
-    mode: "item-invoice",
+    mode: "accounting-invoice",
     tdsLedgerId: "",
     tdsRate: 0,
     tdsAmount: 0,
@@ -1972,7 +1998,7 @@ const PurchaseVoucher: React.FC = () => {
       supplierInvoiceDate: new Date().toISOString().split("T")[0],
       purchaseLedgerId: "",
       partyId: "",
-      mode: "item-invoice",
+      mode: "accounting-invoice",
       tdsLedgerId: "",
       tdsRate: 0,
       tdsAmount: 0,
@@ -2007,6 +2033,7 @@ const PurchaseVoucher: React.FC = () => {
     });
 
     setSupplierState("");
+    setSelectedByLedgerId("");
     setIsReadyToSave(true);
     setShowTableConfig(false);
 
@@ -3800,6 +3827,7 @@ const PurchaseVoucher: React.FC = () => {
           </select>
 
           {/* ⚙ SETTINGS BUTTON */}
+          <VoucherCalculatorButton size={20} className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700" />
           <button
             type="button"
             onClick={() => setShowTableConfig(!showTableConfig)}
@@ -3821,6 +3849,21 @@ const PurchaseVoucher: React.FC = () => {
             onClick={(e) => e.stopPropagation()} // stop outside close
           >
             <h3 className="text-lg font-semibold mb-4">Table Settings</h3>
+
+            <div className="mb-4 pb-3 border-b border-gray-200 dark:border-gray-600">
+              <label className="block text-sm font-semibold mb-1.5">
+                Voucher Mode
+              </label>
+              <select
+                name="mode"
+                value={formData.mode}
+                onChange={handleChange}
+                className={getSelectClasses(theme)}
+              >
+                <option value="accounting-invoice">Accounting Invoice</option>
+                <option value="item-invoice">Item Invoice</option>
+              </select>
+            </div>
 
             {[
               { key: "attribute", label: "Show Attribute Column" },
@@ -4163,21 +4206,6 @@ const PurchaseVoucher: React.FC = () => {
                   })()}
                   {errors.partyId && <p className="text-red-500 text-xs mt-1">{errors.partyId}</p>}
                 </div>
-
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider mb-1 opacity-60">
-                  Transaction Mode
-                </label>
-                <select
-                  name="mode"
-                  value={formData.mode}
-                  onChange={handleChange}
-                  className={getSelectClasses(theme)}
-                >
-                  <option value="item-invoice">Item Invoice</option>
-                  <option value="accounting-invoice">Accounting Invoice</option>
-                </select>
-              </div>
 
               {formData.mode === "item-invoice" && visibleColumns.godown && (
                 <div>
@@ -5295,8 +5323,42 @@ const PurchaseVoucher: React.FC = () => {
                           maximumFractionDigits: 2,
                         })}
                       </td>
-                      <td className="px-4 py-2"></td>
-                      <td className="px-4 py-2"></td>
+                      <td colSpan={2} className="px-4 py-2">
+                        <div className="flex items-center gap-2">
+                          <label
+                            htmlFor="purchase-by-ledger"
+                            className="text-sm font-semibold whitespace-nowrap"
+                          >
+                            By:
+                          </label>
+                          <select
+                            id="purchase-by-ledger"
+                            value={selectedByLedgerId}
+                            onChange={(e) => {
+                              const nextId = e.target.value;
+                              const prevName =
+                                byLedgers.find((l: any) => String(l.id) === String(selectedByLedgerId))?.name || "";
+                              const nextName =
+                                byLedgers.find((l: any) => String(l.id) === String(nextId))?.name || "";
+                              setSelectedByLedgerId(nextId);
+                              setFormData((prev) => ({
+                                ...prev,
+                                referenceNo:
+                                  nextName ||
+                                  (prev.referenceNo === prevName ? "" : prev.referenceNo),
+                              }));
+                            }}
+                            className={`${getSelectClasses(theme)} text-sm font-normal max-w-[220px]`}
+                          >
+                            <option value="">Select By</option>
+                            {byLedgers.map((ledger: any) => (
+                              <option key={ledger.id} value={ledger.id}>
+                                {ledger.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </td>
                     </tr>
                   </tfoot>
                 </table>

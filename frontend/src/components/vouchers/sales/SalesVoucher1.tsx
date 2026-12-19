@@ -1,3 +1,4 @@
+import { VoucherCalculatorButton } from "../../layout/VoucherCalculator";
 import React, {
   useState,
   useEffect,
@@ -781,7 +782,7 @@ const SalesVoucher: React.FC = () => {
       narration: "",
       referenceNo: "",
       partyId: "",
-      mode: "item-invoice",
+      mode: "accounting-invoice",
       dispatchDetails: {
         docNo: "",
         through: "",
@@ -1019,7 +1020,7 @@ const SalesVoucher: React.FC = () => {
       narration: "",
       referenceNo: "",
       partyId: "",
-      mode: "item-invoice",
+      mode: "accounting-invoice",
       dispatchDetails: {
         docNo: "",
         through: "",
@@ -1049,6 +1050,7 @@ const SalesVoucher: React.FC = () => {
 
     setSelectedPartyState("");
     setSelectedPartyGst("");
+    setSelectedByLedgerId("");
     setProfitConfig({ customerType: "", method: "", value: "" });
     setIsReadyToSave(true);
     setShowConfig(false);
@@ -3491,6 +3493,31 @@ const SalesVoucher: React.FC = () => {
     return deduplicateLedgers(safeLedgers || []);
   }, [safeLedgers]);
 
+  const [selectedByLedgerId, setSelectedByLedgerId] = useState<string>("");
+
+  const byLedgers = useMemo(() => {
+    return (safeLedgers || []).filter((l: any) => {
+      const name = String(l.name || "").toLowerCase();
+      const groupName = String(
+        l.groupName || l.group_name || (l.group && l.group.name) || ""
+      ).toLowerCase();
+      const groupId = Number(l.groupId ?? l.group_id ?? (l.group && l.group.id));
+
+      const isCashInHandGroup =
+        groupName.includes("cash-in-hand") ||
+        groupName.includes("cash in hand") ||
+        groupId === -112;
+      const isBankAccountGroup =
+        groupName.includes("bank account") ||
+        groupId === -113;
+
+      return (
+        (isCashInHandGroup && name.includes("cash")) ||
+        (isBankAccountGroup && name.includes("upi"))
+      );
+    });
+  }, [safeLedgers]);
+
   return (
     <React.Fragment>
       <div className="pt-[56px] px-2 md:px-4 w-full max-w-full min-w-0">
@@ -3542,6 +3569,7 @@ const SalesVoucher: React.FC = () => {
               <option value="add-new">+ Add Sales Voucher Type</option>
             </select>
 
+            <VoucherCalculatorButton size={22} className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700" />
             <button
               type="button"
               onClick={() => setShowConfig(true)}
@@ -3887,30 +3915,9 @@ const SalesVoucher: React.FC = () => {
                 </div>
               )}
 
-              {/* Row 3: Configuration & Mode */}
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-6 items-end">
-                <div>
-                  <label
-                    className="block text-sm font-semibold mb-1.5 opacity-80"
-                    htmlFor="mode"
-                  >
-                    Voucher Mode
-                  </label>
-                  <select
-                    id="mode"
-                    name="mode"
-                    value={formData.mode}
-                    onChange={handleChange}
-                    className={FORM_STYLES.select(theme)}
-                  >
-                    <option value="item-invoice">Item Invoice</option>
-                    <option value="accounting-invoice">
-                      Accounting Invoice
-                    </option>
-                  </select>
-                </div>
-
-                {formData.mode !== "accounting-invoice" && (
+              {/* Row 3: Pricing Rule / Customer Type (Item Invoice only) */}
+              {formData.mode !== "accounting-invoice" && (
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-6 items-end">
                   <div className="md:col-span-2">
                     <label className="block text-sm font-semibold mb-2 opacity-80">
                       Pricing Rule / Customer Type
@@ -4024,8 +4031,8 @@ const SalesVoucher: React.FC = () => {
                       )}
                     </div>
                   </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
 
             {/* Rubic Sales Item Card Grid */}
@@ -5097,7 +5104,31 @@ const SalesVoucher: React.FC = () => {
                                   maximumFractionDigits: 2,
                                 })}
                               </td>
-                              <td colSpan={3}></td>
+                              <td colSpan={3} className="px-4 py-2">
+                                <div className="flex items-center gap-2">
+                                  <label
+                                    htmlFor="sales-by-ledger"
+                                    className="text-sm font-semibold whitespace-nowrap"
+                                  >
+                                    By:
+                                  </label>
+                                  <select
+                                    id="sales-by-ledger"
+                                    value={selectedByLedgerId}
+                                    onChange={(e) =>
+                                      setSelectedByLedgerId(e.target.value)
+                                    }
+                                    className={`${FORM_STYLES.select(theme)} text-sm font-normal max-w-[220px]`}
+                                  >
+                                    <option value="">Select By</option>
+                                    {byLedgers.map((ledger: Ledger) => (
+                                      <option key={ledger.id} value={ledger.id}>
+                                        {ledger.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </td>
                             </tr>
                           </>
                         );
@@ -5180,6 +5211,27 @@ const SalesVoucher: React.FC = () => {
               </h2>
 
               <div className="space-y-4">
+                <div className="pb-3 border-b border-gray-200 dark:border-gray-600">
+                  <label
+                    className="block text-sm font-semibold mb-1.5"
+                    htmlFor="mode"
+                  >
+                    Voucher Mode
+                  </label>
+                  <select
+                    id="mode"
+                    name="mode"
+                    value={formData.mode}
+                    onChange={handleChange}
+                    className={FORM_STYLES.select(theme)}
+                  >
+                    <option value="accounting-invoice">
+                      Accounting Invoice
+                    </option>
+                    <option value="item-invoice">Item Invoice</option>
+                  </select>
+                </div>
+
                 <label className="flex justify-between items-center">
                   <span>Enable Godown Column</span>
                   <input

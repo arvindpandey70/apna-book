@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { VoucherCalculatorButton } from "../../layout/VoucherCalculator";
 import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { useAppContext } from "../../../context/AppContext";
 import { Save, Plus, Trash2, ArrowLeft, Printer, Settings, ChevronDown, X } from "lucide-react";
@@ -867,6 +868,7 @@ const PaymentVoucher: React.FC = () => {
           {isEditMode ? "Edit Payment Voucher" : "New Payment Voucher"}
         </h1>
         <div className="ml-auto flex space-x-2">
+          <VoucherCalculatorButton />
           <button
             type="button"
             title="Configure"

@@ -107,8 +107,8 @@ const GroupList: React.FC = () => {
         });
       } else {
         Swal.fire({
-          icon: "error",
-          title: "Failed",
+          icon: "warning",
+          title: "Group cannot be deleted",
           text: data.message || "Unable to delete group",
         });
       }

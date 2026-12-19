@@ -276,25 +276,101 @@ router.put("/:id", async (req, res) => {
 });
 
 router.delete("/:id", async (req, res) => {
-  const ledgerId = parseInt(req.params.id, 10);
+  const groupId = parseInt(req.params.id, 10);
 
-  if (isNaN(ledgerId)) {
+  if (isNaN(groupId)) {
     return res.status(400).json({ message: "Invalid ledger group ID" });
   }
 
   try {
     const [check] = await db.execute(
-      "SELECT id FROM ledger_groups WHERE id = ?",
-      [ledgerId]
+      "SELECT id, name, company_id FROM ledger_groups WHERE id = ?",
+      [groupId]
     );
 
     if (check.length === 0) {
       return res.status(404).json({ message: "Ledger group not found" });
     }
 
+    // Collect this group and all nested child sub-groups
+    const groupIdsToCheck = [groupId];
+    let frontier = [groupId];
+
+    while (frontier.length > 0) {
+      const placeholders = frontier.map(() => "?").join(",");
+      const [childGroups] = await db.execute(
+        `SELECT id FROM ledger_groups WHERE parent IN (${placeholders})`,
+        frontier
+      );
+      const nextFrontier = [];
+      for (const cg of childGroups) {
+        if (!groupIdsToCheck.includes(cg.id)) {
+          groupIdsToCheck.push(cg.id);
+          nextFrontier.push(cg.id);
+        }
+      }
+      frontier = nextFrontier;
+    }
+
+    // Find all ledgers under this group (and its sub-groups)
+    const groupPlaceholders = groupIdsToCheck.map(() => "?").join(",");
+    const [groupLedgers] = await db.execute(
+      `SELECT id FROM ledgers WHERE group_id IN (${groupPlaceholders})`,
+      groupIdsToCheck
+    );
+
+    if (groupLedgers.length > 0) {
+      const ledgerIds = groupLedgers.map((l) => l.id);
+      const ledgerPlaceholders = ledgerIds.map(() => "?").join(",");
+
+      const [salesVoucher] = await db.execute(
+        `SELECT 1 FROM sales_vouchers WHERE partyId IN (${ledgerPlaceholders}) LIMIT 1`,
+        ledgerIds
+      );
+      if (salesVoucher.length) {
+        return res.status(400).json({
+          message:
+            "Cannot delete group: a ledger under this group is used in Sales Voucher",
+        });
+      }
+
+      const [purchaseOrder] = await db.execute(
+        `SELECT 1 FROM purchase_orders WHERE party_id IN (${ledgerPlaceholders}) LIMIT 1`,
+        ledgerIds
+      );
+      if (purchaseOrder.length) {
+        return res.status(400).json({
+          message:
+            "Cannot delete group: a ledger under this group is used in Purchase Order",
+        });
+      }
+
+      const [salesOrder] = await db.execute(
+        `SELECT 1 FROM sales_orders WHERE partyId IN (${ledgerPlaceholders}) LIMIT 1`,
+        ledgerIds
+      );
+      if (salesOrder.length) {
+        return res.status(400).json({
+          message:
+            "Cannot delete group: a ledger under this group is used in Sales Order",
+        });
+      }
+
+      const [voucherEntries] = await db.execute(
+        `SELECT 1 FROM voucher_entries WHERE ledger_id IN (${ledgerPlaceholders}) LIMIT 1`,
+        ledgerIds
+      );
+      if (voucherEntries.length) {
+        return res.status(400).json({
+          message:
+            "Cannot delete group: a ledger under this group is used in Vouchers",
+        });
+      }
+    }
+
     const [result] = await db.execute(
       "DELETE FROM ledger_groups WHERE id = ?",
-      [ledgerId]
+      [groupId]
     );
 
     if (result.affectedRows === 0) {

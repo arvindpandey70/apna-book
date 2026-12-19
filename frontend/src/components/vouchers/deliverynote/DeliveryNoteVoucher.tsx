@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { VoucherCalculatorButton } from '../../layout/VoucherCalculator';
 import { useAppContext } from '../../../context/AppContext';
 import { useNavigate } from 'react-router-dom';
 import type { VoucherEntry, Ledger } from '../../../types';
@@ -124,6 +125,9 @@ const DeliveryNoteVoucher: React.FC = () => {
           <ArrowLeft size={20} />
         </button>
         <h1 className="text-2xl font-bold">Delivery Note</h1>
+        <div className="ml-auto flex space-x-2">
+          <VoucherCalculatorButton />
+        </div>
       </div>
 
       <div className={`p-6 rounded-lg ${theme === 'dark' ? 'bg-gray-800' : 'bg-white shadow'}`}>
