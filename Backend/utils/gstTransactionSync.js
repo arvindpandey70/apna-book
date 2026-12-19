@@ -352,122 +352,17 @@ async function syncSalesVoucherToPurchaseVoucher(salesVoucherId) {
         [targetPurchaseVoucherId]
       );
 
-      // Orphan sync record: purchase voucher was deleted but sync row still says "synced"
+      // The target company deleted the synced purchase voucher. Respect that
+      // deletion instead of silently recreating it.
       if (pvCheck.length === 0) {
-        console.log(
-          `🧩 Orphan sync detected for sales #${salesVoucher.number} → missing PV id ${targetPurchaseVoucherId}. Recreating...`
-        );
-
-        targetPurchaseVoucherNumber =
-          existingSyncRows[0].target_voucher_number || `PUR-SYNC-${salesVoucher.number}`;
-        try {
-          const generated = await generateVoucherNumber({
-            companyId: targetCompany.id,
-            ownerType: targetCompany.employee_id
-              ? "employee"
-              : salesVoucher.owner_type || "user",
-            ownerId: targetCompany.employee_id || salesVoucher.owner_id || 1,
-            voucherType: "purchase",
-            date: salesVoucher.date
-          });
-          if (generated) targetPurchaseVoucherNumber = generated;
-        } catch (e) {
-          // keep fallback number
-        }
-
-        const [pvResult] = await db.execute(
-          `INSERT INTO purchase_vouchers (
-             number, date, supplierInvoiceDate, narration, partyId, referenceNo,
-             purchaseLedgerId, subtotal, cgstTotal, sgstTotal, igstTotal, discountTotal,
-             total, company_id, owner_type, owner_id, mode,
-             synced_from_sales_voucher_id, synced_from_company_id
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            targetPurchaseVoucherNumber,
-            salesVoucher.date,
-            salesVoucher.date,
-            `Auto-synced from ${sourceName} (Sales Inv #${salesVoucher.number})`,
-            targetPartyId,
-            salesVoucher.number,
-            targetPurchaseLedgerId,
-            salesVoucher.subtotal || 0,
-            salesVoucher.cgstTotal || 0,
-            salesVoucher.sgstTotal || 0,
-            salesVoucher.igstTotal || 0,
-            salesVoucher.discountTotal || 0,
-            salesVoucher.total || 0,
-            targetCompany.id,
-            targetCompany.employee_id ? "employee" : salesVoucher.owner_type || "user",
-            targetCompany.employee_id || salesVoucher.owner_id || 1,
-            salesVoucher.mode || "item-invoice",
-            salesVoucher.id,
-            salesVoucher.company_id
-          ]
-        );
-        targetPurchaseVoucherId = pvResult.insertId;
-
-        if (targetItemsToInsert.length > 0) {
-          const itemRows = targetItemsToInsert.map((i) => [
-            targetPurchaseVoucherId,
-            i.itemId,
-            i.quantity,
-            i.rate,
-            i.discount,
-            i.cgstRate,
-            i.sgstRate,
-            i.igstRate,
-            i.amount,
-            0,
-            i.godownId,
-            i.purchaseLedgerId,
-            null,
-            null
-          ]);
-          await db.query(
-            `INSERT INTO purchase_voucher_items (
-               voucherId, itemId, quantity, rate, discount, cgstRate, sgstRate,
-               igstRate, amount, tdsRate, godownId, purchaseLedgerId, discountLedgerId, tracking_id
-             ) VALUES ?`,
-            [itemRows]
-          );
-        }
-
         await db.execute(
-          `UPDATE company_gst_synced_vouchers SET
-             target_voucher_id = ?,
-             target_voucher_number = ?,
-             total_amount = ?,
-             sync_status = 'synced',
-             synced_at = NOW()
-           WHERE id = ?`,
-          [
-            targetPurchaseVoucherId,
-            targetPurchaseVoucherNumber,
-            salesVoucher.total || 0,
-            existingSyncRows[0].id
-          ]
+          `UPDATE company_gst_synced_vouchers SET sync_status = 'target_deleted' WHERE id = ?`,
+          [existingSyncRows[0].id]
         );
-
-        await db.execute(
-          `UPDATE sales_vouchers SET is_gst_synced = 1, synced_to_company_id = ? WHERE id = ?`,
-          [targetCompany.id, salesVoucherId]
-        );
-
-        console.log(
-          `🎉 Recreated orphan synced purchase #${targetPurchaseVoucherNumber} (id: ${targetPurchaseVoucherId}) in ${targetCompany.name}`
-        );
-
         return {
-          synced: true,
-          action: "recreated_orphan",
-          targetCompany: {
-            id: targetCompany.id,
-            name: targetCompany.name,
-            gst_number: targetCompany.gst_number
-          },
-          purchaseVoucherId: targetPurchaseVoucherId,
-          purchaseVoucherNumber: targetPurchaseVoucherNumber,
-          message: `Orphan sync repaired: Purchase Voucher #${targetPurchaseVoucherNumber}`
+          synced: false,
+          action: "target_deleted",
+          reason: `Purchase Voucher #${targetPurchaseVoucherNumber} was deleted in ${targetCompany.name}`
         };
       }
 
@@ -724,17 +619,17 @@ async function deleteSyncedPurchaseVoucher(salesVoucherId, sourceCompanyId) {
 }
 
 /**
- * Repair sync rows whose target purchase voucher was deleted.
+ * Mark sync rows whose target purchase voucher was deleted as 'target_deleted'
+ * so the deletion is permanent and the voucher is not re-synced.
  * Optionally scoped to a target company (the company viewing Creditors Statement).
  */
 async function repairOrphanSyncedVouchers(targetCompanyId = null) {
   await ensureSyncSchema();
   try {
     let query = `
-      SELECT csv.source_voucher_id, csv.target_company_id, csv.target_voucher_id,
-             csv.source_voucher_number
-      FROM company_gst_synced_vouchers csv
+      UPDATE company_gst_synced_vouchers csv
       LEFT JOIN purchase_vouchers pv ON pv.id = csv.target_voucher_id
+      SET csv.sync_status = 'target_deleted'
       WHERE csv.source_voucher_type = 'sales'
         AND csv.sync_status = 'synced'
         AND pv.id IS NULL
@@ -745,24 +640,13 @@ async function repairOrphanSyncedVouchers(targetCompanyId = null) {
       params.push(targetCompanyId);
     }
 
-    const [orphans] = await db.execute(query, params);
-    const results = [];
-
-    for (const orphan of orphans) {
-      const syncRes = await syncSalesVoucherToPurchaseVoucher(orphan.source_voucher_id);
-      results.push({
-        sourceVoucherId: orphan.source_voucher_id,
-        sourceVoucherNumber: orphan.source_voucher_number,
-        oldTargetVoucherId: orphan.target_voucher_id,
-        syncResult: syncRes
-      });
-    }
+    const [result] = await db.execute(query, params);
 
     return {
       success: true,
-      orphanCount: orphans.length,
-      repairedCount: results.filter((r) => r.syncResult?.synced).length,
-      details: results
+      orphanCount: result.affectedRows || 0,
+      repairedCount: 0,
+      details: []
     };
   } catch (err) {
     console.error("🔥 repairOrphanSyncedVouchers error:", err);
@@ -789,7 +673,7 @@ async function syncAllPendingSalesVouchers(specificCompanyId = null, force = fal
     if (!force) {
       query += ` AND sv.id NOT IN (
         SELECT source_voucher_id FROM company_gst_synced_vouchers 
-        WHERE source_voucher_type = 'sales' AND sync_status = 'synced'
+        WHERE source_voucher_type = 'sales' AND sync_status IN ('synced', 'target_deleted')
       )`;
     }
     if (specificCompanyId) {
