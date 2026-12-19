@@ -1116,6 +1116,133 @@ router.put("/:id", async (req, res) => {
   }
 });
 
+// Bulk delete multiple ledgers
+router.post("/bulk-delete", async (req, res) => {
+  const { ids } = req.body;
+
+  if (!Array.isArray(ids) || ids.length === 0) {
+    return res.status(400).json({ message: "Please provide at least one ledger ID to delete" });
+  }
+
+  const uniqueIds = Array.from(
+    new Set(
+      ids
+        .map((id) => parseInt(id, 10))
+        .filter((id) => !isNaN(id))
+    )
+  );
+
+  if (uniqueIds.length === 0) {
+    return res.status(400).json({ message: "No valid ledger IDs provided" });
+  }
+
+  try {
+    const deletedIds = [];
+    const skipped = [];
+
+    for (const ledgerId of uniqueIds) {
+      const [ledgerRows] = await db.execute(
+        "SELECT id, name, company_id, owner_type FROM ledgers WHERE id = ?",
+        [ledgerId]
+      );
+
+      if (ledgerRows.length === 0) {
+        skipped.push({ id: ledgerId, name: `#${ledgerId}`, reason: "Ledger not found" });
+        continue;
+      }
+
+      const ledger = ledgerRows[0];
+
+      if (Number(ledger.company_id) === 0 || ledger.owner_type === "admin") {
+        skipped.push({
+          id: ledgerId,
+          name: ledger.name,
+          reason: "Admin template ledger cannot be deleted",
+        });
+        continue;
+      }
+
+      const [salesVoucher] = await db.execute(
+        "SELECT 1 FROM sales_vouchers WHERE partyId = ? LIMIT 1",
+        [ledgerId]
+      );
+      if (salesVoucher.length) {
+        skipped.push({
+          id: ledgerId,
+          name: ledger.name,
+          reason: "Used in Sales Voucher",
+        });
+        continue;
+      }
+
+      const [purchaseOrder] = await db.execute(
+        "SELECT 1 FROM purchase_orders WHERE party_id = ? LIMIT 1",
+        [ledgerId]
+      );
+      if (purchaseOrder.length) {
+        skipped.push({
+          id: ledgerId,
+          name: ledger.name,
+          reason: "Used in Purchase Order",
+        });
+        continue;
+      }
+
+      const [salesOrder] = await db.execute(
+        "SELECT 1 FROM sales_orders WHERE partyId = ? LIMIT 1",
+        [ledgerId]
+      );
+      if (salesOrder.length) {
+        skipped.push({
+          id: ledgerId,
+          name: ledger.name,
+          reason: "Used in Sales Order",
+        });
+        continue;
+      }
+
+      const [voucherEntries] = await db.execute(
+        "SELECT 1 FROM voucher_entries WHERE ledger_id = ? LIMIT 1",
+        [ledgerId]
+      );
+      if (voucherEntries.length) {
+        skipped.push({
+          id: ledgerId,
+          name: ledger.name,
+          reason: "Used in Vouchers",
+        });
+        continue;
+      }
+
+      await db.execute("DELETE FROM ledgers WHERE id = ?", [ledgerId]);
+      deletedIds.push(ledgerId);
+    }
+
+    const deletedCount = deletedIds.length;
+    const skippedCount = skipped.length;
+
+    let message = "";
+    if (deletedCount > 0 && skippedCount === 0) {
+      message = `${deletedCount} ledger(s) deleted successfully`;
+    } else if (deletedCount > 0 && skippedCount > 0) {
+      message = `${deletedCount} ledger(s) deleted, ${skippedCount} skipped`;
+    } else {
+      message = `No ledgers were deleted (${skippedCount} skipped)`;
+    }
+
+    res.json({
+      message,
+      deletedIds,
+      deletedCount,
+      skipped,
+      skippedCount,
+    });
+  } catch (err) {
+    console.error("Error bulk deleting ledgers:", err);
+    res.status(500).json({ message: "Failed to delete selected ledgers" });
+  }
+});
+
 // Delete a ledger by ID
 router.delete("/:id", async (req, res) => {
   const ledgerId = parseInt(req.params.id, 10);

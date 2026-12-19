@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Edit, Trash2, Plus, Search, ArrowLeft, Download, FileCode2, Copy, Upload } from "lucide-react";
+import { Edit, Trash2, Plus, Search, ArrowLeft, Download, FileCode2, Copy, Upload, Settings } from "lucide-react";
 import { useAppContext } from "../../../context/AppContext";
 import type { Ledger, LedgerGroup } from "../../../types";
 import { formatGSTNumber } from "../../../utils/ledgerUtils";
@@ -23,6 +23,9 @@ const LedgerList: React.FC = () => {
   const [isImported, setIsImported] = useState<boolean | null>(null);
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [isBulkDeleting, setIsBulkDeleting] = useState<boolean>(false);
+  const [showMultiDeleteMode, setShowMultiDeleteMode] = useState<boolean>(false);
 
   const fetchData = useCallback(async () => {
     try {
@@ -258,6 +261,148 @@ const LedgerList: React.FC = () => {
     .sort((a, b) => (a.name || "").localeCompare(b.name || ""))
     : [];
 
+  const isGlobalAdminLedger = (ledger: Ledger) =>
+    (ledger.companyId !== undefined && Number(ledger.companyId) === 0) ||
+    ledger.ownerType === "admin";
+
+  const selectableFilteredLedgers = filteredLedgers.filter(
+    (ledger) => !isGlobalAdminLedger(ledger)
+  );
+
+  const allVisibleSelected =
+    selectableFilteredLedgers.length > 0 &&
+    selectableFilteredLedgers.every((ledger) =>
+      selectedIds.has(String(ledger.id))
+    );
+
+  const someVisibleSelected =
+    selectableFilteredLedgers.some((ledger) =>
+      selectedIds.has(String(ledger.id))
+    ) && !allVisibleSelected;
+
+  const toggleSelectOne = (id: string | number) => {
+    const key = String(id);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        selectableFilteredLedgers.forEach((l) => next.delete(String(l.id)));
+      } else {
+        selectableFilteredLedgers.forEach((l) => next.add(String(l.id)));
+      }
+      return next;
+    });
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.size === 0 || isBulkDeleting) return;
+
+    const result = await Swal.fire({
+      title: `Delete ${selectedIds.size} Ledger(s)?`,
+      text: "Selected ledgers will be permanently deleted. Ledgers already used in transactions will be skipped.",
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonColor: "#d33",
+      cancelButtonColor: "#3085d6",
+      confirmButtonText: `Yes, Delete (${selectedIds.size})`,
+    });
+
+    if (!result.isConfirmed) return;
+
+    setIsBulkDeleting(true);
+    try {
+      const companyId = localStorage.getItem("company_id");
+      const ownerType = localStorage.getItem("supplier");
+      const ownerId = localStorage.getItem(
+        ownerType === "employee" ? "employee_id" : "user_id"
+      );
+
+      const idsToDelete = Array.from(selectedIds);
+      const res = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/ledger/bulk-delete?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(localStorage.getItem("token")
+              ? { Authorization: `Bearer ${localStorage.getItem("token")}` }
+              : {}),
+          },
+          body: JSON.stringify({ ids: idsToDelete }),
+        }
+      );
+
+      const data = await res.json();
+
+      if (res.ok) {
+        const deletedIdSet = new Set(
+          (data.deletedIds || []).map((id: string | number) => String(id))
+        );
+
+        if (deletedIdSet.size > 0) {
+          setLedgers((prev) =>
+            prev.filter((l) => !deletedIdSet.has(String(l.id)))
+          );
+        }
+
+        setSelectedIds(new Set());
+
+        const skippedList: Array<{ name: string; reason: string }> =
+          Array.isArray(data.skipped) ? data.skipped : [];
+
+        if (skippedList.length === 0) {
+          Swal.fire({
+            icon: "success",
+            title: "Deleted!",
+            text: data.message || `${deletedIdSet.size} ledger(s) deleted successfully`,
+            timer: 1800,
+            showConfirmButton: false,
+          });
+        } else {
+          const preview = skippedList
+            .slice(0, 6)
+            .map((s) => `• ${s.name}: ${s.reason}`)
+            .join("<br/>");
+          const moreText =
+            skippedList.length > 6
+              ? `<br/>...and ${skippedList.length - 6} more`
+              : "";
+
+          Swal.fire({
+            icon: deletedIdSet.size > 0 ? "info" : "warning",
+            title:
+              deletedIdSet.size > 0
+                ? `${deletedIdSet.size} Deleted, ${skippedList.length} Skipped`
+                : "Selected Ledgers Cannot Be Deleted",
+            html: `<div style="text-align:left;font-size:13px;">${preview}${moreText}</div>`,
+          });
+        }
+      } else {
+        Swal.fire(
+          "Delete Failed",
+          data.message || "Failed to delete selected ledgers",
+          "error"
+        );
+      }
+    } catch (err) {
+      Swal.fire("Network Error", "Unable to connect to server", "error");
+      console.error("Bulk delete error:", err);
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  };
+
   const handleDelete = async (id: string | number) => {
     const result = await Swal.fire({
       title: "Are you sure?",
@@ -296,6 +441,11 @@ const LedgerList: React.FC = () => {
         });
 
         setLedgers((prev) => prev.filter((l) => l.id !== id));
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(String(id));
+          return next;
+        });
       } else {
         Swal.fire({
           icon: "warning",
@@ -416,10 +566,9 @@ const LedgerList: React.FC = () => {
   };
 
   const renderLedgerRow = (ledger: Ledger) => {
-    const isGlobalAdminTemplate =
-      (ledger.companyId !== undefined && Number(ledger.companyId) === 0) ||
-      ledger.ownerType === "admin";
+    const isGlobalAdminTemplate = isGlobalAdminLedger(ledger);
     const hasEntries = Boolean(Number(ledger.hasEntries));
+    const isSelected = selectedIds.has(String(ledger.id));
 
     return (
       <tr
@@ -439,6 +588,19 @@ const LedgerList: React.FC = () => {
                 : "border-b border-gray-200"
         }`}
       >
+        {showMultiDeleteMode && (
+          <td className="px-3 py-3 text-center w-10">
+            {!isGlobalAdminTemplate && (
+              <input
+                type="checkbox"
+                checked={isSelected}
+                onChange={() => toggleSelectOne(ledger.id)}
+                aria-label={`Select ${ledger.name}`}
+                className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+              />
+            )}
+          </td>
+        )}
         <td className="px-4 py-3">
           <div className="flex items-center gap-2">
             <span className={isGlobalAdminTemplate ? "font-semibold text-blue-600 dark:text-blue-400" : ""}>
@@ -617,6 +779,38 @@ const LedgerList: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {showMultiDeleteMode && selectedIds.size > 0 && (
+              <button
+                type="button"
+                disabled={isBulkDeleting}
+                onClick={handleBulkDelete}
+                className="flex items-center px-3 py-1.5 text-xs font-medium rounded bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white transition-colors shadow-xs"
+              >
+                <Trash2 size={14} className="mr-1" />
+                {isBulkDeleting
+                  ? "Deleting..."
+                  : `Delete Selected (${selectedIds.size})`}
+              </button>
+            )}
+            <button
+              type="button"
+              title={showMultiDeleteMode ? "Hide Multi-Select" : "Multi-Select Delete"}
+              onClick={() => {
+                setShowMultiDeleteMode((prev) => {
+                  if (prev) setSelectedIds(new Set());
+                  return !prev;
+                });
+              }}
+              className={`flex items-center p-1.5 rounded transition-colors shadow-xs ${
+                showMultiDeleteMode
+                  ? "bg-blue-600 text-white hover:bg-blue-700"
+                  : theme === "dark"
+                    ? "bg-gray-700 text-gray-200 hover:bg-gray-600"
+                    : "bg-gray-200 text-gray-700 hover:bg-gray-300"
+              }`}
+            >
+              <Settings size={16} />
+            </button>
             <button
               type="button"
               onClick={() => navigate("/app/masters/ledger/opening")}
@@ -801,6 +995,22 @@ const LedgerList: React.FC = () => {
                       : "border-b border-gray-200"
                   }
                 >
+                  {showMultiDeleteMode && (
+                    <th className="px-3 py-3 text-center w-10">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        ref={(el) => {
+                          if (el) el.indeterminate = someVisibleSelected;
+                        }}
+                        disabled={selectableFilteredLedgers.length === 0}
+                        onChange={toggleSelectAll}
+                        title="Select All"
+                        aria-label="Select all ledgers"
+                        className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed"
+                      />
+                    </th>
+                  )}
                   <th className="px-4 py-3 text-left">Name</th>
                   <th className="px-4 py-3 text-left">Under Group</th>
                   <th className="px-4 py-3 text-left">GST Number</th>
@@ -821,6 +1031,7 @@ const LedgerList: React.FC = () => {
               <tfoot>
                 {/* TOTAL DEBIT */}
                 <tr className="font-semibold">
+                  {showMultiDeleteMode && <td></td>}
                   <td></td>
                   <td></td>
                   <td className="px-4 py-3 text-right">Total Debit</td>
@@ -836,6 +1047,7 @@ const LedgerList: React.FC = () => {
 
                 {/* TOTAL CREDIT */}
                 <tr className="font-semibold">
+                  {showMultiDeleteMode && <td></td>}
                   <td></td>
                   <td></td>
                   <td className="px-4 py-3 text-right">Total Credit</td>
@@ -851,6 +1063,7 @@ const LedgerList: React.FC = () => {
 
                 {/* TOTAL DIFFERENCE */}
                 <tr className="font-semibold">
+                  {showMultiDeleteMode && <td></td>}
                   <td></td>
                   <td></td>
                   <td className="px-4 py-3 text-right">Total Difference</td>
