@@ -1,3 +1,4 @@
+import { VoucherCalculatorButton } from "../../layout/VoucherCalculator";
 import React, {
   useState,
   useEffect,
@@ -3568,6 +3569,7 @@ const SalesVoucher: React.FC = () => {
               <option value="add-new">+ Add Sales Voucher Type</option>
             </select>
 
+            <VoucherCalculatorButton size={22} className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700" />
             <button
               type="button"
               onClick={() => setShowConfig(true)}

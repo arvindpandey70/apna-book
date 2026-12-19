@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { VoucherCalculatorButton } from '../../layout/VoucherCalculator';
 import { useAppContext } from '../../../context/AppContext';
 import { useCompany } from '../../../context/CompanyContext';
 import { useNavigate } from 'react-router-dom';
@@ -348,6 +349,7 @@ const StockJournalVoucher: React.FC = () => {
           >
             <Save size={18} className="mr-2" /> {isSubmitting ? "Saving..." : "Save"}
           </button>
+          <VoucherCalculatorButton />
           <button
             title="Configure"
             onClick={() => setShowConfigPanel(!showConfigPanel)}

@@ -8,6 +8,7 @@ import HorizontalMenu from './HorizontalMenu';
 import { useAuth } from '../../home/context/AuthContext';
 import { useCompany } from '../../context/CompanyContext';
 import ErrorBoundary from './ErrorBoundary';
+import VoucherCalculator from './VoucherCalculator';
 
 
 const MainLayout: React.FC = () => {
@@ -233,6 +234,7 @@ const MainLayout: React.FC = () => {
         </main>
       </div>
       {showShortcuts && <ShortcutsHelp onClose={() => setShowShortcuts(false)} />}
+      <VoucherCalculator />
     </div>
   );
 };

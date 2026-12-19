@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { VoucherCalculatorButton } from "../../layout/VoucherCalculator";
 import { useNavigate, useParams } from "react-router-dom";
 import Swal from "sweetalert2";
 import { useAppContext } from "../../../context/AppContext";
@@ -715,6 +716,7 @@ const ContraVoucher: React.FC = () => {
           >
             <Printer size={18} />
           </button>
+          <VoucherCalculatorButton />
           <button
             title="Configure"
             onClick={() => setShowConfigPanel(!showConfigPanel)}

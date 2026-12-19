@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { VoucherCalculatorButton } from "../../layout/VoucherCalculator";
 import { useAppContext } from "../../../context/AppContext";
 import { useNavigate, useParams } from "react-router-dom";
 import type {
@@ -432,6 +433,9 @@ const DebitNoteVoucher: React.FC = () => {
           <h1 className="text-2xl font-bold">
             {isEditMode ? "Edit Debit Note" : "Debit Note Voucher"}
           </h1>
+        </div>
+        <div className="ml-auto flex space-x-2">
+          <VoucherCalculatorButton />
         </div>
       </div>
 

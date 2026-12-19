@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { VoucherCalculatorButton } from "../../layout/VoucherCalculator";
 import { useReactToPrint } from "react-to-print";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { allSystemGroups as baseGroups } from "../../../constants/ledgerGroups";
@@ -3826,6 +3827,7 @@ const PurchaseVoucher: React.FC = () => {
           </select>
 
           {/* ⚙ SETTINGS BUTTON */}
+          <VoucherCalculatorButton size={20} className="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700" />
           <button
             type="button"
             onClick={() => setShowTableConfig(!showTableConfig)}
