@@ -161,6 +161,7 @@ const VoucherRegisterBase: React.FC<VoucherRegisterBaseProps> = ({
   // State for inline invoice download (sales only)
   const [downloadVoucherId, setDownloadVoucherId] = useState<string | null>(null);
   const [serverTotalCount, setServerTotalCount] = useState(0);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const { selectedFinYear } = useFinancialYear();
 
@@ -353,6 +354,7 @@ const VoucherRegisterBase: React.FC<VoucherRegisterBaseProps> = ({
       const deletedIds = new Set(selectedVoucherIds);
       setVouchers((prev) => prev.filter((v) => !deletedIds.has(String(v.id))));
       setSelectedVoucherIds(new Set());
+      reloadVouchers();
     } catch (error) {
       Swal.fire({
         icon: "error",
@@ -363,12 +365,22 @@ const VoucherRegisterBase: React.FC<VoucherRegisterBaseProps> = ({
     }
   };
 
+  const reloadVouchers = () => {
+    lastFetchedWithFilterRef.current = false;
+    setReloadKey((k) => k + 1);
+  };
+
   const handleDeleteAll = async () => {
     if (filteredVouchers.length === 0) return;
 
+    // Without filters the register holds only the current page, so "all
+    // matching" means every voucher on the server, not just the loaded rows.
+    const onlyPageLoaded = !isFilterActive && serverTotalCount > vouchers.length;
+    const matchingCount = onlyPageLoaded ? serverTotalCount : filteredVouchers.length;
+
     const result = await Swal.fire({
       title: "Delete ALL matching vouchers?",
-      text: `This will delete ALL ${filteredVouchers.length} vouchers matching your current filters. This action cannot be undone!`,
+      text: `This will delete ALL ${matchingCount} vouchers matching your current filters. This action cannot be undone!`,
       icon: "warning",
       showCancelButton: true,
       confirmButtonText: "Yes, delete ALL",
@@ -379,7 +391,15 @@ const VoucherRegisterBase: React.FC<VoucherRegisterBaseProps> = ({
     if (!result.isConfirmed) return;
 
     try {
-      const idsToDelete = filteredVouchers.map(v => v.id);
+      let idsToDelete: string[] = filteredVouchers.map(v => String(v.id));
+      if (onlyPageLoaded) {
+        const allUrl = getVoucherListUrl("");
+        if (!allUrl) throw new Error(`Unknown voucherType: ${voucherType}`);
+        const allRes = await fetch(allUrl);
+        if (!allRes.ok) throw new Error("Failed to load all vouchers for deletion");
+        idsToDelete = pickVoucherArray(await allRes.json()).map((v: any) => String(v.id));
+      }
+
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/vouchers/bulk-delete`,
         {
@@ -410,6 +430,7 @@ const VoucherRegisterBase: React.FC<VoucherRegisterBaseProps> = ({
       const deletedIdsSet = new Set(idsToDelete);
       setVouchers((prev) => prev.filter((v) => !deletedIdsSet.has(String(v.id))));
       setSelectedVoucherIds(new Set());
+      reloadVouchers();
     } catch (error) {
       Swal.fire({
         icon: "error",
@@ -1389,6 +1410,41 @@ const VoucherRegisterBase: React.FC<VoucherRegisterBaseProps> = ({
     }
   }, [companyId, ownerType, ownerId]);
 
+  const getVoucherListUrl = (paginationParams: string): string | null => {
+    const base = import.meta.env.VITE_API_URL;
+    const ownerQuery = `company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}`;
+
+    switch (voucherType) {
+      case "sales":
+        return `${base}/api/sales-vouchers?${ownerQuery}${paginationParams}`;
+      case "quotation":
+        return `${base}/api/sales-vouchers?${ownerQuery}&isQuotation=1${paginationParams}`;
+      case "purchase":
+        return `${base}/api/purchase-vouchers?${ownerQuery}${paginationParams}`;
+      case "sales_order":
+        return `${base}/api/sales-orders?companyId=${companyId}&ownerType=${ownerType}&ownerId=${ownerId}${paginationParams}`;
+      case "purchase_order":
+        return `${base}/api/purchase-orders?companyId=${companyId}&ownerType=${ownerType}&ownerId=${ownerId}${paginationParams}`;
+      case "receipt":
+      case "contra":
+      case "journal":
+        return `${base}/api/vouchers?${ownerQuery}&voucherType=${voucherType}${paginationParams}`;
+      case "stock_journal":
+      case "stock-journal":
+        return `${base}/api/StockJournal?${ownerQuery}${paginationParams}`;
+      default:
+        return null;
+    }
+  };
+
+  const pickVoucherArray = (json: any): any[] => {
+    if (Array.isArray(json)) return json;
+    if (Array.isArray(json?.data)) return json.data;
+    if (Array.isArray(json?.vouchers)) return json.vouchers;
+    if (Array.isArray(json?.purchaseOrders)) return json.purchaseOrders;
+    return [];
+  };
+
   useEffect(() => {
     const loadVouchers = async () => {
       try {
@@ -1398,67 +1454,25 @@ const VoucherRegisterBase: React.FC<VoucherRegisterBaseProps> = ({
           return;
         }
 
-        let url = "";
         const paginationParams = isFilterActive ? "" : `&page=${currentPage}&limit=${itemsPerPage}`;
-
-        // --- SALES VOUCHERS ---
-        if (voucherType === "sales") {
-          url = `${import.meta.env.VITE_API_URL
-            }/api/sales-vouchers?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}${paginationParams}`;
-        }
-
-        // --- QUOTATIONS ---
-        else if (voucherType === "quotation") {
-          url = `${import.meta.env.VITE_API_URL
-            }/api/sales-vouchers?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}&isQuotation=1${paginationParams}`;
-        }
-
-        // --- PURCHASE VOUCHERS ---
-        else if (voucherType === "purchase") {
-          url = `${import.meta.env.VITE_API_URL
-            }/api/purchase-vouchers?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}${paginationParams}`;
-        } else if (voucherType === "sales_order") {
-          url = `${import.meta.env.VITE_API_URL
-            }/api/sales-orders?companyId=${companyId}&ownerType=${ownerType}&ownerId=${ownerId}${paginationParams}`;
-        } else if (voucherType === "purchase_order") {
-          url = `${import.meta.env.VITE_API_URL
-            }/api/purchase-orders?companyId=${companyId}&ownerType=${ownerType}&ownerId=${ownerId}${paginationParams}`;
-        } else if (voucherType === "receipt") {
-          url = `${import.meta.env.VITE_API_URL
-            }/api/vouchers?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}&voucherType=receipt${paginationParams}`;
-        } else if (voucherType === "contra") {
-          url = `${import.meta.env.VITE_API_URL
-            }/api/vouchers?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}&voucherType=contra${paginationParams}`;
-        } else if (voucherType === "journal") {
-          url = `${import.meta.env.VITE_API_URL
-            }/api/vouchers?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}&voucherType=journal${paginationParams}`;
-        } else if (voucherType === "stock_journal" || voucherType === "stock-journal") {
-          url = `${import.meta.env.VITE_API_URL
-            }/api/StockJournal?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}${paginationParams}`;
-        } else {
+        const url = getVoucherListUrl(paginationParams);
+        if (!url) {
           console.warn("Unknown voucherType:", voucherType);
           return;
         }
 
         const res = await fetch(url);
         const json = await res.json();
-        console.log("data", json.data);
 
         // -- Handle different API response formats --
         if (json.total !== undefined) {
           setServerTotalCount(json.total);
-          if (json.data) setVouchers(json.data);
         } else if (json.pagination && json.pagination.total !== undefined) {
           setServerTotalCount(json.pagination.total);
-          if (json.data) setVouchers(json.data);
         } else {
           setServerTotalCount(0);
-          if (json.data) setVouchers(json.data);
-          else if (json.vouchers) setVouchers(json.vouchers);
-          else if (Array.isArray(json)) setVouchers(json);
-          else if (json.purchaseOrders) setVouchers(json.purchaseOrders);
-          else setVouchers([]);
         }
+        setVouchers(pickVoucherArray(json));
         lastFetchedWithFilterRef.current = isFilterActive;
       } catch (err) {
         console.error("Failed to fetch vouchers:", err);
@@ -1468,7 +1482,7 @@ const VoucherRegisterBase: React.FC<VoucherRegisterBaseProps> = ({
     };
 
     loadVouchers();
-  }, [voucherType, companyId, ownerType, ownerId, currentPage, itemsPerPage, isFilterActive]);
+  }, [voucherType, companyId, ownerType, ownerId, currentPage, itemsPerPage, isFilterActive, reloadKey]);
 
   const printSingleVoucher = (voucher: VoucherEntry) => {
     try {
@@ -1682,6 +1696,21 @@ const VoucherRegisterBase: React.FC<VoucherRegisterBaseProps> = ({
                 Delete Selected ({selectedVoucherIds.size})
               </button>
             )}
+
+            {showActions &&
+              !isFilterActive &&
+              serverTotalCount > vouchers.length &&
+              filteredVouchers.length > 0 &&
+              selectedVoucherIds.size === filteredVouchers.length && (
+                <button
+                  onClick={handleDeleteAll}
+                  className="bg-red-700 hover:bg-red-800 text-white px-4 py-2 rounded-lg transition-colors flex items-center shadow-md text-sm font-semibold"
+                  title="Delete every voucher on all pages"
+                >
+                  <Trash2 className="mr-2" size={18} />
+                  Delete All Pages ({serverTotalCount})
+                </button>
+              )}
 
             {(voucherType === "sales" || voucherType === "purchase" || voucherType === "quotation") && (
               <div className="flex items-center">

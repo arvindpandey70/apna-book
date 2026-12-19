@@ -201,6 +201,10 @@ const Dashboard: React.FC = () => {
           url += `&company_id=${restrictedId}`;
         }
 
+        if (ownerType && ownerId) {
+          url += `&owner_type=${ownerType}&owner_id=${ownerId}`;
+        }
+
         if (selectedFinYear !== undefined) {
           url += `&financialYear=${selectedFinYear}`;
         }
@@ -434,39 +438,18 @@ const Dashboard: React.FC = () => {
       monthMap[m] = { sales: 0, purchase: 0, inputTax: 0, outputTax: 0 };
     });
 
-    if (Array.isArray(filteredVouchers) && filteredVouchers.length > 0) {
-      filteredVouchers.forEach((v: any) => {
-        if (!v.date) return;
-        const vDate = new Date(v.date);
-        if (isNaN(vDate.getTime())) return;
-        
-        const mIndex = vDate.getMonth();
-        const fyMonthIndex = (mIndex + 9) % 12;
-        const mName = monthNames[fyMonthIndex];
-        
-        const vType = String(v.type || v.voucher_type || '').toLowerCase();
-        const amount = Number(v.amount || v.total_amount || 0);
-
-        if (vType.includes('sales')) {
-          monthMap[mName].sales += amount;
-        } else if (vType.includes('purchase')) {
-          monthMap[mName].purchase += amount;
-        }
+    if (Array.isArray(realStats.monthly)) {
+      realStats.monthly.forEach((row: any) => {
+        const calendarMonth = Number(row.month);
+        if (!calendarMonth) return;
+        const mName = monthNames[(calendarMonth + 8) % 12];
+        monthMap[mName] = {
+          sales: Number(row.sales || 0),
+          purchase: Number(row.purchase || 0),
+          inputTax: Number(row.inputTax || 0),
+          outputTax: Number(row.outputTax || 0),
+        };
       });
-    }
-
-    const activeMonthName = "Sep";
-    if (realStats.salesMonthly && monthMap[activeMonthName].sales === 0) {
-      monthMap[activeMonthName].sales = Number(realStats.salesMonthly || 0);
-    }
-    if (realStats.purchaseMonthly && monthMap[activeMonthName].purchase === 0) {
-      monthMap[activeMonthName].purchase = Number(realStats.purchaseMonthly || 0);
-    }
-    if (realStats.inputTaxMonthly) {
-      monthMap[activeMonthName].inputTax = Number(realStats.inputTaxMonthly || 0);
-    }
-    if (realStats.outputTaxMonthly) {
-      monthMap[activeMonthName].outputTax = Number(realStats.outputTaxMonthly || 0);
     }
 
     return monthNames.map(name => ({

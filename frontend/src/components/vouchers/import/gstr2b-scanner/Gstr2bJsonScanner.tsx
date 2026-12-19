@@ -608,7 +608,7 @@ export const Gstr2bJsonScanner: React.FC<Gstr2bJsonScannerProps> = ({
                   <span className="text-gray-500">or drag and drop here</span>
                 </div>
                 <p className="text-[11px] text-gray-400">
-                  e.g., returns_24102026_R2B_20ACKPK7923N1ZC_offline.json
+                  e.g., returns_24102026_R2B_20ABCDE1234F1Z5_offline.json
                 </p>
               </div>
             </div>

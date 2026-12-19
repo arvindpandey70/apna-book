@@ -112,7 +112,7 @@ interface ManualGroupedVoucher {
     invoiceValue: number;
     discountTotal?: number;
     purchaseLedger: string;
-    status: "pending" | "importing" | "imported" | "error";
+    status: "pending" | "importing" | "imported" | "skipped" | "error";
     errorMessage?: string;
     partyMatch: boolean; // Party Found / Not Found
     isBalanceMatched: boolean; // Debit === Credit
@@ -129,6 +129,25 @@ interface ManualGroupedVoucher {
     is2AImport?: boolean;
     twoARows?: TwoARowSummary[];
 }
+
+interface BulkImportResult {
+    index: number;
+    success: boolean;
+    duplicate?: boolean;
+    voucherNumber?: string;
+    errors?: string[];
+}
+
+// Must stay <= PURCHASE_SUMMARY_BULK_LIMIT in Backend/routes/VoucherImport.js
+const IMPORT_BATCH_SIZE = 25;
+
+const statusCell = (voucher: ManualGroupedVoucher) => {
+    if (voucher.status === "error") return { cls: "border-red-200 bg-red-50 text-red-800", text: `✗ ${voucher.errorMessage}` };
+    if (voucher.status === "skipped") return { cls: "border-amber-200 bg-amber-50 text-amber-900", text: `↷ ${voucher.errorMessage}` };
+    if (voucher.status === "imported") return { cls: "border-green-200 bg-green-50 text-green-900", text: "✓ Saved" };
+    if (voucher.status === "importing") return { cls: "border-blue-200 bg-blue-50 text-blue-900", text: "Saving…" };
+    return { cls: "border-green-200 bg-green-50 text-green-900", text: "✓ Ready" };
+};
 
 // Helper: Normalize tax inputs (e.g. 18, "18%", 0.18 -> 18)
 const ITEM_SLABS: { purchase: string; kind: "exempt" | "inter" | "intra"; rate: number; tax?: string; cgst?: string; sgst?: string }[] = [
@@ -2028,19 +2047,13 @@ const PurchaseImport: React.FC<PurchaseImportProps> = ({
                 setGroupedVouchers([...updatedVouchers]);
             }
 
-            const pendingVouchers = updatedVouchers.filter(v => v.status === "pending");
-            setSaveProgress({ done: 0, total: pendingVouchers.length });
+            const pendingIndexes = updatedVouchers
+                .map((v, i) => (v.status === "pending" ? i : -1))
+                .filter(i => i !== -1);
+            setSaveProgress({ done: 0, total: pendingIndexes.length });
             let done = 0;
 
-            for (let i = 0; i < updatedVouchers.length; i++) {
-                if (updatedVouchers[i].status !== "pending") continue;
-
-                updatedVouchers[i].status = "importing";
-                setGroupedVouchers([...updatedVouchers]);
-
-                try {
-                    const v = updatedVouchers[i];
-                    const payloadVoucher = {
+            const toPayload = (v: ManualGroupedVoucher) => ({
                         "Trade/Legal name of the Supplier": v.partyName,
                         "Invoice number": v.supplierInvoice,
                         "Voucher number": v.voucherNo,
@@ -2072,33 +2085,53 @@ const PurchaseImport: React.FC<PurchaseImportProps> = ({
                             "Central Tax (₹)": ae.cgst || 0,
                             "State/UT tax (₹)": ae.sgst || 0
                         }))
-                    };
+            });
 
-                    const response = await axios.post<{ success: boolean; errors?: string[] }>(`${import.meta.env.VITE_API_URL}/api/purchase_summary_import`, {
-                        voucher: payloadVoucher,
-                        companyId,
-                        ownerType,
-                        ownerId
+            for (let start = 0; start < pendingIndexes.length; start += IMPORT_BATCH_SIZE) {
+                const chunk = pendingIndexes.slice(start, start + IMPORT_BATCH_SIZE);
+                chunk.forEach(i => { updatedVouchers[i].status = "importing"; });
+                setGroupedVouchers([...updatedVouchers]);
+
+                try {
+                    const response = await axios.post<{ success: boolean; results?: BulkImportResult[] }>(
+                        `${import.meta.env.VITE_API_URL}/api/purchase_summary_import_bulk`,
+                        { vouchers: chunk.map(i => toPayload(updatedVouchers[i])), companyId, ownerType, ownerId },
+                        { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+                    );
+                    const results = response.data.results || [];
+                    chunk.forEach((voucherIdx, pos) => {
+                        const r = results.find(x => x.index === pos);
+                        const v = updatedVouchers[voucherIdx];
+                        if (r?.success) {
+                            v.status = "imported";
+                            v.errorMessage = "";
+                        } else if (r?.duplicate) {
+                            v.status = "skipped";
+                            v.errorMessage = r.errors?.[0] || "Already imported";
+                        } else {
+                            v.status = "error";
+                            v.errorMessage = r?.errors?.[0] || "Import failed";
+                        }
                     });
-
-                    if (response.data.success) {
-                        updatedVouchers[i].status = "imported";
-                    } else {
-                        updatedVouchers[i].status = "error";
-                        updatedVouchers[i].errorMessage = response.data.errors?.[0] || "Import failed";
-                    }
                 } catch (error: any) {
-                    updatedVouchers[i].status = "error";
-                    updatedVouchers[i].errorMessage = error.response?.data?.message || error.message || "Failed to save";
+                    const msg = error.response?.data?.message || error.response?.data?.error || error.message || "Failed to save";
+                    chunk.forEach(i => {
+                        updatedVouchers[i].status = "error";
+                        updatedVouchers[i].errorMessage = msg;
+                    });
                 }
 
-                done++;
-                setSaveProgress({ done, total: pendingVouchers.length });
+                done += chunk.length;
+                setSaveProgress({ done, total: pendingIndexes.length });
                 setGroupedVouchers([...updatedVouchers]);
             }
 
             const savedCount = updatedVouchers.filter(v => v.status === "imported").length;
+            const skippedCount = updatedVouchers.filter(v => v.status === "skipped").length;
             const errorCount = updatedVouchers.filter(v => v.status === "error").length;
+            const skippedMsg = skippedCount > 0
+                ? `<br/><span class="text-xs text-gray-500">${skippedCount} duplicate invoice(s) skipped (already in books)</span>`
+                : "";
 
             if (savedCount > 0 && errorCount === 0) {
                 const autoBits: string[] = [];
@@ -2117,13 +2150,19 @@ const PurchaseImport: React.FC<PurchaseImportProps> = ({
                 Swal.fire({ 
                     icon: "success", 
                     title: "All Vouchers Imported!", 
-                    html: `<b>${savedCount}</b> vouchers saved successfully.${autoCreatedMsg}` 
+                    html: `<b>${savedCount}</b> vouchers saved successfully.${autoCreatedMsg}${skippedMsg}` 
                 });
-            } else if (savedCount > 0 || errorCount > 0) {
+            } else if (errorCount > 0) {
                 Swal.fire({
                     icon: savedCount > 0 ? "warning" : "error",
                     title: savedCount > 0 ? "Partial Import Completed" : "Import Failed",
-                    html: `<p><b>${savedCount}</b> saved, <b>${errorCount}</b> failed.</p>`,
+                    html: `<p><b>${savedCount}</b> saved, <b>${errorCount}</b> failed.</p>${skippedMsg}`,
+                });
+            } else if (skippedCount > 0) {
+                Swal.fire({
+                    icon: "info",
+                    title: "Nothing New to Import",
+                    html: `<p>All <b>${skippedCount}</b> invoice(s) are already in your books.</p>`,
                 });
             }
         } catch (err) {
@@ -2570,6 +2609,10 @@ const PurchaseImport: React.FC<PurchaseImportProps> = ({
                                                     <span className="inline-flex items-center text-green-700 text-xs font-bold bg-green-100 px-3 py-1 rounded-full">
                                                         <CheckCircle size={14} className="mr-1" /> Saved
                                                     </span>
+                                                ) : voucher.status === "skipped" ? (
+                                                    <span className="inline-flex items-center text-amber-800 text-xs font-bold bg-amber-100 px-3 py-1 rounded-full" title={voucher.errorMessage}>
+                                                        <AlertTriangle size={14} className="mr-1" /> Skipped ({voucher.errorMessage})
+                                                    </span>
                                                 ) : voucher.status === "error" ? (
                                                     <span className="inline-flex items-center text-red-700 text-xs font-bold bg-red-100 px-3 py-1 rounded-full" title={voucher.errorMessage}>
                                                         <AlertTriangle size={14} className="mr-1" /> Import Blocked ({voucher.errorMessage})
@@ -3012,13 +3055,9 @@ const PurchaseImport: React.FC<PurchaseImportProps> = ({
                                                                     <td
                                                                         rowSpan={span}
                                                                         title={voucher.errorMessage || "Ready for Import"}
-                                                                        className={`px-3 py-2.5 border text-center font-bold whitespace-nowrap ${
-                                                                            voucher.status === "error"
-                                                                                ? "border-red-200 bg-red-50 text-red-800"
-                                                                                : "border-green-200 bg-green-50 text-green-900"
-                                                                        }`}
+                                                                        className={`px-3 py-2.5 border text-center font-bold whitespace-nowrap ${statusCell(voucher).cls}`}
                                                                     >
-                                                                        {voucher.status === "error" ? `✗ ${voucher.errorMessage}` : "✓ Ready"}
+                                                                        {statusCell(voucher).text}
                                                                     </td>
                                                                 )}
                                                             </tr>
@@ -3089,13 +3128,9 @@ const PurchaseImport: React.FC<PurchaseImportProps> = ({
                                                             })}
                                                             <td
                                                                 title={voucher.errorMessage || "Ready for Import"}
-                                                                className={`px-3 py-2.5 border text-center font-bold whitespace-nowrap ${
-                                                                    voucher.status === "error"
-                                                                        ? "border-red-200 bg-red-50 text-red-800"
-                                                                        : "border-green-200 bg-green-50 text-green-900"
-                                                                }`}
+                                                                className={`px-3 py-2.5 border text-center font-bold whitespace-nowrap ${statusCell(voucher).cls}`}
                                                             >
-                                                                {voucher.status === "error" ? `✗ ${voucher.errorMessage}` : "✓ Ready"}
+                                                                {statusCell(voucher).text}
                                                             </td>
                                                         </tr>
                                                     ))}

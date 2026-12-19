@@ -3,7 +3,7 @@ const router = express.Router();
 const db = require('../db');
 
 router.get('/dashboard-data', async (req, res) => {
-  const { employee_id, company_id, user_type, user_id } = req.query;
+  const { employee_id, company_id, user_type, user_id, owner_type, owner_id } = req.query;
 
   if (!employee_id && !user_id && !company_id) {
     return res.status(400).json({ success: false, error: 'employee_id or user_id required' });
@@ -64,7 +64,8 @@ router.get('/dashboard-data', async (req, res) => {
       salesMonthly: 0,
       purchaseMonthly: 0,
       inputTaxMonthly: 0,
-      outputTaxMonthly: 0
+      outputTaxMonthly: 0,
+      monthly: []
     };
 
     if (activeCompanyId) {
@@ -72,8 +73,13 @@ router.get('/dashboard-data', async (req, res) => {
       
       const { financialYear } = req.query; // e.g. "2025-26" or "2025-2026"
 
-      let vQuery = 'SELECT * FROM voucher_main WHERE company_id = ?';
-      let vParams = [activeCompanyId];
+      // Must match the owner scoping used by the voucher registers, otherwise
+      // the dashboard counts vouchers the user can neither see nor delete.
+      const ownerFilter = owner_type && owner_id ? ' AND owner_type = ? AND owner_id = ?' : '';
+      const ownerParams = owner_type && owner_id ? [owner_type, owner_id] : [];
+
+      let vQuery = `SELECT * FROM voucher_main WHERE company_id = ?${ownerFilter}`;
+      let vParams = [activeCompanyId, ...ownerParams];
 
       if (financialYear) {
         const match = financialYear.match(/\d{4}/);
@@ -89,21 +95,8 @@ router.get('/dashboard-data', async (req, res) => {
       vouchers = voucherRows;
 
       // Calculate stats based on financialYear
-      let salesQuery = `
-        SELECT 
-          SUM(total) as totalSales,
-          SUM(cgstTotal + sgstTotal + igstTotal) as totalOutputTax
-        FROM sales_vouchers 
-        WHERE company_id = ?
-      `;
-      let purchaseQuery = `
-        SELECT 
-          SUM(total) as totalPurchases,
-          SUM(cgstTotal + sgstTotal + igstTotal) as totalInputTax
-        FROM purchase_vouchers 
-        WHERE company_id = ?
-      `;
-      let queryParams = [activeCompanyId];
+      let dateFilter = '';
+      const queryParams = [activeCompanyId, ...ownerParams];
 
       if (financialYear) {
         // Filter by financial year range
@@ -112,28 +105,67 @@ router.get('/dashboard-data', async (req, res) => {
         const startDate = `${year}-04-01`;
         const endDate = `${year + 1}-03-31`;
 
-        salesQuery += ' AND date >= ? AND date <= ?';
-        purchaseQuery += ' AND date >= ? AND date <= ?';
+        dateFilter = ' AND date >= ? AND date <= ?';
         queryParams.push(startDate, endDate);
       } else if (financialYear === undefined) {
         // Default: Current Month (original behavior)
         const currentMonth = new Date().getMonth() + 1;
         const currentYear = new Date().getFullYear();
-        salesQuery += ' AND MONTH(date) = ? AND YEAR(date) = ?';
-        purchaseQuery += ' AND MONTH(date) = ? AND YEAR(date) = ?';
+        dateFilter = ' AND MONTH(date) = ? AND YEAR(date) = ?';
         queryParams.push(currentMonth, currentYear);
       } else {
         // financialYear === "" (Clear) -> All time, no more filters needed
       }
 
-      const [salesStats] = await db.query(salesQuery, queryParams);
-      const [purchaseStats] = await db.query(purchaseQuery, queryParams);
+      const salesWhere = `WHERE company_id = ?${ownerFilter}${dateFilter} AND (isQuotation = 0 OR isQuotation IS NULL)`;
+      const purchaseWhere = `WHERE company_id = ?${ownerFilter}${dateFilter}`;
+
+      const [salesStats] = await db.query(
+        `SELECT SUM(total) as totalSales, SUM(cgstTotal + sgstTotal + igstTotal) as totalOutputTax
+         FROM sales_vouchers ${salesWhere}`,
+        queryParams
+      );
+      const [purchaseStats] = await db.query(
+        `SELECT SUM(total) as totalPurchases, SUM(cgstTotal + sgstTotal + igstTotal) as totalInputTax
+         FROM purchase_vouchers ${purchaseWhere}`,
+        queryParams
+      );
+
+      const [salesByMonth] = await db.query(
+        `SELECT MONTH(date) as month, SUM(total) as total, SUM(cgstTotal + sgstTotal + igstTotal) as tax
+         FROM sales_vouchers ${salesWhere} GROUP BY MONTH(date)`,
+        queryParams
+      );
+      const [purchaseByMonth] = await db.query(
+        `SELECT MONTH(date) as month, SUM(total) as total, SUM(cgstTotal + sgstTotal + igstTotal) as tax
+         FROM purchase_vouchers ${purchaseWhere} GROUP BY MONTH(date)`,
+        queryParams
+      );
+
+      const monthly = Array.from({ length: 12 }, (_, i) => ({
+        month: i + 1,
+        sales: 0,
+        purchase: 0,
+        outputTax: 0,
+        inputTax: 0
+      }));
+      salesByMonth.forEach((r) => {
+        if (!r.month) return;
+        monthly[r.month - 1].sales = Number(r.total || 0);
+        monthly[r.month - 1].outputTax = Number(r.tax || 0);
+      });
+      purchaseByMonth.forEach((r) => {
+        if (!r.month) return;
+        monthly[r.month - 1].purchase = Number(r.total || 0);
+        monthly[r.month - 1].inputTax = Number(r.tax || 0);
+      });
 
       stats = {
         salesMonthly: salesStats[0]?.totalSales || 0,
         purchaseMonthly: purchaseStats[0]?.totalPurchases || 0,
         outputTaxMonthly: salesStats[0]?.totalOutputTax || 0,
-        inputTaxMonthly: purchaseStats[0]?.totalInputTax || 0
+        inputTaxMonthly: purchaseStats[0]?.totalInputTax || 0,
+        monthly
       };
     }
 
