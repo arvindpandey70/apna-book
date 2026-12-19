@@ -1713,34 +1713,26 @@ const ensureDiscountLedgerColumns = async () => {
     isDiscountLedgerCheckedInImport = true;
 };
 
-router.post("/purchase_summary_import", ...requireVoucherModulePermission("purchase-import"), async (req, res) => {
-    try {
-        await ensureDiscountLedgerColumns();
-        const { voucher, companyId, ownerType, ownerId } = req.body;
+const loadVoucherImportMasters = async (companyId, ownerType, ownerId) => {
+    const [ledgers] = await db.execute(
+        "SELECT id, name, gst_number, state, group_id FROM ledgers WHERE company_id=?",
+        [companyId]
+    );
+    const [stockItems] = await db.execute(
+        "SELECT id, name, batches, 0.00 AS openingBalance FROM stock_items WHERE company_id=?",
+        [companyId]
+    );
+    const [salesTypes] = await db.execute(
+        "SELECT id, sales_type FROM sales_types WHERE company_id = ? AND owner_type = ? AND owner_id = ?",
+        [companyId, ownerType, ownerId]
+    );
+    return { ledgers, stockItems, salesTypes };
+};
 
-        console.log("Received Grouped Purchase Import Request:", {
-            invoiceNo: voucher?.["Invoice number"],
-            itemsCount: voucher?.items?.length,
-            companyId
-        });
-
-        if (!voucher) {
-            return res.status(400).json({ success: false, message: "No voucher data received" });
-        }
-        if (!companyId || !ownerType || !ownerId) {
-            return res.status(401).json({ success: false, message: "Unauthorized" });
-        }
-
-        // LOAD LEDGERS & ITEMS
-        const [ledgers] = await db.execute(
-            "SELECT id, name, gst_number, state, group_id FROM ledgers WHERE company_id=?",
-            [companyId]
-        );
-
-        const [stockItems] = await db.execute(
-            "SELECT id, name, batches, 0.00 AS openingBalance FROM stock_items WHERE company_id=?",
-            [companyId]
-        );
+// Runs inside the caller's transaction on `conn`. `stockItems[].batches` is updated
+// in memory so later vouchers of the same batch see the new stock.
+async function importPurchaseSummaryVoucher(conn, voucher, ctx) {
+        const { companyId, ownerType, ownerId, ledgers, stockItems } = ctx;
 
         const findPurchaseLedger = (inputName) => {
             if (!inputName) return null;
@@ -1837,7 +1829,24 @@ router.post("/purchase_summary_import", ...requireVoucherModulePermission("purch
         }
 
         if (!partyId) {
-            return res.json({ success: false, errors: [`Supplier '${partyName || 'in entries'}' not found in ledgers`] });
+            return { success: false, errors: [`Supplier '${partyName || 'in entries'}' not found in ledgers`] };
+        }
+
+        if (invoiceNo) {
+            const [dupRows] = await conn.execute(
+                `SELECT number FROM purchase_vouchers
+                 WHERE company_id = ? AND owner_type = ? AND owner_id = ? AND partyId = ? AND referenceNo = ?
+                 LIMIT 1`,
+                [companyId, ownerType, ownerId, partyId, String(invoiceNo)]
+            );
+            if (dupRows.length > 0) {
+                return {
+                    success: false,
+                    duplicate: true,
+                    voucherNumber: dupRows[0].number,
+                    errors: [`Invoice '${invoiceNo}' already imported as ${dupRows[0].number}`],
+                };
+            }
         }
 
         // AGGREGATE TOTALS
@@ -1995,7 +2004,7 @@ router.post("/purchase_summary_import", ...requireVoucherModulePermission("purch
         });
 
         // INSERT MAIN
-        const [mainResult] = await db.execute(
+        const [mainResult] = await conn.execute(
             `INSERT INTO purchase_vouchers (
                 number, date, supplierInvoiceDate, narration, partyId, referenceNo, 
                 subtotal, cgstTotal, sgstTotal, igstTotal, discountTotal, total, 
@@ -2013,7 +2022,7 @@ router.post("/purchase_summary_import", ...requireVoucherModulePermission("purch
         if (importMode === 'item') {
             // INSERT ITEMS
             for (const pi of processedItems) {
-                await db.execute(
+                await conn.execute(
                     `INSERT INTO purchase_voucher_items (
                         voucherId, itemId, quantity, rate, discount, amount, 
                         cgstRate, sgstRate, igstRate, purchaseLedgerId
@@ -2053,7 +2062,9 @@ router.post("/purchase_summary_import", ...requireVoucherModulePermission("purch
                             });
                         }
 
-                        await db.execute("UPDATE stock_items SET batches = ? WHERE id = ?", [JSON.stringify(dbBatches), pi.itemId]);
+                        const batchesJson = JSON.stringify(dbBatches);
+                        await conn.execute("UPDATE stock_items SET batches = ? WHERE id = ?", [batchesJson, pi.itemId]);
+                        stockItem.batches = batchesJson;
                     }
                 }
 
@@ -2063,7 +2074,7 @@ router.post("/purchase_summary_import", ...requireVoucherModulePermission("purch
                         pi.itemName, pi.hsnCode, pi.batchNo || "", pi.quantity, date,
                         companyId, ownerType, ownerId, "purchase", pi.rate, voucherNumber, null
                     ]];
-                    await db.query(`INSERT INTO purchase_history (itemName, hsnCode, batchNumber, purchaseQuantity, purchaseDate, companyId, ownerType, ownerId, type, rate, voucherNumber, godownId) VALUES ?`, [historyValues]);
+                    await conn.query(`INSERT INTO purchase_history (itemName, hsnCode, batchNumber, purchaseQuantity, purchaseDate, companyId, ownerType, ownerId, type, rate, voucherNumber, godownId) VALUES ?`, [historyValues]);
                 }
             }
         } else {
@@ -2074,26 +2085,103 @@ router.post("/purchase_summary_import", ...requireVoucherModulePermission("purch
 
             if (entryValues.length > 0) {
                 await assertLedgersInCompany(
-                    db,
+                    conn,
                     entryValues.map((row) => row[1]),
                     companyId
                 );
-                await db.query(
+                await conn.query(
                     `INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id) VALUES ?`,
                     [entryValues]
                 );
-                await tagNewEntries(db, voucherId, "purchase");
+                await tagNewEntries(conn, voucherId, "purchase");
             }
         }
 
-        return res.json({
-            success: true,
-            imported: 1,
-            vouchers: [voucherNumber]
-        });
+        return { success: true, voucherNumber };
+}
 
+// Each voucher gets its own transaction so one bad row never leaves a half-saved
+// voucher behind and never rolls back the others in the batch.
+const importPurchaseSummaryBatch = async (vouchers, { companyId, ownerType, ownerId }) => {
+    await ensureDiscountLedgerColumns();
+    const masters = await loadVoucherImportMasters(companyId, ownerType, ownerId);
+    const ctx = { companyId, ownerType, ownerId, ...masters };
+    const results = [];
+    const conn = await db.getConnection();
+    try {
+        for (let index = 0; index < vouchers.length; index++) {
+            const voucher = vouchers[index];
+            if (!voucher) {
+                results.push({ index, success: false, errors: ["No voucher data received"] });
+                continue;
+            }
+            try {
+                await conn.beginTransaction();
+                const result = await importPurchaseSummaryVoucher(conn, voucher, ctx);
+                if (result.success) await conn.commit();
+                else await conn.rollback();
+                results.push({ index, ...result });
+            } catch (error) {
+                await conn.rollback().catch(() => {});
+                console.error("❌ Purchase Summary Import Error:", voucher?.["Invoice number"], error);
+                results.push({ index, success: false, errors: ["Import failed: " + error.message] });
+                // in-memory stock batches may now be ahead of the DB
+                ctx.stockItems = (await loadVoucherImportMasters(companyId, ownerType, ownerId)).stockItems;
+            }
+        }
+    } finally {
+        conn.release();
+    }
+    return results;
+};
+
+router.post("/purchase_summary_import", ...requireVoucherModulePermission("purchase-import"), async (req, res) => {
+    try {
+        const { voucher, companyId, ownerType, ownerId } = req.body;
+        if (!voucher) {
+            return res.status(400).json({ success: false, message: "No voucher data received" });
+        }
+        if (!companyId || !ownerType || !ownerId) {
+            return res.status(401).json({ success: false, message: "Unauthorized" });
+        }
+
+        const [result] = await importPurchaseSummaryBatch([voucher], { companyId, ownerType, ownerId });
+        if (!result.success) {
+            return res.json({ success: false, duplicate: !!result.duplicate, errors: result.errors });
+        }
+        return res.json({ success: true, imported: 1, vouchers: [result.voucherNumber] });
     } catch (error) {
         console.error("❌ Purchase Summary Import Error:", error);
+        return res.status(500).json({ success: false, message: "Import failed: " + error.message });
+    }
+});
+
+const PURCHASE_SUMMARY_BULK_LIMIT = 100;
+
+router.post("/purchase_summary_import_bulk", ...requireVoucherModulePermission("purchase-import"), async (req, res) => {
+    try {
+        const { vouchers, companyId, ownerType, ownerId } = req.body;
+        if (!Array.isArray(vouchers) || vouchers.length === 0) {
+            return res.status(400).json({ success: false, message: "No vouchers received" });
+        }
+        if (vouchers.length > PURCHASE_SUMMARY_BULK_LIMIT) {
+            return res.status(400).json({ success: false, message: `Max ${PURCHASE_SUMMARY_BULK_LIMIT} vouchers per request` });
+        }
+        if (!companyId || !ownerType || !ownerId) {
+            return res.status(401).json({ success: false, message: "Unauthorized" });
+        }
+
+        console.log("Received Bulk Purchase Import Request:", { count: vouchers.length, companyId });
+        const results = await importPurchaseSummaryBatch(vouchers, { companyId, ownerType, ownerId });
+        return res.json({
+            success: true,
+            imported: results.filter((r) => r.success).length,
+            duplicates: results.filter((r) => r.duplicate).length,
+            failed: results.filter((r) => !r.success && !r.duplicate).length,
+            results,
+        });
+    } catch (error) {
+        console.error("❌ Purchase Summary Bulk Import Error:", error);
         return res.status(500).json({ success: false, message: "Import failed: " + error.message });
     }
 });
@@ -2105,33 +2193,8 @@ router.post("/purchase_summary_import", ...requireVoucherModulePermission("purch
 // SALES SUMMARY IMPORT (GST TEMPLATE)
 // =========================================
 
-router.post("/sales_summary_import", ...requireVoucherModulePermission("sales-import"), async (req, res) => {
-    try {
-        const { voucher, companyId, ownerType, ownerId } = req.body;
-
-        console.log("Received Grouped Sales Import Request:", {
-            invoiceNo: voucher?.["Invoice number"],
-            itemsCount: voucher?.items?.length,
-            companyId
-        });
-
-        if (!voucher) {
-            return res.status(400).json({ success: false, message: "No voucher data received" });
-        }
-        if (!companyId || !ownerType || !ownerId) {
-            return res.status(401).json({ success: false, message: "Unauthorized" });
-        }
-
-        // LOAD LEDGERS & ITEMS
-        const [ledgers] = await db.execute(
-            "SELECT id, name, gst_number, state, group_id FROM ledgers WHERE company_id=?",
-            [companyId]
-        );
-
-        const [stockItems] = await db.execute(
-            "SELECT id, name, batches, 0.00 AS openingBalance FROM stock_items WHERE company_id=?",
-            [companyId]
-        );
+async function importSalesSummaryVoucher(conn, voucher, ctx) {
+        const { companyId, ownerType, ownerId, ledgers, stockItems } = ctx;
 
         const defaultSLedger = ledgers.find(l => l.name.toLowerCase().includes("sales"));
         const defaultSalesLedgerId = defaultSLedger ? defaultSLedger.id : null;
@@ -2199,7 +2262,24 @@ router.post("/sales_summary_import", ...requireVoucherModulePermission("sales-im
         }
 
         if (!partyId) {
-            return res.json({ success: false, errors: [`Customer '${partyName || 'in entries'}' not found in ledgers`] });
+            return { success: false, errors: [`Customer '${partyName || 'in entries'}' not found in ledgers`] };
+        }
+
+        if (invoiceNo) {
+            const [dupRows] = await conn.execute(
+                `SELECT number FROM sales_vouchers
+                 WHERE company_id = ? AND owner_type = ? AND owner_id = ? AND partyId = ? AND referenceNo = ?
+                 LIMIT 1`,
+                [companyId, ownerType, ownerId, partyId, String(invoiceNo)]
+            );
+            if (dupRows.length > 0) {
+                return {
+                    success: false,
+                    duplicate: true,
+                    voucherNumber: dupRows[0].number,
+                    errors: [`Invoice '${invoiceNo}' already imported as ${dupRows[0].number}`],
+                };
+            }
         }
 
         // AGGREGATE TOTALS
@@ -2328,10 +2408,7 @@ router.post("/sales_summary_import", ...requireVoucherModulePermission("sales-im
             hasGst = true;
         }
 
-        const [salesTypes] = await db.execute(
-            "SELECT id, sales_type FROM sales_types WHERE company_id = ? AND owner_type = ? AND owner_id = ?",
-            [companyId, ownerType, ownerId]
-        );
+        const salesTypes = ctx.salesTypes || [];
 
         const targetKeyword = hasGst ? "b2b" : "b2c";
         let matchedSalesType = salesTypes.find(st => String(st.sales_type).toLowerCase().includes(targetKeyword));
@@ -2370,7 +2447,7 @@ router.post("/sales_summary_import", ...requireVoucherModulePermission("sales-im
         }
 
         // INSERT MAIN
-        const [mainResult] = await db.execute(
+        const [mainResult] = await conn.execute(
             `INSERT INTO sales_vouchers (
                 number, date, narration, partyId, referenceNo, 
                 subtotal, cgstTotal, sgstTotal, igstTotal, discountTotal, total, 
@@ -2389,7 +2466,7 @@ router.post("/sales_summary_import", ...requireVoucherModulePermission("sales-im
 
         if (importMode === 'item') {
             for (const pi of processedItems) {
-                await db.execute(
+                await conn.execute(
                     `INSERT INTO sales_voucher_items (
                         voucherId, itemId, quantity, rate, amount, 
                         cgstRate, sgstRate, igstRate, salesLedgerId, hsnCode, batchNumber, discount, discountLedgerId
@@ -2419,7 +2496,9 @@ router.post("/sales_summary_import", ...requireVoucherModulePermission("sales-im
                             dbBatches[existingBatchIndex].batchQuantity = (Number(dbBatches[existingBatchIndex].batchQuantity) || 0) - pi.quantity;
                         }
 
-                        await db.execute("UPDATE stock_items SET batches = ? WHERE id = ?", [JSON.stringify(dbBatches), pi.itemId]);
+                        const batchesJson = JSON.stringify(dbBatches);
+                        await conn.execute("UPDATE stock_items SET batches = ? WHERE id = ?", [batchesJson, pi.itemId]);
+                        stockItem.batches = batchesJson;
                     }
                 }
 
@@ -2428,7 +2507,7 @@ router.post("/sales_summary_import", ...requireVoucherModulePermission("sales-im
                         pi.itemName, pi.hsnCode, pi.batchNo || "", pi.quantity, pi.rate, date,
                         null, voucherNumber, companyId, ownerType, ownerId
                     ]];
-                    await db.query(`INSERT INTO sale_history (itemName, hsnCode, batchNumber, qtyChange, rate, movementDate, godownId, voucherNumber, companyId, ownerType, ownerId) VALUES ?`, [historyValues]);
+                    await conn.query(`INSERT INTO sale_history (itemName, hsnCode, batchNumber, qtyChange, rate, movementDate, godownId, voucherNumber, companyId, ownerType, ownerId) VALUES ?`, [historyValues]);
                 }
             }
         } else {
@@ -2438,11 +2517,11 @@ router.post("/sales_summary_import", ...requireVoucherModulePermission("sales-im
 
             if (entryValues.length > 0) {
                 await assertLedgersInCompany(
-                    db,
+                    conn,
                     entryValues.map((row) => row[1]),
                     companyId
                 );
-                await db.query(
+                await conn.query(
                     `INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id) VALUES ?`,
                     [entryValues]
                 );
@@ -2461,37 +2540,122 @@ router.post("/sales_summary_import", ...requireVoucherModulePermission("sales-im
             const ledgerId = discountLedger ? discountLedger.id : null;
             const ledgerName = discountLedger ? discountLedger.name : (reqDiscLedger || "Discount to Customer");
 
-            await db.execute(
+            await conn.execute(
                 `INSERT INTO voucher_entries (voucher_id, ledger_id, ledger_name, amount, entry_type, narration, bank_name, cheque_number, cost_centre_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [voucherId, ledgerId, ledgerName, overallDiscountAmt, "debit", null, null, null, null]
             );
         }
 
-        await tagNewEntries(db, voucherId, "sales");
+        await tagNewEntries(conn, voucherId, "sales");
 
-        if (salesTypeId) {
+        // Renumbering is deferred to the batch runner (once per date + sales type).
+        return { success: true, voucherNumber, renumberDate: date, renumberSalesTypeId: salesTypeId };
+}
+
+// Each voucher gets its own transaction so one bad row never leaves a half-saved
+// voucher behind and never rolls back the others in the batch.
+const importSalesSummaryBatch = async (vouchers, { companyId, ownerType, ownerId }) => {
+    const masters = await loadVoucherImportMasters(companyId, ownerType, ownerId);
+    const ctx = { companyId, ownerType, ownerId, ...masters };
+    const results = [];
+    const renumberKeys = new Map();
+    const conn = await db.getConnection();
+    try {
+        for (let index = 0; index < vouchers.length; index++) {
+            const voucher = vouchers[index];
+            if (!voucher) {
+                results.push({ index, success: false, errors: ["No voucher data received"] });
+                continue;
+            }
             try {
-                await renumberVouchers({
-                    companyId,
-                    ownerType,
-                    ownerId,
-                    voucherType: "sales",
-                    date,
-                    salesTypeId
-                });
-            } catch (renumberErr) {
-                console.error("⚠️ Failed to renumber sales vouchers post-import:", renumberErr.message);
+                await conn.beginTransaction();
+                const result = await importSalesSummaryVoucher(conn, voucher, ctx);
+                if (result.success) {
+                    await conn.commit();
+                    if (result.renumberSalesTypeId) {
+                        renumberKeys.set(`${result.renumberDate}|${result.renumberSalesTypeId}`, {
+                            date: result.renumberDate,
+                            salesTypeId: result.renumberSalesTypeId,
+                        });
+                    }
+                } else {
+                    await conn.rollback();
+                }
+                results.push({ index, ...result });
+            } catch (error) {
+                await conn.rollback().catch(() => {});
+                console.error("Sales Summary Import Error:", voucher?.["Invoice number"], error);
+                results.push({ index, success: false, errors: ["Import failed: " + error.message] });
+                const fresh = await loadVoucherImportMasters(companyId, ownerType, ownerId);
+                ctx.stockItems = fresh.stockItems;
+                ctx.salesTypes = fresh.salesTypes;
             }
         }
+    } finally {
+        conn.release();
+    }
 
+    // Renumber once per affected date + sales type instead of after every voucher.
+    for (const key of renumberKeys.values()) {
+        try {
+            await renumberVouchers({
+                companyId, ownerType, ownerId, voucherType: "sales",
+                date: key.date, salesTypeId: key.salesTypeId,
+            });
+        } catch (renumberErr) {
+            console.error("Failed to renumber sales vouchers post-import:", renumberErr.message);
+        }
+    }
+    return results;
+};
+
+router.post("/sales_summary_import", ...requireVoucherModulePermission("sales-import"), async (req, res) => {
+    try {
+        const { voucher, companyId, ownerType, ownerId } = req.body;
+        if (!voucher) {
+            return res.status(400).json({ success: false, message: "No voucher data received" });
+        }
+        if (!companyId || !ownerType || !ownerId) {
+            return res.status(401).json({ success: false, message: "Unauthorized" });
+        }
+
+        const [result] = await importSalesSummaryBatch([voucher], { companyId, ownerType, ownerId });
+        if (!result.success) {
+            return res.json({ success: false, duplicate: !!result.duplicate, errors: result.errors });
+        }
+        return res.json({ success: true, imported: 1, vouchers: [result.voucherNumber] });
+    } catch (error) {
+        console.error("Sales Summary Import Error:", error);
+        return res.status(500).json({ success: false, message: "Import failed: " + error.message });
+    }
+});
+
+const SALES_SUMMARY_BULK_LIMIT = 100;
+
+router.post("/sales_summary_import_bulk", ...requireVoucherModulePermission("sales-import"), async (req, res) => {
+    try {
+        const { vouchers, companyId, ownerType, ownerId } = req.body;
+        if (!Array.isArray(vouchers) || vouchers.length === 0) {
+            return res.status(400).json({ success: false, message: "No vouchers received" });
+        }
+        if (vouchers.length > SALES_SUMMARY_BULK_LIMIT) {
+            return res.status(400).json({ success: false, message: `Max ${SALES_SUMMARY_BULK_LIMIT} vouchers per request` });
+        }
+        if (!companyId || !ownerType || !ownerId) {
+            return res.status(401).json({ success: false, message: "Unauthorized" });
+        }
+
+        console.log("Received Bulk Sales Import Request:", { count: vouchers.length, companyId });
+        const results = await importSalesSummaryBatch(vouchers, { companyId, ownerType, ownerId });
         return res.json({
             success: true,
-            imported: 1,
-            vouchers: [voucherNumber]
+            imported: results.filter((r) => r.success).length,
+            duplicates: results.filter((r) => r.duplicate).length,
+            failed: results.filter((r) => !r.success && !r.duplicate).length,
+            results,
         });
-
     } catch (error) {
-        console.error("❌ Sales Summary Import Error:", error);
+        console.error("Sales Summary Bulk Import Error:", error);
         return res.status(500).json({ success: false, message: "Import failed: " + error.message });
     }
 });
