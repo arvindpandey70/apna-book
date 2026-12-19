@@ -1701,6 +1701,31 @@ const PurchaseVoucher: React.FC = () => {
     return map;
   }, [safeStockItems]);
 
+  const [selectedByLedgerId, setSelectedByLedgerId] = useState<string>("");
+
+  const byLedgers = useMemo(() => {
+    return (safeLedgers || []).filter((l: any) => {
+      const name = String(l.name || "").toLowerCase();
+      const groupName = String(
+        l.groupName || l.group_name || (l.group && l.group.name) || ""
+      ).toLowerCase();
+      const groupId = Number(l.groupId ?? l.group_id ?? (l.group && l.group.id));
+
+      const isCashInHandGroup =
+        groupName.includes("cash-in-hand") ||
+        groupName.includes("cash in hand") ||
+        groupId === -112;
+      const isBankAccountGroup =
+        groupName.includes("bank account") ||
+        groupId === -113;
+
+      return (
+        (isCashInHandGroup && name.includes("cash")) ||
+        (isBankAccountGroup && name.includes("upi"))
+      );
+    });
+  }, [safeLedgers]);
+
   const discount = safeLedgers.filter(
     (l) =>
       l.groupId === -11 &&
@@ -2007,6 +2032,7 @@ const PurchaseVoucher: React.FC = () => {
     });
 
     setSupplierState("");
+    setSelectedByLedgerId("");
     setIsReadyToSave(true);
     setShowTableConfig(false);
 
@@ -5295,8 +5321,42 @@ const PurchaseVoucher: React.FC = () => {
                           maximumFractionDigits: 2,
                         })}
                       </td>
-                      <td className="px-4 py-2"></td>
-                      <td className="px-4 py-2"></td>
+                      <td colSpan={2} className="px-4 py-2">
+                        <div className="flex items-center gap-2">
+                          <label
+                            htmlFor="purchase-by-ledger"
+                            className="text-sm font-semibold whitespace-nowrap"
+                          >
+                            By:
+                          </label>
+                          <select
+                            id="purchase-by-ledger"
+                            value={selectedByLedgerId}
+                            onChange={(e) => {
+                              const nextId = e.target.value;
+                              const prevName =
+                                byLedgers.find((l: any) => String(l.id) === String(selectedByLedgerId))?.name || "";
+                              const nextName =
+                                byLedgers.find((l: any) => String(l.id) === String(nextId))?.name || "";
+                              setSelectedByLedgerId(nextId);
+                              setFormData((prev) => ({
+                                ...prev,
+                                referenceNo:
+                                  nextName ||
+                                  (prev.referenceNo === prevName ? "" : prev.referenceNo),
+                              }));
+                            }}
+                            className={`${getSelectClasses(theme)} text-sm font-normal max-w-[220px]`}
+                          >
+                            <option value="">Select By</option>
+                            {byLedgers.map((ledger: any) => (
+                              <option key={ledger.id} value={ledger.id}>
+                                {ledger.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </td>
                     </tr>
                   </tfoot>
                 </table>

@@ -1049,6 +1049,7 @@ const SalesVoucher: React.FC = () => {
 
     setSelectedPartyState("");
     setSelectedPartyGst("");
+    setSelectedByLedgerId("");
     setProfitConfig({ customerType: "", method: "", value: "" });
     setIsReadyToSave(true);
     setShowConfig(false);
@@ -3491,6 +3492,31 @@ const SalesVoucher: React.FC = () => {
     return deduplicateLedgers(safeLedgers || []);
   }, [safeLedgers]);
 
+  const [selectedByLedgerId, setSelectedByLedgerId] = useState<string>("");
+
+  const byLedgers = useMemo(() => {
+    return (safeLedgers || []).filter((l: any) => {
+      const name = String(l.name || "").toLowerCase();
+      const groupName = String(
+        l.groupName || l.group_name || (l.group && l.group.name) || ""
+      ).toLowerCase();
+      const groupId = Number(l.groupId ?? l.group_id ?? (l.group && l.group.id));
+
+      const isCashInHandGroup =
+        groupName.includes("cash-in-hand") ||
+        groupName.includes("cash in hand") ||
+        groupId === -112;
+      const isBankAccountGroup =
+        groupName.includes("bank account") ||
+        groupId === -113;
+
+      return (
+        (isCashInHandGroup && name.includes("cash")) ||
+        (isBankAccountGroup && name.includes("upi"))
+      );
+    });
+  }, [safeLedgers]);
+
   return (
     <React.Fragment>
       <div className="pt-[56px] px-2 md:px-4 w-full max-w-full min-w-0">
@@ -5076,7 +5102,31 @@ const SalesVoucher: React.FC = () => {
                                   maximumFractionDigits: 2,
                                 })}
                               </td>
-                              <td colSpan={3}></td>
+                              <td colSpan={3} className="px-4 py-2">
+                                <div className="flex items-center gap-2">
+                                  <label
+                                    htmlFor="sales-by-ledger"
+                                    className="text-sm font-semibold whitespace-nowrap"
+                                  >
+                                    By:
+                                  </label>
+                                  <select
+                                    id="sales-by-ledger"
+                                    value={selectedByLedgerId}
+                                    onChange={(e) =>
+                                      setSelectedByLedgerId(e.target.value)
+                                    }
+                                    className={`${FORM_STYLES.select(theme)} text-sm font-normal max-w-[220px]`}
+                                  >
+                                    <option value="">Select By</option>
+                                    {byLedgers.map((ledger: Ledger) => (
+                                      <option key={ledger.id} value={ledger.id}>
+                                        {ledger.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </td>
                             </tr>
                           </>
                         );
