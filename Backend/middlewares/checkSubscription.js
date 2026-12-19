@@ -18,6 +18,7 @@ const ALLOWED_PREFIXES = [
   '/api/traders',
   '/api/adminUser',
   '/api/accountant',
+  '/api/voucher-import-permissions',
 ];
 
 function startsWithAllowed(path) {
@@ -67,7 +68,7 @@ module.exports = async function checkSubscription(req, res, next) {
       });
     }
 
-    if (userRole === 'new_ca') {
+    if (userRole === 'super_admin' || userRole === 'new_ca') {
       return next();
     }
 
