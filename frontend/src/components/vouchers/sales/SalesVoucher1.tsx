@@ -4350,7 +4350,7 @@ const SalesVoucher: React.FC = () => {
                                   >
                                     <option value="">Batch</option>
 
-                                    {entry.batches
+                                    {(Array.isArray(entry.batches) ? entry.batches : [])
                                       .filter((b) => b.batchName)
                                       .map((b, i) => {
                                         const qty = Number(
