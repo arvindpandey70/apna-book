@@ -161,6 +161,8 @@ const LedgerReport: React.FC = () => {
   const [toDate, setToDate] = useState(searchParams.get("toDate") || "");
   const [showClosingBalances, setShowClosingBalances] = useState(true);
   const [settingsMode, setSettingsMode] = useState<"transfer" | "delete" | null>(null);
+  const [showSettingsDropdown, setShowSettingsDropdown] = useState(false);
+  const settingsDropdownRef = useRef<HTMLDivElement>(null);
   const [postingGroupId, setPostingGroupId] = useState("");
   const [isUpdatingGroup, setIsUpdatingGroup] = useState(false);
   const [deletePeriodChecked, setDeletePeriodChecked] = useState(false);
@@ -276,6 +278,12 @@ const LedgerReport: React.FC = () => {
         } else {
           setLedgerSearchTerm("");
         }
+      }
+      if (
+        settingsDropdownRef.current &&
+        !settingsDropdownRef.current.contains(event.target as Node)
+      ) {
+        setShowSettingsDropdown(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -1238,42 +1246,85 @@ const LedgerReport: React.FC = () => {
               <FileCheck size={16} />
               <span>Ledger Confirmation</span>
             </button>
-            <button
-              title="Settings"
-              type="button"
-              onClick={async () => {
-                if (settingsMode) {
-                  setSettingsMode(null);
-                  setDeletePeriodChecked(false);
-                  return;
-                }
-
-                const choice = await Swal.fire({
-                  title: "Settings",
-                  text: "What would you like to do?",
-                  icon: "question",
-                  showDenyButton: true,
-                  showCancelButton: true,
-                  confirmButtonText: "Ledger Transfer",
-                  denyButtonText: "Voucher Delete",
-                  cancelButtonText: "Cancel",
-                  confirmButtonColor: "#2563eb",
-                  denyButtonColor: "#dc2626",
-                });
-
-                if (choice.isConfirmed) {
-                  setShowFilterPanel(true);
-                  setSettingsMode("transfer");
-                } else if (choice.isDenied) {
-                  setShowFilterPanel(true);
-                  setSettingsMode("delete");
-                }
-              }}
-              className={`p-2 rounded-md ${theme === "dark" ? "hover:bg-gray-700" : "hover:bg-gray-200"
-                } ${settingsMode ? "bg-blue-100 dark:bg-blue-900" : ""}`}
-            >
-              <Settings size={18} />
-            </button>
+            <div className="relative" ref={settingsDropdownRef}>
+              <button
+                title="Settings"
+                type="button"
+                onClick={() => setShowSettingsDropdown((prev) => !prev)}
+                className={`p-2 rounded-md ${theme === "dark" ? "hover:bg-gray-700" : "hover:bg-gray-200"
+                  } ${settingsMode || showSettingsDropdown ? "bg-blue-100 dark:bg-blue-900" : ""}`}
+              >
+                <Settings size={18} />
+              </button>
+              {showSettingsDropdown && (
+                <div
+                  className={`absolute right-0 mt-2 w-48 rounded-md shadow-lg z-20 ${
+                    theme === "dark"
+                      ? "bg-gray-800 border border-gray-700"
+                      : "bg-white border border-gray-200"
+                  }`}
+                >
+                  <div className="py-1">
+                    <label
+                      className={`flex items-center gap-2.5 px-4 py-2 text-sm cursor-pointer select-none ${
+                        settingsMode === "transfer"
+                          ? theme === "dark"
+                            ? "bg-blue-900/50 text-blue-300 font-medium"
+                            : "bg-blue-50 text-blue-700 font-medium"
+                          : theme === "dark"
+                          ? "hover:bg-gray-700 text-gray-200"
+                          : "hover:bg-gray-100 text-gray-700"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={settingsMode === "transfer"}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setShowFilterPanel(true);
+                            setSettingsMode("transfer");
+                            setDeletePeriodChecked(false);
+                          } else {
+                            setSettingsMode(null);
+                          }
+                          setShowSettingsDropdown(false);
+                        }}
+                        className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                      />
+                      <span>Ledger Transfer</span>
+                    </label>
+                    <label
+                      className={`flex items-center gap-2.5 px-4 py-2 text-sm cursor-pointer select-none ${
+                        settingsMode === "delete"
+                          ? theme === "dark"
+                            ? "bg-red-900/40 text-red-300 font-medium"
+                            : "bg-red-50 text-red-700 font-medium"
+                          : theme === "dark"
+                          ? "hover:bg-gray-700 text-red-400"
+                          : "hover:bg-gray-100 text-red-600"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={settingsMode === "delete"}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setShowFilterPanel(true);
+                            setSettingsMode("delete");
+                          } else {
+                            setSettingsMode(null);
+                            setDeletePeriodChecked(false);
+                          }
+                          setShowSettingsDropdown(false);
+                        }}
+                        className="h-4 w-4 rounded border-gray-300 text-red-600 focus:ring-red-500 cursor-pointer"
+                      />
+                      <span>Voucher Delete</span>
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
             <button
               title="Toggle Filters"
               type="button"
