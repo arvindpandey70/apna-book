@@ -268,6 +268,8 @@ const ReceiptVoucher: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
   const copyId = location.state?.copyId;
+  const prefillLedgerId = location.state?.prefillLedgerId;
+  const prefillAmount = Number(location.state?.prefillAmount || 0);
   const isEditMode = !!id;
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
   const companyId = localStorage.getItem("company_id");
@@ -289,8 +291,20 @@ const ReceiptVoucher: React.FC = () => {
     number: "",
     narration: "",
     entries: [
-      { id: "1", ledgerId: "", amount: 0, type: "credit", narration: "" },
-      { id: "2", ledgerId: "", amount: 0, type: "debit", narration: "" },
+      {
+        id: "1",
+        ledgerId: !isEditMode && !copyId && prefillLedgerId ? String(prefillLedgerId) : "",
+        amount: !isEditMode && !copyId && prefillLedgerId ? prefillAmount : 0,
+        type: "credit",
+        narration: "",
+      },
+      {
+        id: "2",
+        ledgerId: "",
+        amount: !isEditMode && !copyId && prefillLedgerId ? prefillAmount : 0,
+        type: "debit",
+        narration: "",
+      },
     ],
     mode: "double-entry",
     referenceNo: "",
