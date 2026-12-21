@@ -318,6 +318,36 @@ const OpeningBalance: React.FC = () => {
     return "";
   };
 
+  const getGroupNetBalance = (groupLedgers: Ledger[]) => {
+    let totalDebit = 0;
+    let totalCredit = 0;
+    groupLedgers.forEach((l) => {
+      const amt = getLedgerOpeningAmount(l);
+      const type = getLedgerBalanceType(l);
+      if (type === "debit") totalDebit += amt;
+      else if (type === "credit") totalCredit += amt;
+    });
+    const signed = totalDebit - totalCredit;
+    const netAmount = Math.abs(signed);
+    const type: "Dr" | "Cr" | "" = netAmount < 0.005 ? "" : signed > 0 ? "Dr" : "Cr";
+    return { totalDebit, totalCredit, netAmount, type, signed };
+  };
+
+  const renderDrCrBadge = (type: "Dr" | "Cr" | "") => {
+    if (!type) return null;
+    return (
+      <span
+        className={`ml-1.5 text-xs font-semibold ${
+          type === "Dr"
+            ? "text-blue-600 dark:text-blue-400"
+            : "text-emerald-600 dark:text-emerald-400"
+        }`}
+      >
+        {type}
+      </span>
+    );
+  };
+
   const formatINR = (amount: number): string => {
     return Number(amount || 0).toLocaleString("en-IN", {
       minimumFractionDigits: 2,
@@ -337,7 +367,7 @@ const OpeningBalance: React.FC = () => {
     "Current Assets",
   ];
 
-  // Calculate Liabilities Summary strictly from openingBalance
+  // Calculate Liabilities Summary strictly from openingBalance (Net Dr/Cr)
   const allLiabilityLedgers = liabilityGroupNames.flatMap((groupName) => {
     const group = groups.find((g) => g.name.toLowerCase() === groupName.toLowerCase());
     return group ? getLedgersForGroup(group.id) : [];
@@ -346,9 +376,10 @@ const OpeningBalance: React.FC = () => {
     new Map(allLiabilityLedgers.map((l) => [l.id, l])).values()
   );
   const totalLiabilitiesLedgersCount = uniqueLiabilityLedgers.length;
-  const totalLiabilitiesAmount = getGroupTotalAmount(uniqueLiabilityLedgers);
+  const liabilitiesNet = getGroupNetBalance(uniqueLiabilityLedgers);
+  const totalLiabilitiesAmount = liabilitiesNet.netAmount;
 
-  // Calculate Assets Summary strictly from openingBalance
+  // Calculate Assets Summary strictly from openingBalance (Net Dr/Cr)
   const allAssetLedgers = assetGroupNames.flatMap((groupName) => {
     const group = groups.find((g) => g.name.toLowerCase() === groupName.toLowerCase());
     return group ? getLedgersForGroup(group.id) : [];
@@ -357,9 +388,13 @@ const OpeningBalance: React.FC = () => {
     new Map(allAssetLedgers.map((l) => [l.id, l])).values()
   );
   const totalAssetsLedgersCount = uniqueAssetLedgers.length;
-  const totalAssetsAmount = getGroupTotalAmount(uniqueAssetLedgers);
+  const assetsNet = getGroupNetBalance(uniqueAssetLedgers);
+  const totalAssetsAmount = assetsNet.netAmount;
 
-  const differenceAmount = Math.abs(totalLiabilitiesAmount - totalAssetsAmount);
+  const combinedSigned = liabilitiesNet.signed + assetsNet.signed;
+  const differenceAmount = Math.abs(combinedSigned);
+  const differenceType: "Dr" | "Cr" | "" =
+    differenceAmount < 0.01 ? "" : combinedSigned > 0 ? "Dr" : "Cr";
   const isBalanced = differenceAmount < 0.01;
 
   const handleLedgerChange = (ledgerId: number, field: string, value: string | number) => {
@@ -508,6 +543,7 @@ const OpeningBalance: React.FC = () => {
               </div>
               <div className="mt-2 text-2xl font-bold font-mono text-red-600 dark:text-red-400">
                 ₹{formatINR(totalLiabilitiesAmount)}
+                {renderDrCrBadge(liabilitiesNet.type)}
               </div>
               <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
                 Sum of all liabilities opening balances
@@ -531,6 +567,7 @@ const OpeningBalance: React.FC = () => {
               </div>
               <div className="mt-2 text-2xl font-bold font-mono text-green-600 dark:text-green-400">
                 ₹{formatINR(totalAssetsAmount)}
+                {renderDrCrBadge(assetsNet.type)}
               </div>
               <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
                 Sum of all assets opening balances
@@ -580,6 +617,7 @@ const OpeningBalance: React.FC = () => {
                 }`}
               >
                 ₹{formatINR(differenceAmount)}
+                {renderDrCrBadge(differenceType)}
               </div>
               <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
                 {isBalanced
@@ -606,7 +644,7 @@ const OpeningBalance: React.FC = () => {
                     const group = groups.find(g => g.name.toLowerCase() === groupName.toLowerCase());
                     if (!group) return null;
                     const groupLedgers = getLedgersForGroup(group.id);
-                    const groupAmount = getGroupTotalAmount(groupLedgers);
+                    const groupNet = getGroupNetBalance(groupLedgers);
                     
                     return (
                       <div 
@@ -627,7 +665,8 @@ const OpeningBalance: React.FC = () => {
                           </span>
                         </div>
                         <div className="col-span-4 text-right font-mono font-medium text-sm text-gray-900 dark:text-gray-100">
-                          ₹{formatINR(groupAmount)}
+                          ₹{formatINR(groupNet.netAmount)}
+                          {renderDrCrBadge(groupNet.type)}
                         </div>
                       </div>
                     );
@@ -645,6 +684,7 @@ const OpeningBalance: React.FC = () => {
                 </div>
                 <div className="col-span-4 text-right font-mono font-bold text-base text-red-600 dark:text-red-400">
                   ₹{formatINR(totalLiabilitiesAmount)}
+                  {renderDrCrBadge(liabilitiesNet.type)}
                 </div>
               </div>
             </div>
@@ -665,7 +705,7 @@ const OpeningBalance: React.FC = () => {
                     const group = groups.find(g => g.name.toLowerCase() === groupName.toLowerCase());
                     if (!group) return null;
                     const groupLedgers = getLedgersForGroup(group.id);
-                    const groupAmount = getGroupTotalAmount(groupLedgers);
+                    const groupNet = getGroupNetBalance(groupLedgers);
                     
                     return (
                       <div 
@@ -686,7 +726,8 @@ const OpeningBalance: React.FC = () => {
                           </span>
                         </div>
                         <div className="col-span-4 text-right font-mono font-medium text-sm text-gray-900 dark:text-gray-100">
-                          ₹{formatINR(groupAmount)}
+                          ₹{formatINR(groupNet.netAmount)}
+                          {renderDrCrBadge(groupNet.type)}
                         </div>
                       </div>
                     );
@@ -704,6 +745,7 @@ const OpeningBalance: React.FC = () => {
                 </div>
                 <div className="col-span-4 text-right font-mono font-bold text-base text-green-600 dark:text-green-400">
                   ₹{formatINR(totalAssetsAmount)}
+                  {renderDrCrBadge(assetsNet.type)}
                 </div>
               </div>
             </div>
@@ -725,10 +767,14 @@ const OpeningBalance: React.FC = () => {
               (sum, sg) => sum + getLedgersForGroup(Number(sg.id)).length,
               0
             );
-            const subGroupsGrandTotalAmount = subGroups.reduce(
-              (sum, sg) => sum + getGroupTotalAmount(getLedgersForGroup(Number(sg.id))),
-              0
+            const allSubGroupLedgers = Array.from(
+              new Map(
+                subGroups
+                  .flatMap((sg) => getLedgersForGroup(Number(sg.id)))
+                  .map((l) => [l.id, l])
+              ).values()
             );
+            const subGroupsGrandTotalNet = getGroupNetBalance(allSubGroupLedgers);
 
             return (
               <>
@@ -805,7 +851,7 @@ const OpeningBalance: React.FC = () => {
                         <tbody>
                           {subGroups.map((subGroup) => {
                             const subGroupLedgers = getLedgersForGroup(Number(subGroup.id));
-                            const subGroupTotal = getGroupTotalAmount(subGroupLedgers);
+                            const subGroupNet = getGroupNetBalance(subGroupLedgers);
                             const childSubGroups = getDirectSubGroups(subGroup);
 
                             return (
@@ -848,7 +894,8 @@ const OpeningBalance: React.FC = () => {
                                   </span>
                                 </td>
                                 <td className="py-3 px-4 text-right font-mono font-semibold text-sm">
-                                  ₹{formatINR(subGroupTotal)}
+                                  ₹{formatINR(subGroupNet.netAmount)}
+                                  {renderDrCrBadge(subGroupNet.type)}
                                 </td>
                               </tr>
                             );
@@ -867,7 +914,8 @@ const OpeningBalance: React.FC = () => {
                               {subGroupsGrandTotalLedgers} {subGroupsGrandTotalLedgers === 1 ? "Ledger" : "Ledgers"}
                             </td>
                             <td className="py-3 px-4 text-right font-mono text-base">
-                              ₹{formatINR(subGroupsGrandTotalAmount)}
+                              ₹{formatINR(subGroupsGrandTotalNet.netAmount)}
+                              {renderDrCrBadge(subGroupsGrandTotalNet.type)}
                             </td>
                           </tr>
                         </tfoot>
