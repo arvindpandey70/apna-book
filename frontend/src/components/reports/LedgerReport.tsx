@@ -532,6 +532,46 @@ const LedgerReport: React.FC = () => {
     ? ledgerGroups.find((g) => String(g.id) === String(selectedLedgerData.groupId))
     : null;
 
+  const partyVoucherType = useMemo<"receipt" | "payment" | null>(() => {
+    if (!selectedLedgerData) return null;
+
+    const visited = new Set<string>();
+    let currentGroup: any = selectedLedgerGroup;
+
+    while (currentGroup) {
+      const groupIdStr = String(currentGroup.id ?? "");
+      if (groupIdStr && visited.has(groupIdStr)) break;
+      if (groupIdStr) visited.add(groupIdStr);
+
+      const groupName = String(currentGroup.name || "").trim().toLowerCase();
+      if (groupName.includes("sundry debtor")) return "receipt";
+      if (groupName.includes("sundry creditor")) return "payment";
+
+      const parentRef =
+        currentGroup.parent ?? currentGroup.parent_id ?? currentGroup.parentId;
+      if (!parentRef) break;
+
+      currentGroup = ledgerGroups.find(
+        (g) =>
+          String(g.id) === String(parentRef) ||
+          String(g.name || "").trim().toLowerCase() ===
+            String(parentRef).trim().toLowerCase()
+      );
+    }
+
+    const fallbackGroupName = String(
+      (selectedLedgerData as any).groupName ||
+        (selectedLedgerData as any).group_name ||
+        ""
+    )
+      .trim()
+      .toLowerCase();
+    if (fallbackGroupName.includes("sundry debtor")) return "receipt";
+    if (fallbackGroupName.includes("sundry creditor")) return "payment";
+
+    return null;
+  }, [selectedLedgerData, selectedLedgerGroup, ledgerGroups]);
+
   const postingGroups = useMemo(() => {
     return [...ledgerGroups].sort((a, b) =>
       String(a.name || "").localeCompare(String(b.name || ""), undefined, {
@@ -1321,6 +1361,49 @@ const LedgerReport: React.FC = () => {
                       />
                       <span>Voucher Delete</span>
                     </label>
+                    {partyVoucherType && selectedLedgerData && (
+                      <>
+                        <div
+                          className={`my-1 border-t ${
+                            theme === "dark" ? "border-gray-700" : "border-gray-200"
+                          }`}
+                        />
+                        <label
+                          className={`flex items-center gap-2.5 px-4 py-2 text-sm cursor-pointer select-none ${
+                            theme === "dark"
+                              ? "hover:bg-gray-700 text-green-400"
+                              : "hover:bg-gray-100 text-green-700"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={false}
+                            onChange={(e) => {
+                              if (!e.target.checked) return;
+                              const netBalanceAmount = Number(
+                                Math.abs(summaryTotals.closingBalance || 0).toFixed(2)
+                              );
+                              setShowSettingsDropdown(false);
+                              navigate(
+                                partyVoucherType === "receipt"
+                                  ? "/app/vouchers/receipt/create"
+                                  : "/app/vouchers/payment/create",
+                                {
+                                  state: {
+                                    prefillLedgerId: String(selectedLedgerData.id),
+                                    prefillAmount: netBalanceAmount,
+                                  },
+                                }
+                              );
+                            }}
+                            className="h-4 w-4 rounded border-gray-300 text-green-600 focus:ring-green-500 cursor-pointer"
+                          />
+                          <span>
+                            {partyVoucherType === "receipt" ? "Receipt" : "Payment"}
+                          </span>
+                        </label>
+                      </>
+                    )}
                   </div>
                 </div>
               )}
