@@ -106,9 +106,7 @@ const SubGroupSummary: React.FC = () => {
                 ? parseFloat(l.closing_balance)
                 : (l.closingBalance !== undefined && l.closingBalance !== null ? parseFloat(l.closingBalance) : NaN);
               const rawOpening = parseFloat(l.opening_balance || l.openingBalance) || 0;
-              const closingBalance = !isNaN(rawClosing) && rawClosing !== 0
-                ? rawClosing
-                : (!isNaN(rawClosing) && rawClosing === 0 && rawOpening !== 0 ? rawOpening : (!isNaN(rawClosing) ? rawClosing : rawOpening));
+              const closingBalance = !isNaN(rawClosing) ? rawClosing : 0;
 
               return {
                 id: l.id,
@@ -312,10 +310,7 @@ const SubGroupSummary: React.FC = () => {
 
     if (isStock) {
       const rawClosing = Number(ledger.closingBalance);
-      const rawOpening = Number(ledger.openingBalance);
-      const closingVal = !isNaN(rawClosing) && rawClosing !== 0
-        ? rawClosing
-        : (!isNaN(rawOpening) ? rawOpening : 0);
+      const closingVal = !isNaN(rawClosing) ? rawClosing : 0;
       const closingSigned = ledger.balanceType === "credit" ? -closingVal : closingVal;
 
       return {

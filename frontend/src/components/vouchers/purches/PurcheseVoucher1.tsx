@@ -2248,6 +2248,30 @@ const PurchaseVoucher: React.FC = () => {
     return partyLedgers.find((l) => String(l.id) === String(formData.partyId));
   }, [partyLedgers, formData.partyId]);
 
+  const getPartyDrCr = useCallback((ledger: any): "Dr" | "Cr" | "" => {
+    if (!ledger) return "";
+    const gn = String(
+      ledger.groupName || ledger.group_name || (ledger.group && ledger.group.name) || ""
+    ).toLowerCase();
+    const balanceType = String(ledger.balanceType || ledger.balance_type || "").toLowerCase();
+    const groupNature = String(
+      ledger.groupNature || ledger.group_nature || (ledger.group && ledger.group.nature) || ""
+    ).toLowerCase();
+
+    if (gn.includes("debtor")) return "Dr";
+    if (gn.includes("creditor")) return "Cr";
+    if (balanceType === "debit" || balanceType === "dr") return "Dr";
+    if (balanceType === "credit" || balanceType === "cr") return "Cr";
+    if (groupNature === "assets" || groupNature === "expenses") return "Dr";
+    if (groupNature === "liabilities" || groupNature === "income") return "Cr";
+    return "";
+  }, []);
+
+  const selectedPartyDrCr = useMemo(
+    () => getPartyDrCr(selectedPartyObj),
+    [selectedPartyObj, getPartyDrCr]
+  );
+
   // Sync partySearchTerm when formData.partyId changes externally (draft/edit/clear)
   useEffect(() => {
     if (selectedPartyObj) {
@@ -4068,9 +4092,31 @@ const PurchaseVoucher: React.FC = () => {
                       onClick={() => setIsPartyDropdownOpen(true)}
                       onKeyDown={handlePartyKeyDown}
                       placeholder="-- Select or Search Party --"
-                      className={`${getInputClasses(theme, !!errors.partyId)} font-semibold pr-14`}
+                      className={`${getInputClasses(theme, !!errors.partyId)} font-semibold ${
+                        selectedPartyObj && selectedPartyDrCr ? "pr-24" : "pr-14"
+                      }`}
                     />
                     <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 text-gray-400">
+                      {selectedPartyObj && selectedPartyDrCr && (
+                        <span
+                          title={
+                            selectedPartyObj.groupName ||
+                            selectedPartyObj.group_name ||
+                            undefined
+                          }
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide ${
+                            selectedPartyDrCr === "Dr"
+                              ? theme === "dark"
+                                ? "bg-emerald-900/60 text-emerald-300 border border-emerald-700/60"
+                                : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              : theme === "dark"
+                              ? "bg-amber-900/60 text-amber-300 border border-amber-700/60"
+                              : "bg-amber-50 text-amber-700 border border-amber-200"
+                          }`}
+                        >
+                          {selectedPartyDrCr}
+                        </span>
+                      )}
                       {partySearchTerm && (
                         <button
                           type="button"
@@ -4147,8 +4193,26 @@ const PurchaseVoucher: React.FC = () => {
                             >
                               <div className="flex flex-col">
                                 <span className="font-medium">{ledger.name}</span>
-                                <div className="flex items-center gap-2 text-[11px] opacity-60">
+                                <div className="flex items-center gap-2 text-[11px] opacity-70">
                                   {groupName && <span>{groupName}</span>}
+                                  {(() => {
+                                    const drcr = getPartyDrCr(ledger);
+                                    return drcr ? (
+                                      <span
+                                        className={`px-1 rounded text-[10px] font-bold ${
+                                          drcr === "Dr"
+                                            ? theme === "dark"
+                                              ? "bg-emerald-900/60 text-emerald-300"
+                                              : "bg-emerald-100 text-emerald-700"
+                                            : theme === "dark"
+                                            ? "bg-amber-900/60 text-amber-300"
+                                            : "bg-amber-100 text-amber-700"
+                                        }`}
+                                      >
+                                        {drcr}
+                                      </span>
+                                    ) : null;
+                                  })()}
                                   {ledger.gstNumber && <span>• GST: {ledger.gstNumber}</span>}
                                 </div>
                               </div>

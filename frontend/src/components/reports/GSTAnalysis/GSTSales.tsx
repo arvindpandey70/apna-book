@@ -55,6 +55,26 @@ const GSTSales: React.FC = () => {
         fetchSalesLedgers();
 
     }, [company_id, owner_type, owner_id]);
+
+    const hasLedgerValue = (sectionKey: string, ledgerId: any) =>
+        months.some((month) => Number(monthlyData[month]?.[sectionKey]?.[ledgerId] || 0) !== 0);
+
+    const visibleIntraSalesLedgers = intraSalesLedgers.filter((ledger) =>
+        hasLedgerValue("intraSales", ledger.id)
+    );
+    const visibleInterSalesLedgers = interSalesLedgers.filter((ledger) =>
+        hasLedgerValue("interSales", ledger.id)
+    );
+    const visibleCgstLedgers = cgstLedgers.filter((ledger) =>
+        hasLedgerValue("cgst", ledger.id)
+    );
+    const visibleSgstLedgers = sgstLedgers.filter((ledger) =>
+        hasLedgerValue("sgst", ledger.id)
+    );
+    const visibleIgstLedgers = igstLedgers.filter((ledger) =>
+        hasLedgerValue("igst", ledger.id)
+    );
+
     return (
         <>
 
@@ -93,7 +113,7 @@ const GSTSales: React.FC = () => {
 
                             {/* Intra State Sales Group */}
                             <th
-                                colSpan={(intraSalesLedgers.length || 1) + 1}
+                                colSpan={(visibleIntraSalesLedgers.length || 1) + 1}
                                 className="border border-gray-600 px-3 py-2"
                             >
                                 Sales (Intra State)
@@ -101,7 +121,7 @@ const GSTSales: React.FC = () => {
 
                             {/* Inter State Sales Group */}
                             <th
-                                colSpan={(interSalesLedgers.length || 1) + 1}
+                                colSpan={(visibleInterSalesLedgers.length || 1) + 1}
                                 className="border border-gray-600 px-3 py-2"
                             >
                                 Sales (Inter State)
@@ -114,8 +134,8 @@ const GSTSales: React.FC = () => {
                         <tr>
 
                             {/* Intra Sales Ledgers */}
-                            {intraSalesLedgers.length > 0 ? (
-                                intraSalesLedgers.map((ledger) => (
+                            {visibleIntraSalesLedgers.length > 0 ? (
+                                visibleIntraSalesLedgers.map((ledger) => (
                                     <th
                                         key={ledger.id}
                                         className="border border-gray-600 px-3 py-2 whitespace-nowrap"
@@ -132,8 +152,8 @@ const GSTSales: React.FC = () => {
                             </th>
 
                             {/* Inter Sales Ledgers */}
-                            {interSalesLedgers.length > 0 ? (
-                                interSalesLedgers.map((ledger) => (
+                            {visibleInterSalesLedgers.length > 0 ? (
+                                visibleInterSalesLedgers.map((ledger) => (
                                     <th
                                         key={ledger.id}
                                         className="border border-gray-600 px-3 py-2 whitespace-nowrap"
@@ -170,8 +190,8 @@ const GSTSales: React.FC = () => {
 
 
                                     {/* Intra Sales Columns */}
-                                    {intraSalesLedgers.length > 0 ? (
-                                        intraSalesLedgers.map((ledger) => {
+                                    {visibleIntraSalesLedgers.length > 0 ? (
+                                        visibleIntraSalesLedgers.map((ledger) => {
                                             const val = intraData[ledger.id] ? Number(intraData[ledger.id]) : 0;
                                             return (
                                                 <td
@@ -191,8 +211,8 @@ const GSTSales: React.FC = () => {
                                     </td>
 
                                     {/* Inter Sales Columns */}
-                                    {interSalesLedgers.length > 0 ? (
-                                        interSalesLedgers.map((ledger) => {
+                                    {visibleInterSalesLedgers.length > 0 ? (
+                                        visibleInterSalesLedgers.map((ledger) => {
                                             const val = interData[ledger.id] ? Number(interData[ledger.id]) : 0;
                                             return (
                                                 <td
@@ -223,8 +243,8 @@ const GSTSales: React.FC = () => {
                             <td className="border border-gray-600 px-3 py-2">Grand Total</td>
 
                             {/* Intra Sales Vertical Totals */}
-                            {intraSalesLedgers.length > 0 ? (
-                                intraSalesLedgers.map((ledger) => {
+                            {visibleIntraSalesLedgers.length > 0 ? (
+                                visibleIntraSalesLedgers.map((ledger) => {
                                     const total = months.reduce((acc, month) => {
                                         const val = monthlyData[month]?.intraSales?.[ledger.id] || 0;
                                         return acc + Number(val);
@@ -247,8 +267,8 @@ const GSTSales: React.FC = () => {
                             </td>
 
                             {/* Inter Sales Vertical Totals */}
-                            {interSalesLedgers.length > 0 ? (
-                                interSalesLedgers.map((ledger) => {
+                            {visibleInterSalesLedgers.length > 0 ? (
+                                visibleInterSalesLedgers.map((ledger) => {
                                     const total = months.reduce((acc, month) => {
                                         const val = monthlyData[month]?.interSales?.[ledger.id] || 0;
                                         return acc + Number(val);
@@ -308,7 +328,7 @@ const GSTSales: React.FC = () => {
 
                             {/* CGST Group */}
                             <th
-                                colSpan={cgstLedgers.length + 1 || 1}
+                                colSpan={(visibleCgstLedgers.length || 1) + 1}
                                 className="border border-gray-600 px-3 py-2"
                             >
                                 CGST
@@ -317,7 +337,7 @@ const GSTSales: React.FC = () => {
 
                             {/* SGST Group */}
                             <th
-                                colSpan={sgstLedgers.length + 1 || 1}
+                                colSpan={(visibleSgstLedgers.length || 1) + 1}
                                 className="border border-gray-600 px-3 py-2"
                             >
                                 SGST
@@ -330,8 +350,8 @@ const GSTSales: React.FC = () => {
                         <tr>
 
                             {/* CGST Ledgers */}
-                            {cgstLedgers.length > 0 ? (
-                                cgstLedgers.map((ledger) => (
+                            {visibleCgstLedgers.length > 0 ? (
+                                visibleCgstLedgers.map((ledger) => (
                                     <th
                                         key={ledger.id}
                                         className="border border-gray-600 px-3 py-2 whitespace-nowrap"
@@ -351,8 +371,8 @@ const GSTSales: React.FC = () => {
 
 
                             {/* SGST Ledgers */}
-                            {sgstLedgers.length > 0 ? (
-                                sgstLedgers.map((ledger) => (
+                            {visibleSgstLedgers.length > 0 ? (
+                                visibleSgstLedgers.map((ledger) => (
                                     <th
                                         key={ledger.id}
                                         className="border border-gray-600 px-3 py-2 whitespace-nowrap"
@@ -391,8 +411,8 @@ const GSTSales: React.FC = () => {
                                         {month}
                                     </td>
                                     {/* CGST Columns */}
-                                    {cgstLedgers.length > 0 ? (
-                                        cgstLedgers.map((ledger) => {
+                                    {visibleCgstLedgers.length > 0 ? (
+                                        visibleCgstLedgers.map((ledger) => {
                                             const val = cData[ledger.id] ? Number(cData[ledger.id]) : 0;
                                             return (
                                                 <td
@@ -411,8 +431,8 @@ const GSTSales: React.FC = () => {
                                         {mData.totalCGST ? Number(mData.totalCGST).toFixed(2) : ""}
                                     </td>
                                     {/* SGST Columns */}
-                                    {sgstLedgers.length > 0 ? (
-                                        sgstLedgers.map((ledger) => {
+                                    {visibleSgstLedgers.length > 0 ? (
+                                        visibleSgstLedgers.map((ledger) => {
                                             const val = sData[ledger.id] ? Number(sData[ledger.id]) : 0;
                                             return (
                                                 <td
@@ -441,8 +461,8 @@ const GSTSales: React.FC = () => {
                             <td className="border border-gray-600 px-3 py-2">Grand Total</td>
 
                             {/* CGST Vertical Totals */}
-                            {cgstLedgers.length > 0 ? (
-                                cgstLedgers.map((ledger) => {
+                            {visibleCgstLedgers.length > 0 ? (
+                                visibleCgstLedgers.map((ledger) => {
                                     const total = months.reduce((acc, month) => {
                                         const val = monthlyData[month]?.cgst?.[ledger.id] || 0;
                                         return acc + Number(val);
@@ -467,8 +487,8 @@ const GSTSales: React.FC = () => {
 
 
                             {/* SGST Vertical Totals */}
-                            {sgstLedgers.length > 0 ? (
-                                sgstLedgers.map((ledger) => {
+                            {visibleSgstLedgers.length > 0 ? (
+                                visibleSgstLedgers.map((ledger) => {
                                     const total = months.reduce((acc, month) => {
                                         const val = monthlyData[month]?.sgst?.[ledger.id] || 0;
                                         return acc + Number(val);
@@ -526,7 +546,7 @@ const GSTSales: React.FC = () => {
 
                             {/* IGST Group */}
                             <th
-                                colSpan={igstLedgers.length || 1}
+                                colSpan={visibleIgstLedgers.length || 1}
                                 className="border border-gray-600 px-3 py-2"
                             >
                                 IGST
@@ -556,8 +576,8 @@ const GSTSales: React.FC = () => {
                         <tr>
 
                             {/* IGST Ledgers */}
-                            {igstLedgers.length > 0 ? (
-                                igstLedgers.map((ledger) => (
+                            {visibleIgstLedgers.length > 0 ? (
+                                visibleIgstLedgers.map((ledger) => (
                                     <th
                                         key={ledger.id}
                                         className="border border-gray-600 px-3 py-2 whitespace-nowrap"
@@ -595,8 +615,8 @@ const GSTSales: React.FC = () => {
 
 
                                     {/* IGST Columns */}
-                                    {igstLedgers.length > 0 ? (
-                                        igstLedgers.map((ledger) => {
+                                    {visibleIgstLedgers.length > 0 ? (
+                                        visibleIgstLedgers.map((ledger) => {
                                             const val = iData[ledger.id] ? Number(iData[ledger.id]) : 0;
                                             return (
                                                 <td
@@ -646,8 +666,8 @@ const GSTSales: React.FC = () => {
                             <td className="border border-gray-600 px-3 py-2">Grand Total</td>
 
                             {/* IGST Vertical Totals */}
-                            {igstLedgers.length > 0 ? (
-                                igstLedgers.map((ledger) => {
+                            {visibleIgstLedgers.length > 0 ? (
+                                visibleIgstLedgers.map((ledger) => {
                                     const total = months.reduce((acc, month) => {
                                         const val = monthlyData[month]?.igst?.[ledger.id] || 0;
                                         return acc + Number(val);

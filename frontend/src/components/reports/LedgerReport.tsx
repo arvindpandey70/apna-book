@@ -160,7 +160,28 @@ const LedgerReport: React.FC = () => {
   const [fromDate, setFromDate] = useState(searchParams.get("fromDate") || "");
   const [toDate, setToDate] = useState(searchParams.get("toDate") || "");
   const [showClosingBalances, setShowClosingBalances] = useState(true);
-  const [settingsMode, setSettingsMode] = useState<"transfer" | "delete" | null>(null);
+  const [settingsMode, setSettingsMode] = useState<"transfer" | "delete" | null>(() => {
+    try {
+      const saved = localStorage.getItem("ledger_report_settings_mode");
+      if (saved === "transfer" || saved === "delete") {
+        return saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  });
+  useEffect(() => {
+    try {
+      if (settingsMode) {
+        localStorage.setItem("ledger_report_settings_mode", settingsMode);
+      } else {
+        localStorage.removeItem("ledger_report_settings_mode");
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [settingsMode]);
   const [showSettingsDropdown, setShowSettingsDropdown] = useState(false);
   const settingsDropdownRef = useRef<HTMLDivElement>(null);
   const [postingGroupId, setPostingGroupId] = useState("");
