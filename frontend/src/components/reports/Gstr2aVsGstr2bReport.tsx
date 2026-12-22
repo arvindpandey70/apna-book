@@ -11,7 +11,13 @@ import {
   Printer,
   X,
   PieChart,
+  Calendar,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Check,
 } from "lucide-react";
+import { isDateInRange } from "./gst-scanner/GstJsonScanner";
 import * as XLSX from "xlsx-js-style";
 import Swal from "sweetalert2";
 import {
@@ -170,8 +176,174 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
   const [selectedPeriod2a, setSelectedPeriod2a] = useState<string>("latest");
   const [selectedPeriod2b, setSelectedPeriod2b] = useState<string>("latest");
 
+  // Current Month & Financial Year defaults
+  const initialPeriod = useMemo(() => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const monthIdx = now.getMonth();
+    const monthNames = [
+      "January",
+      "February",
+      "March",
+      "April",
+      "May",
+      "June",
+      "July",
+      "August",
+      "September",
+      "October",
+      "November",
+      "December",
+    ];
+    const name = monthNames[monthIdx];
+    const mm = String(monthIdx + 1).padStart(2, "0");
+    const lastDay = new Date(year, monthIdx + 1, 0).getDate();
+    const dd = String(lastDay).padStart(2, "0");
+    const fyStart = monthIdx >= 3 ? year : year - 1;
+    return {
+      name,
+      preset: `month-${name.toLowerCase()}`,
+      from: `${year}-${mm}-01`,
+      to: `${year}-${mm}-${dd}`,
+      fyStart,
+    };
+  }, []);
+
   const [loading, setLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>("");
+  const [periodPreset, setPeriodPreset] = useState<string>(initialPeriod.preset);
+  const [fromDate, setFromDate] = useState<string>(initialPeriod.from);
+  const [toDate, setToDate] = useState<string>(initialPeriod.to);
+  const [selectedQuarter, setSelectedQuarter] = useState<string>("");
+  const [selectedMonth, setSelectedMonth] = useState<string>(initialPeriod.name);
+  const [isQuarterOpen, setIsQuarterOpen] = useState(false);
+  const quarterRef = useRef<HTMLDivElement>(null);
+  const [fyYear, setFyYear] = useState<number>(initialPeriod.fyStart);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (quarterRef.current && !quarterRef.current.contains(e.target as Node)) {
+        setIsQuarterOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsQuarterOpen(false);
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
+
+  const quartersList = useMemo(() => {
+    const nextYear = fyYear + 1;
+    return [
+      { id: "Q1", label: "Q1 (Apr - Jun)", monthsLabel: "Apr – Jun", from: `${fyYear}-04-01`, to: `${fyYear}-06-30` },
+      { id: "Q2", label: "Q2 (Jul - Sep)", monthsLabel: "Jul – Sep", from: `${fyYear}-07-01`, to: `${fyYear}-09-30` },
+      { id: "Q3", label: "Q3 (Oct - Dec)", monthsLabel: "Oct – Dec", from: `${fyYear}-10-01`, to: `${fyYear}-12-31` },
+      { id: "Q4", label: "Q4 (Jan - Mar)", monthsLabel: "Jan – Mar", from: `${nextYear}-01-01`, to: `${nextYear}-03-31` },
+    ];
+  }, [fyYear]);
+
+  const monthsList = useMemo(() => {
+    const nextYear = fyYear + 1;
+    const defs = [
+      { name: "April", short: "Apr", mNum: 4, year: fyYear },
+      { name: "May", short: "May", mNum: 5, year: fyYear },
+      { name: "June", short: "Jun", mNum: 6, year: fyYear },
+      { name: "July", short: "Jul", mNum: 7, year: fyYear },
+      { name: "August", short: "Aug", mNum: 8, year: fyYear },
+      { name: "September", short: "Sep", mNum: 9, year: fyYear },
+      { name: "October", short: "Oct", mNum: 10, year: fyYear },
+      { name: "November", short: "Nov", mNum: 11, year: fyYear },
+      { name: "December", short: "Dec", mNum: 12, year: fyYear },
+      { name: "January", short: "Jan", mNum: 1, year: nextYear },
+      { name: "February", short: "Feb", mNum: 2, year: nextYear },
+      { name: "March", short: "Mar", mNum: 3, year: nextYear },
+    ];
+    return defs.map((d) => {
+      const lastDay = new Date(d.year, d.mNum, 0).getDate();
+      const mm = String(d.mNum).padStart(2, "0");
+      const dd = String(lastDay).padStart(2, "0");
+      return { name: d.name, short: d.short, from: `${d.year}-${mm}-01`, to: `${d.year}-${mm}-${dd}`, year: d.year };
+    });
+  }, [fyYear]);
+
+  const handleSelectQuarter = (quarterId: string) => {
+    const q = quartersList.find((x) => x.id === quarterId);
+    if (!q) return;
+    setSelectedQuarter(quarterId);
+    setSelectedMonth("");
+    setPeriodPreset(`quarter-${quarterId.toLowerCase()}`);
+    setFromDate(q.from);
+    setToDate(q.to);
+    setIsQuarterOpen(false);
+  };
+
+  const handleSelectMonth = (monthName: string) => {
+    const m = monthsList.find((x) => x.name.toLowerCase() === monthName.toLowerCase());
+    if (!m) return;
+    setSelectedMonth(m.name);
+    setSelectedQuarter("");
+    setPeriodPreset(`month-${m.name.toLowerCase()}`);
+    setFromDate(m.from);
+    setToDate(m.to);
+    setIsQuarterOpen(false);
+  };
+
+  const handleFyYearChange = (newYear: number) => {
+    setFyYear(newYear);
+    const nextYear = newYear + 1;
+    if (selectedQuarter) {
+      const qDates: Record<string, { from: string; to: string }> = {
+        Q1: { from: `${newYear}-04-01`, to: `${newYear}-06-30` },
+        Q2: { from: `${newYear}-07-01`, to: `${newYear}-09-30` },
+        Q3: { from: `${newYear}-10-01`, to: `${newYear}-12-31` },
+        Q4: { from: `${nextYear}-01-01`, to: `${nextYear}-03-31` },
+      };
+      const range = qDates[selectedQuarter];
+      if (range) {
+        setFromDate(range.from);
+        setToDate(range.to);
+      }
+    } else if (selectedMonth) {
+      const mDefs: Record<string, { mNum: number; yr: number }> = {
+        April: { mNum: 4, yr: newYear },
+        May: { mNum: 5, yr: newYear },
+        June: { mNum: 6, yr: newYear },
+        July: { mNum: 7, yr: newYear },
+        August: { mNum: 8, yr: newYear },
+        September: { mNum: 9, yr: newYear },
+        October: { mNum: 10, yr: newYear },
+        November: { mNum: 11, yr: newYear },
+        December: { mNum: 12, yr: newYear },
+        January: { mNum: 1, yr: nextYear },
+        February: { mNum: 2, yr: nextYear },
+        March: { mNum: 3, yr: nextYear },
+      };
+      const def = mDefs[selectedMonth];
+      if (def) {
+        const lastDay = new Date(def.yr, def.mNum, 0).getDate();
+        const mm = String(def.mNum).padStart(2, "0");
+        const dd = String(lastDay).padStart(2, "0");
+        setFromDate(`${def.yr}-${mm}-01`);
+        setToDate(`${def.yr}-${mm}-${dd}`);
+      }
+    }
+  };
+
+  const handlePresetChange = (preset: string) => {
+    setSelectedQuarter("");
+    setSelectedMonth("");
+    setIsQuarterOpen(false);
+    setPeriodPreset(preset);
+    if (preset === "all") {
+      setFromDate("");
+      setToDate("");
+    }
+  };
 
   const [uploadTarget, setUploadTarget] = useState<"2a" | "2b" | null>(null);
   const [uploading, setUploading] = useState<boolean>(false);
@@ -294,28 +466,36 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
   }, [data2a, data2b, legacyFallback]);
 
   const filtered2aList = useMemo(() => {
+    let list = list2a;
+    if (fromDate || toDate) {
+      list = list.filter((r) => isDateInRange(r.docDate, fromDate, toDate));
+    }
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return list2a;
-    return list2a.filter(
+    if (!q) return list;
+    return list.filter(
       (r) =>
         r.ctin.toLowerCase().includes(q) ||
         r.trdnm.toLowerCase().includes(q) ||
         r.docNumber.toLowerCase().includes(q) ||
         r.docDate.toLowerCase().includes(q)
     );
-  }, [list2a, searchTerm]);
+  }, [list2a, fromDate, toDate, searchTerm]);
 
   const filtered2bList = useMemo(() => {
+    let list = list2b;
+    if (fromDate || toDate) {
+      list = list.filter((r) => isDateInRange(r.docDate, fromDate, toDate));
+    }
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return list2b;
-    return list2b.filter(
+    if (!q) return list;
+    return list.filter(
       (r) =>
         r.ctin.toLowerCase().includes(q) ||
         r.trdnm.toLowerCase().includes(q) ||
         r.docNumber.toLowerCase().includes(q) ||
         r.docDate.toLowerCase().includes(q)
     );
-  }, [list2b, searchTerm]);
+  }, [list2b, fromDate, toDate, searchTerm]);
 
   const total2aTaxable = useMemo(
     () => round2(filtered2aList.reduce((s, r) => s + r.txval, 0)),
@@ -631,6 +811,217 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
         </div>
       </div>
 
+      {/* Reporting Period & Filter Bar */}
+      <div
+        className={`p-4 rounded-xl border mb-6 flex flex-col gap-3 print:hidden ${
+          isDark ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200 shadow-sm"
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-gray-500 flex items-center gap-1 mr-1">
+              <Calendar size={14} /> Period:
+            </span>
+
+            {/* All Records */}
+            <button
+              type="button"
+              onClick={() => handlePresetChange("all")}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                periodPreset === "all"
+                  ? "bg-blue-600 text-white shadow-xs"
+                  : isDark
+                  ? "bg-gray-700 hover:bg-gray-600 text-gray-300"
+                  : "bg-gray-100 hover:bg-gray-200 text-gray-700"
+              }`}
+            >
+              All Records
+            </button>
+
+            {/* Quarter Dropdown (4 Quarters) */}
+            <div className="relative" ref={quarterRef}>
+              <button
+                type="button"
+                onClick={() => setIsQuarterOpen((prev) => !prev)}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 ${
+                  periodPreset.startsWith("quarter-")
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : isDark
+                    ? "bg-gray-700 hover:bg-gray-600 text-gray-300"
+                    : "bg-gray-100 hover:bg-gray-200 text-gray-700"
+                }`}
+              >
+                <span>{selectedQuarter ? `Quarter: ${selectedQuarter}` : "Quarter"}</span>
+                <ChevronDown
+                  size={13}
+                  className={`transition-transform duration-200 ${isQuarterOpen ? "rotate-180" : ""}`}
+                />
+              </button>
+
+              {isQuarterOpen && (
+                <div
+                  className={`absolute left-0 top-full mt-1.5 w-64 rounded-xl shadow-xl border p-2.5 z-40 animate-in fade-in-50 zoom-in-95 ${
+                    isDark
+                      ? "bg-gray-800 border-gray-700 text-gray-200"
+                      : "bg-white border-gray-200 text-gray-800"
+                  }`}
+                >
+                  <div className="flex items-center justify-between px-1 py-1 mb-2 border-b border-gray-200 dark:border-gray-700 text-xs">
+                    <span className="font-semibold text-gray-600 dark:text-gray-300">Select Quarter</span>
+                    <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 rounded-md">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleFyYearChange(fyYear - 1);
+                        }}
+                        className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded text-gray-500 hover:text-gray-900 dark:hover:text-white"
+                        title="Previous FY"
+                      >
+                        <ChevronLeft size={11} />
+                      </button>
+                      <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400">
+                        FY {fyYear}-{String(fyYear + 1).slice(2)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleFyYearChange(fyYear + 1);
+                        }}
+                        className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded text-gray-500 hover:text-gray-900 dark:hover:text-white"
+                        title="Next FY"
+                      >
+                        <ChevronRight size={11} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    {quartersList.map((q) => {
+                      const isSelected = selectedQuarter === q.id;
+                      return (
+                        <button
+                          key={q.id}
+                          type="button"
+                          onClick={() => handleSelectQuarter(q.id)}
+                          className={`p-2 rounded-lg text-left transition-all flex flex-col justify-between ${
+                            isSelected
+                              ? "bg-blue-600 text-white shadow-xs"
+                              : isDark
+                              ? "bg-gray-700 hover:bg-gray-600 text-gray-200"
+                              : "bg-gray-50 hover:bg-gray-100 text-gray-800 border border-gray-200/60"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between w-full">
+                            <span className="font-bold text-xs">{q.id}</span>
+                            {isSelected && <Check size={12} className="stroke-[3]" />}
+                          </div>
+                          <span className={`text-[10px] mt-0.5 ${isSelected ? "text-blue-100" : "text-gray-500 dark:text-gray-400"}`}>
+                            {q.monthsLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* FY Year Switcher */}
+            <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-700 px-2 py-1 rounded-md">
+              <button
+                type="button"
+                onClick={() => handleFyYearChange(fyYear - 1)}
+                className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded text-gray-500 hover:text-gray-900 dark:hover:text-white"
+                title="Previous FY"
+              >
+                <ChevronLeft size={12} />
+              </button>
+              <span className="text-xs font-bold text-blue-600 dark:text-blue-400 px-0.5">
+                FY {fyYear}-{String(fyYear + 1).slice(2)}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleFyYearChange(fyYear + 1)}
+                className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded text-gray-500 hover:text-gray-900 dark:hover:text-white"
+                title="Next FY"
+              >
+                <ChevronRight size={12} />
+              </button>
+            </div>
+          </div>
+
+          {/* Date Pickers & Search */}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="text-gray-500">From:</span>
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => {
+                  setFromDate(e.target.value);
+                  setSelectedQuarter("");
+                  setSelectedMonth("");
+                  setPeriodPreset("custom");
+                }}
+                className="px-2 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs bg-white dark:bg-gray-900"
+              />
+              <span className="text-gray-500">To:</span>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => {
+                  setToDate(e.target.value);
+                  setSelectedQuarter("");
+                  setSelectedMonth("");
+                  setPeriodPreset("custom");
+                }}
+                className="px-2 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs bg-white dark:bg-gray-900"
+              />
+            </div>
+
+            <div className="relative">
+              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input
+                type="text"
+                placeholder="Search invoice, supplier, amount..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-8 pr-3 py-1.5 border border-gray-300 dark:border-gray-700 rounded-lg text-xs bg-white dark:bg-gray-900 w-56 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Direct Month Bar (April to March) */}
+        <div
+          className={`pt-2.5 border-t flex flex-wrap items-center gap-1.5 ${
+            isDark ? "border-gray-700" : "border-gray-100"
+          }`}
+        >
+          {monthsList.map((m) => {
+            const isSelected = selectedMonth === m.name;
+            return (
+              <button
+                key={m.name}
+                type="button"
+                onClick={() => handleSelectMonth(m.name)}
+                className={`px-2.5 py-1 rounded-md text-xs transition-colors ${
+                  isSelected
+                    ? "bg-blue-600 text-white shadow-xs font-semibold"
+                    : isDark
+                    ? "bg-gray-700 hover:bg-gray-600 text-gray-300 font-medium"
+                    : "bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium"
+                }`}
+              >
+                {m.name}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* 50% - 50% Summary Header Partition */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
         {/* Left Partition (50%): 2A Summary */}
@@ -686,23 +1077,9 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
         </div>
       </div>
 
-      {/* Search & Period Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 print:hidden">
-        <div className="relative w-full max-w-xs">
-          <Search
-            size={15}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-          />
-          <input
-            type="text"
-            placeholder="Search supplier, GSTIN, invoice..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className={`w-full pl-9 pr-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${inputCls}`}
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Return Period Selectors (when multiple imports exist) */}
+      {(periods2a.length > 0 || periods2b.length > 0) && (
+        <div className="flex flex-wrap items-center justify-end gap-2 mb-4 print:hidden">
           {periods2a.length > 0 && (
             <select
               value={selectedPeriod2a}
@@ -734,7 +1111,7 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
             </select>
           )}
         </div>
-      </div>
+      )}
 
       {/* 50% - 50% Split Content Partition */}
       {loading ? (
