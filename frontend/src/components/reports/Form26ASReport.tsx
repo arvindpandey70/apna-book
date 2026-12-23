@@ -17,6 +17,7 @@ import {
   type StoredReportData,
 } from "../../services/reportImportService";
 import PeriodFilter from "../common/PeriodFilter";
+import MonthWiseSummary from "./MonthWiseSummary";
 
 interface BooksTdsRow {
   id: number | string;
@@ -57,17 +58,6 @@ const num = (v: any): number => {
 
 const fmtMoney = (v: number) =>
   `₹${v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-const fmtDate = (d?: string | null) => {
-  if (!d) return "—";
-  const dt = new Date(d);
-  if (Number.isNaN(dt.getTime())) return String(d).slice(0, 10);
-  return dt.toLocaleDateString("en-IN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-};
 
 const normalizeTan = (v: any) =>
   String(v || "")
@@ -438,62 +428,27 @@ const Form26ASReport: React.FC = () => {
             </span>
           </div>
           <div className="overflow-x-auto max-h-[480px] flex-1">
-            <table className="w-full text-xs whitespace-nowrap">
-              <thead className="bg-gray-100 dark:bg-gray-900 sticky top-0">
-                <tr>
-                  <th className="px-2.5 py-2 text-left">Date</th>
-                  <th className="px-2.5 py-2 text-left">Ledger / Party</th>
-                  <th className="px-2.5 py-2 text-left">Voucher</th>
-                  <th className="px-2.5 py-2 text-right">Amount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                {loadingBooks ? (
-                  <tr>
-                    <td colSpan={4} className="px-3 py-8 text-center text-gray-500">
-                      Loading Books Deposite(Assest) entries...
-                    </td>
-                  </tr>
-                ) : filteredBooks.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="px-3 py-8 text-center text-gray-500 whitespace-normal">
-                      No Journal, Contra, Receipt or Payment entries found under Current Assets → Deposite(Assest).
-                    </td>
-                  </tr>
-                ) : (
-                  filteredBooks.map((r) => {
-                    const isCredit = (r.entryType || "").toLowerCase() === "credit";
-                    const displayAmount = r.amount ?? Math.abs(r.tdsDeducted);
-                    return (
-                      <tr key={r.id} className="hover:bg-blue-50/40 dark:hover:bg-gray-750">
-                        <td className="px-2.5 py-2">{fmtDate(r.date)}</td>
-                        <td className="px-2.5 py-2">
-                          <div className="font-medium">{r.ledgerName || r.deductorName || "—"}</div>
-                          {(r.oppositeLedgerName || r.deductorTan) && (
-                            <div className="text-[10px] text-gray-400">
-                              {r.oppositeLedgerName ? `A/c: ${r.oppositeLedgerName}` : ""}
-                              {r.deductorTan ? (
-                                <span className="ml-1.5 font-mono">{r.deductorTan}</span>
-                              ) : null}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-2.5 py-2">
-                          <span className="inline-block px-1.5 py-0.5 rounded bg-slate-100 dark:bg-gray-700 text-[10px] font-semibold uppercase mr-1">
-                            {r.voucherType || "voucher"}
-                          </span>
-                          <span className="text-[11px] text-gray-500">{r.voucherNumber || "—"}</span>
-                        </td>
-                        <td className={`px-2.5 py-2 text-right font-semibold ${isCredit ? "text-amber-600" : "text-blue-600"}`}>
-                          {fmtMoney(displayAmount)}{" "}
-                          <span className="text-[10px] font-normal">{isCredit ? "Cr" : "Dr"}</span>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+            {loadingBooks ? (
+              <div className="px-3 py-8 text-center text-xs text-gray-500">
+                Loading Books Deposite(Assest) entries...
+              </div>
+            ) : (
+              <MonthWiseSummary
+                columns={[
+                  { key: "debit", label: "Debit" },
+                  { key: "credit", label: "Credit" },
+                ]}
+                entries={filteredBooks.map((r) => {
+                  const amount = r.amount ?? Math.abs(r.tdsDeducted);
+                  const isCredit = (r.entryType || "").toLowerCase() === "credit";
+                  return {
+                    date: r.date,
+                    debit: isCredit ? 0 : amount,
+                    credit: isCredit ? amount : 0,
+                  };
+                })}
+              />
+            )}
           </div>
         </div>
 
@@ -508,50 +463,31 @@ const Form26ASReport: React.FC = () => {
             </span>
           </div>
           <div className="overflow-x-auto max-h-[480px] flex-1">
-            <table className="w-full text-xs whitespace-nowrap">
-              <thead className="bg-gray-100 dark:bg-gray-900 sticky top-0">
-                <tr>
-                  <th className="px-2.5 py-2 text-left">Date</th>
-                  <th className="px-2.5 py-2 text-left">Deductor / TAN</th>
-                  <th className="px-2.5 py-2 text-left">Section</th>
-                  <th className="px-2.5 py-2 text-right">Deposited</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                {filteredAs26.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="px-3 py-8 text-center text-gray-500 whitespace-normal">
-                      <p className="mb-2">No ATS 168 data found for this period.</p>
-                      <button
-                        onClick={() => navigate("/app/vouchers/import/ats-168")}
-                        className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs rounded-lg inline-flex items-center gap-1"
-                      >
-                        <Upload size={12} />
-                        Import ATS 168 File
-                      </button>
-                    </td>
-                  </tr>
-                ) : (
-                  filteredAs26.map((r, i) => (
-                    <tr key={i} className="hover:bg-purple-50/40 dark:hover:bg-gray-750">
-                      <td className="px-2.5 py-2">{fmtDate(r.transactionDate)}</td>
-                      <td className="px-2.5 py-2">
-                        <span className="font-medium">{r.deductorName || "—"}</span>
-                        {r.deductorTan ? (
-                          <span className="ml-1.5 text-[10px] text-gray-400 font-mono">
-                            {r.deductorTan}
-                          </span>
-                        ) : null}
-                      </td>
-                      <td className="px-2.5 py-2">{r.section || "—"}</td>
-                      <td className="px-2.5 py-2 text-right font-semibold text-green-600">
-                        {fmtMoney(r.tdsDeposited || r.tdsDeducted)}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+            {filteredAs26.length === 0 && (
+              <div className="px-3 pt-4 text-center text-xs text-gray-500">
+                <p className="mb-2">No ATS 168 data found for this period.</p>
+                <button
+                  onClick={() => navigate("/app/vouchers/import/ats-168")}
+                  className="px-3 py-1.5 mb-3 bg-purple-600 hover:bg-purple-700 text-white text-xs rounded-lg inline-flex items-center gap-1"
+                >
+                  <Upload size={12} />
+                  Import ATS 168 File
+                </button>
+              </div>
+            )}
+            <MonthWiseSummary
+              columns={[
+                { key: "paid", label: "Amount Paid" },
+                { key: "deducted", label: "TDS Deducted" },
+                { key: "deposited", label: "TDS Deposited" },
+              ]}
+              entries={filteredAs26.map((r) => ({
+                date: r.transactionDate,
+                paid: r.amountPaid,
+                deducted: r.tdsDeducted,
+                deposited: r.tdsDeposited,
+              }))}
+            />
           </div>
         </div>
       </div>

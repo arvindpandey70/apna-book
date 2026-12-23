@@ -14,6 +14,7 @@ import {
   FileText,
 } from "lucide-react";
 import { useAppContext } from "../../../context/AppContext";
+import MonthWiseSummary from "../MonthWiseSummary";
 
 export interface GstReturnMetadata {
   gstin?: string;
@@ -80,6 +81,7 @@ export interface GstJsonScannerProps {
   isLoadingInitial?: boolean;
   onClearFile?: () => void;
   isSavedInDb?: boolean;
+  monthWise?: boolean;
 }
 
 // Normalizes date strings (YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY, ISO timestamps) to "YYYY-MM-DD"
@@ -438,6 +440,7 @@ export const GstJsonScanner: React.FC<GstJsonScannerProps> = ({
   isLoadingInitial = false,
   onClearFile,
   isSavedInDb = false,
+  monthWise = false,
 }) => {
   const { theme } = useAppContext();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1007,7 +1010,27 @@ export const GstJsonScanner: React.FC<GstJsonScannerProps> = ({
 
           {/* Table Container */}
           <div className="overflow-x-auto flex-1 max-h-[500px]">
-            {activeTab === "b2b" ? (
+            {monthWise ? (
+              <MonthWiseSummary
+                entries={
+                  activeTab === "b2b"
+                    ? filteredB2bInvoices.map((r) => ({
+                        date: r.idt,
+                        value: r.txval,
+                        igst: r.iamt,
+                        cgst: r.camt,
+                        sgst: r.samt,
+                      }))
+                    : filteredB2cSummaries.map((r) => ({
+                        date: parsedData.metadata.fp || parsedData.metadata.fil_dt,
+                        value: r.txval,
+                        igst: r.iamt,
+                        cgst: r.camt,
+                        sgst: r.samt,
+                      }))
+                }
+              />
+            ) : activeTab === "b2b" ? (
               /* ================== B2B TABLE ================== */
               filteredB2bInvoices.length === 0 ? (
                 <div className="flex flex-col items-center justify-center p-14 text-center text-gray-500">
@@ -1235,7 +1258,7 @@ export const GstJsonScanner: React.FC<GstJsonScannerProps> = ({
           </div>
 
           {/* Pagination Controls */}
-          {activeTotalRecords > 0 && (
+          {!monthWise && activeTotalRecords > 0 && (
             <div className="p-2.5 bg-gray-50 dark:bg-gray-900/70 border-t border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between text-xs text-gray-600 dark:text-gray-400 gap-2">
               <div className="flex items-center gap-2">
                 <span>Rows per page:</span>

@@ -21,6 +21,10 @@ import {
 } from "lucide-react";
 import { getReportData, type StoredReportData } from "../../services/reportImportService";
 import { isDateInRange } from "./gst-scanner/GstJsonScanner";
+import MonthWiseSummary, {
+  GST_MONTH_COLUMNS,
+  VALUE_TAX_COLUMNS,
+} from "./MonthWiseSummary";
 
 export interface BookPurchaseRecord {
   id: string;
@@ -28,6 +32,9 @@ export interface BookPurchaseRecord {
   invoiceNumber: string;
   value: number;
   tax: number;
+  igst?: number;
+  cgst?: number;
+  sgst?: number;
   total: number;
   partyName?: string;
   partyGSTIN?: string;
@@ -81,13 +88,15 @@ const BooksVs2aReport: React.FC = () => {
 
   // Filter States (default to current month)
   const [searchTerm, setSearchTerm] = useState("");
-  const [periodPreset, setPeriodPreset] = useState<string>(initialPeriod.preset);
-  const [fromDate, setFromDate] = useState<string>(initialPeriod.from);
-  const [toDate, setToDate] = useState<string>(initialPeriod.to);
+  const [periodPreset, setPeriodPreset] = useState<string>("all");
+  const [fromDate, setFromDate] = useState<string>("");
+  const [toDate, setToDate] = useState<string>("");
   const [selectedQuarter, setSelectedQuarter] = useState<string>("");
-  const [selectedMonth, setSelectedMonth] = useState<string>(initialPeriod.name);
+  const [selectedMonth, setSelectedMonth] = useState<string>("");
   const [isQuarterOpen, setIsQuarterOpen] = useState(false);
+  const [isMonthOpen, setIsMonthOpen] = useState(false);
   const quarterRef = useRef<HTMLDivElement>(null);
+  const monthRef = useRef<HTMLDivElement>(null);
   const [fyYear, setFyYear] = useState<number>(initialPeriod.fyStart);
 
   // Click outside and ESC key listener for Quarter dropdown
@@ -96,9 +105,18 @@ const BooksVs2aReport: React.FC = () => {
       if (quarterRef.current && !quarterRef.current.contains(e.target as Node)) {
         setIsQuarterOpen(false);
       }
+      if (monthRef.current && !monthRef.current.contains(e.target as Node)) {
+        setIsMonthOpen(false);
+      }
+      if (monthRef.current && !monthRef.current.contains(e.target as Node)) {
+        setIsMonthOpen(false);
+      }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsQuarterOpen(false);
+      if (e.key === "Escape") {
+        setIsQuarterOpen(false);
+        setIsMonthOpen(false);
+      }
     };
     document.addEventListener("mousedown", handleClickOutside);
     window.addEventListener("keydown", handleKeyDown);
@@ -164,6 +182,7 @@ const BooksVs2aReport: React.FC = () => {
     setFromDate(m.from);
     setToDate(m.to);
     setIsQuarterOpen(false);
+    setIsMonthOpen(false);
   };
 
   const handleFyYearChange = (newYear: number) => {
@@ -218,21 +237,6 @@ const BooksVs2aReport: React.FC = () => {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;
-  };
-
-  const formatDate = (dateStr: string | undefined | null): string => {
-    if (!dateStr) return "-";
-    try {
-      const d = new Date(dateStr);
-      if (isNaN(d.getTime())) return String(dateStr);
-      return d.toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-      });
-    } catch {
-      return String(dateStr);
-    }
   };
 
   const getPresetRange = (preset: string): { from: string; to: string } => {
@@ -332,6 +336,9 @@ const BooksVs2aReport: React.FC = () => {
               r.voucherNo || r.number || r.bill_no || r.referenceNo || "-",
             value: taxable,
             tax: tax,
+            igst,
+            cgst,
+            sgst,
             total: total,
             partyName: r.partyName || "",
             partyGSTIN: r.partyGSTIN || "",
@@ -369,7 +376,7 @@ const BooksVs2aReport: React.FC = () => {
   };
 
   // Merge Books data
-  const effectiveBooksRecords = useMemo(() => {
+  const effectiveBooksRecords = useMemo<BookPurchaseRecord[]>(() => {
     if (booksPurchases.length > 0) {
       return booksPurchases;
     }
@@ -566,7 +573,10 @@ const BooksVs2aReport: React.FC = () => {
             <div className="relative" ref={quarterRef}>
               <button
                 type="button"
-                onClick={() => setIsQuarterOpen((prev) => !prev)}
+                onClick={() => {
+                  setIsQuarterOpen((prev) => !prev);
+                  setIsMonthOpen(false);
+                }}
                 className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 ${
                   periodPreset.startsWith("quarter-")
                     ? "bg-blue-600 text-white shadow-xs"
@@ -652,6 +662,104 @@ const BooksVs2aReport: React.FC = () => {
               )}
             </div>
 
+            {/* Month Dropdown (Apr - Mar) */}
+            <div className="relative" ref={monthRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMonthOpen((prev) => !prev);
+                  setIsQuarterOpen(false);
+                }}
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 ${
+                  periodPreset.startsWith("month-") || selectedMonth
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : theme === "dark"
+                    ? "bg-gray-700 hover:bg-gray-600 text-gray-300"
+                    : "bg-gray-100 hover:bg-gray-200 text-gray-700"
+                }`}
+              >
+                <span>{selectedMonth ? `Month: ${selectedMonth}` : "Month"}</span>
+                <ChevronDown
+                  size={14}
+                  className={`transition-transform duration-200 ${
+                    isMonthOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {isMonthOpen && (
+                <div
+                  className={`absolute left-0 top-full mt-1.5 w-72 rounded-xl shadow-xl border p-2.5 z-50 ${
+                    theme === "dark"
+                      ? "bg-gray-800 border-gray-700 text-gray-200"
+                      : "bg-white border-gray-200 text-gray-800"
+                  }`}
+                >
+                  <div className="flex items-center justify-between px-1 py-1 mb-2 border-b border-gray-200 dark:border-gray-700 text-xs">
+                    <span className="font-semibold text-gray-600 dark:text-gray-300">
+                      Select Month (Apr – Mar)
+                    </span>
+                    <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 rounded-md">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleFyYearChange(fyYear - 1);
+                        }}
+                        className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded text-gray-500 hover:text-gray-900 dark:hover:text-white"
+                        title="Previous FY"
+                      >
+                        <ChevronLeft size={12} />
+                      </button>
+                      <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400">
+                        FY {fyYear}-{String(fyYear + 1).slice(2)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleFyYearChange(fyYear + 1);
+                        }}
+                        className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded text-gray-500 hover:text-gray-900 dark:hover:text-white"
+                        title="Next FY"
+                      >
+                        <ChevronRight size={12} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {monthsList.map((m) => {
+                      const isSelected = selectedMonth === m.name;
+                      return (
+                        <button
+                          key={m.name}
+                          type="button"
+                          onClick={() => handleSelectMonth(m.name)}
+                          className={`px-2 py-1.5 rounded-lg text-center transition-all ${
+                            isSelected
+                              ? "bg-blue-600 text-white shadow-xs font-bold"
+                              : theme === "dark"
+                              ? "bg-gray-700 hover:bg-gray-600 text-gray-200 font-medium"
+                              : "bg-gray-50 hover:bg-gray-100 text-gray-800 border border-gray-200/60 font-medium"
+                          }`}
+                        >
+                          <div className="text-xs">{m.name}</div>
+                          <div
+                            className={`text-[9px] ${
+                              isSelected ? "text-blue-100" : "text-gray-400"
+                            }`}
+                          >
+                            {m.year}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* FY Year Switcher */}
             <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-700 px-2 py-1 rounded-md">
               <button
@@ -716,33 +824,6 @@ const BooksVs2aReport: React.FC = () => {
               />
             </div>
           </div>
-        </div>
-
-        {/* Direct Month Bar (April to March) */}
-        <div
-          className={`pt-2.5 border-t flex flex-wrap items-center gap-1.5 ${
-            theme === "dark" ? "border-gray-700" : "border-gray-100"
-          }`}
-        >
-          {monthsList.map((m) => {
-            const isSelected = selectedMonth === m.name;
-            return (
-              <button
-                key={m.name}
-                type="button"
-                onClick={() => handleSelectMonth(m.name)}
-                className={`px-2.5 py-1 rounded-md text-xs transition-colors ${
-                  isSelected
-                    ? "bg-blue-600 text-white shadow-xs font-semibold"
-                    : theme === "dark"
-                    ? "bg-gray-700 hover:bg-gray-600 text-gray-300 font-medium"
-                    : "bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium"
-                }`}
-              >
-                {m.name}
-              </button>
-            );
-          })}
         </div>
       </div>
 
@@ -901,71 +982,21 @@ const BooksVs2aReport: React.FC = () => {
                 </p>
               </div>
             ) : (
-              <table className="w-full text-xs text-left">
-                <thead className="bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-300 border-b sticky top-0 z-10">
-                  <tr>
-                    <th className="px-3 py-2.5 font-semibold">Date</th>
-                    <th className="px-3 py-2.5 font-semibold">Invoice Number</th>
-                    <th className="px-3 py-2.5 font-semibold text-right">Value</th>
-                    <th className="px-3 py-2.5 font-semibold text-right">Tax</th>
-                    <th className="px-3 py-2.5 font-semibold text-right">Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                  {filteredBooksRecords.map((r, i) => (
-                    <tr
-                      key={r.id || i}
-                      className="hover:bg-blue-50/40 dark:hover:bg-gray-750 transition-colors"
-                    >
-                      <td className="px-3 py-2.5 text-gray-600 dark:text-gray-400 whitespace-nowrap font-medium">
-                        {formatDate(r.date)}
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <div className="font-semibold text-gray-900 dark:text-gray-100 font-mono">
-                          {r.invoiceNumber}
-                        </div>
-                        {r.partyName && (
-                          <div
-                            className="text-[11px] text-gray-500 dark:text-gray-400 truncate max-w-[180px]"
-                            title={r.partyName}
-                          >
-                            {r.partyName}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-medium text-gray-800 dark:text-gray-200 whitespace-nowrap">
-                        {formatCurrency(r.value)}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-medium text-blue-600 dark:text-blue-400 whitespace-nowrap">
-                        {formatCurrency(r.tax)}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-bold text-gray-900 dark:text-gray-100 whitespace-nowrap">
-                        {formatCurrency(r.total)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot className="bg-gray-50 dark:bg-gray-900/80 font-bold border-t border-gray-200 dark:border-gray-700">
-                  <tr>
-                    <td
-                      className="px-3 py-2.5 text-gray-900 dark:text-gray-100"
-                      colSpan={2}
-                    >
-                      Total ({filteredBooksRecords.length}{" "}
-                      {filteredBooksRecords.length === 1 ? "invoice" : "invoices"})
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-gray-900 dark:text-gray-100 whitespace-nowrap">
-                      {formatCurrency(totalBookValue)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-blue-600 dark:text-blue-400 whitespace-nowrap">
-                      {formatCurrency(totalBookTax)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-gray-900 dark:text-gray-100 whitespace-nowrap">
-                      {formatCurrency(totalBookTotal)}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
+              <MonthWiseSummary
+                columns={
+                  filteredBooksRecords.some((r) => r.igst !== undefined)
+                    ? GST_MONTH_COLUMNS
+                    : VALUE_TAX_COLUMNS
+                }
+                entries={filteredBooksRecords.map((r) => ({
+                  date: r.date,
+                  value: r.value,
+                  tax: r.tax,
+                  igst: r.igst,
+                  cgst: r.cgst,
+                  sgst: r.sgst,
+                }))}
+              />
             )}
           </div>
         </div>
@@ -1007,78 +1038,14 @@ const BooksVs2aReport: React.FC = () => {
                 </button>
               </div>
             ) : (
-              <table className="w-full text-xs text-left">
-                <thead className="bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-300 border-b sticky top-0 z-10">
-                  <tr>
-                    <th className="px-3 py-2.5 font-semibold">2A Inv No</th>
-                    <th className="px-3 py-2.5 font-semibold">Date</th>
-                    <th className="px-3 py-2.5 font-semibold text-right">2A Taxable</th>
-                    <th className="px-3 py-2.5 font-semibold text-right">2A Tax</th>
-                    <th className="px-3 py-2.5 font-semibold text-center">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                  {filteredGstr2aRows.map((r, i) => {
-                    const statusStr = String(
-                      r["Match Status"] || r.matchStatus || "Matched"
-                    ).toLowerCase();
-                    const isMatched =
-                      statusStr.includes("matched") && !statusStr.includes("mis");
-                    return (
-                      <tr
-                        key={i}
-                        className="hover:bg-teal-50/40 dark:hover:bg-gray-750 transition-colors"
-                      >
-                        <td className="px-3 py-2.5 font-semibold text-gray-900 dark:text-gray-100 font-mono">
-                          {r["2A Invoice No"] || r.twoAInvoiceNo || "-"}
-                        </td>
-                        <td className="px-3 py-2.5 text-gray-600 dark:text-gray-400 whitespace-nowrap">
-                          {formatDate(r["Invoice Date"] || r.invoiceDate)}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-medium text-gray-800 dark:text-gray-200 whitespace-nowrap">
-                          {formatCurrency(
-                            parseFloat(r["2A Taxable Value"] || r.twoATaxable || 0)
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-bold text-teal-600 dark:text-teal-400 whitespace-nowrap">
-                          {formatCurrency(
-                            parseFloat(r["2A Tax Amount"] || r.twoATax || 0)
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5 text-center">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              isMatched
-                                ? "bg-green-100 text-green-800 dark:bg-green-900/60 dark:text-green-300"
-                                : "bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300"
-                            }`}
-                          >
-                            {r["Match Status"] || r.matchStatus || "Matched"}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-                <tfoot className="bg-gray-50 dark:bg-gray-900/80 font-bold border-t border-gray-200 dark:border-gray-700">
-                  <tr>
-                    <td
-                      className="px-3 py-2.5 text-gray-900 dark:text-gray-100"
-                      colSpan={2}
-                    >
-                      Total ({filteredGstr2aRows.length}{" "}
-                      {filteredGstr2aRows.length === 1 ? "invoice" : "invoices"})
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-gray-900 dark:text-gray-100 whitespace-nowrap">
-                      {formatCurrency(total2aTaxable)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-teal-600 dark:text-teal-400 whitespace-nowrap">
-                      {formatCurrency(total2aTax)}
-                    </td>
-                    <td className="px-3 py-2.5 text-center text-gray-500">-</td>
-                  </tr>
-                </tfoot>
-              </table>
+              <MonthWiseSummary
+                columns={VALUE_TAX_COLUMNS}
+                entries={filteredGstr2aRows.map((r) => ({
+                  date: r["Invoice Date"] || r.invoiceDate,
+                  value: r["2A Taxable Value"] || r.twoATaxable,
+                  tax: r["2A Tax Amount"] || r.twoATax,
+                }))}
+              />
             )}
           </div>
         </div>

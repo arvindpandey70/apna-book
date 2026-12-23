@@ -51,7 +51,8 @@ router.get("/", async (req, res) => {
         svi.rate,
         svi.cgstRate,
         svi.sgstRate,
-        svi.igstRate
+        svi.igstRate,
+        DATE_FORMAT(sv.date, '%Y-%m') AS period
       FROM sales_voucher_items svi
       JOIN sales_vouchers sv ON sv.id = svi.voucherId
       WHERE sv.company_id = ?
@@ -65,12 +66,36 @@ router.get("/", async (req, res) => {
         : [company_id, owner_type, owner_id]
     );
 
+    const monthlyMap = {};
+    const addMonthly = (period, taxable, igst = 0, cgst = 0, sgst = 0) => {
+      if (!period) return;
+      const m = (monthlyMap[period] ||= {
+        period,
+        taxable_value: 0,
+        integrated_tax: 0,
+        central_tax: 0,
+        state_tax: 0,
+      });
+      m.taxable_value += taxable;
+      m.integrated_tax += igst;
+      m.central_tax += cgst;
+      m.state_tax += sgst;
+    };
+
     const a = aItems.reduce(
       (acc, i) => {
-        acc.taxable_value += Number(i.quantity) * Number(i.rate);
+        const taxable = Number(i.quantity) * Number(i.rate);
+        acc.taxable_value += taxable;
         acc.integrated_tax += Number(i.igstRate);
         acc.central_tax += Number(i.cgstRate);
         acc.state_tax += Number(i.sgstRate);
+        addMonthly(
+          i.period,
+          taxable,
+          Number(i.igstRate),
+          Number(i.cgstRate),
+          Number(i.sgstRate)
+        );
         return acc;
       },
       {
@@ -88,7 +113,7 @@ router.get("/", async (req, res) => {
     if (ledgerIds.zero.length) {
       const [zeroVouchers] = await db.query(
         `
-          SELECT id
+          SELECT id, DATE_FORMAT(date, '%Y-%m') AS period
           FROM sales_vouchers
           WHERE company_id = ?
             AND owner_type = ?
@@ -99,6 +124,9 @@ router.get("/", async (req, res) => {
         [company_id, owner_type, owner_id, ledgerIds.zero]
       );
 
+      const zeroPeriods = Object.fromEntries(
+        zeroVouchers.map((v) => [v.id, v.period])
+      );
       const voucherIds = zeroVouchers.map((v) => v.id);
       if (voucherIds.length) {
         const [bItems] = await db.query(
@@ -114,6 +142,7 @@ router.get("/", async (req, res) => {
         bItems.forEach((item) => {
           const val = Number(item.quantity) * Number(item.rate);
           b.total += val;
+          addMonthly(zeroPeriods[item.voucherId], val);
           byVoucherMap[item.voucherId] =
             (byVoucherMap[item.voucherId] || 0) + val;
         });
@@ -134,7 +163,7 @@ router.get("/", async (req, res) => {
 
       const [vouchers] = await db.query(
         `
-          SELECT id
+          SELECT id, DATE_FORMAT(date, '%Y-%m') AS period
           FROM sales_vouchers
           WHERE company_id = ?
             AND owner_type = ?
@@ -145,6 +174,7 @@ router.get("/", async (req, res) => {
         [company_id, owner_type, owner_id, ledgerIdArray]
       );
 
+      const periods = Object.fromEntries(vouchers.map((v) => [v.id, v.period]));
       const voucherIds = vouchers.map((v) => v.id);
       if (!voucherIds.length) return result;
 
@@ -161,6 +191,7 @@ router.get("/", async (req, res) => {
       items.forEach((it) => {
         const val = Number(it.quantity) * Number(it.rate);
         result.total += val;
+        addMonthly(periods[it.voucherId], val);
         byVoucherMap[it.voucherId] = (byVoucherMap[it.voucherId] || 0) + val;
       });
 
@@ -220,6 +251,9 @@ router.get("/", async (req, res) => {
       b,
       c,
       d,
+      monthly: Object.values(monthlyMap).sort((x, y) =>
+        x.period.localeCompare(y.period)
+      ),
     });
   } catch (error) {
     console.error("GSTR calculation error:", error);

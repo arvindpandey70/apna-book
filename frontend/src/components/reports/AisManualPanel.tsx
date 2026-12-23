@@ -5,6 +5,7 @@ import {
   deleteAisEntry,
   type AisManualEntry,
 } from "../../services/booksVsAisService";
+import MonthWiseSummary from "./MonthWiseSummary";
 
 interface AisManualPanelProps {
   companyId: string;
@@ -15,6 +16,7 @@ interface AisManualPanelProps {
   loading?: boolean;
   searchTerm?: string;
   onEntriesChanged: () => Promise<void> | void;
+  monthWise?: boolean;
 }
 
 const fmtMoney = (v: number) =>
@@ -43,6 +45,7 @@ const AisManualPanel: React.FC<AisManualPanelProps> = ({
   loading = false,
   searchTerm = "",
   onEntriesChanged,
+  monthWise = false,
 }) => {
   const [narration, setNarration] = useState("");
   const [amount, setAmount] = useState("");
@@ -202,6 +205,23 @@ const AisManualPanel: React.FC<AisManualPanelProps> = ({
 
       {/* Entries Table */}
       <div className="overflow-x-auto max-h-[450px] flex-1">
+        {monthWise ? (
+          loading ? (
+            <div className="px-3 py-8 text-center text-xs text-gray-500">
+              <span className="inline-flex items-center gap-2">
+                <Loader2 size={14} className="animate-spin" /> Loading AIS entries...
+              </span>
+            </div>
+          ) : (
+            <MonthWiseSummary
+              columns={[{ key: "amount", label: "Amount" }]}
+              entries={filteredEntries.map((e) => ({
+                date: e.createdAt,
+                amount: e.amount,
+              }))}
+            />
+          )
+        ) : (
         <table className="w-full text-xs">
           <thead className="bg-gray-100 dark:bg-gray-900 sticky top-0 z-10">
             <tr>
@@ -276,6 +296,7 @@ const AisManualPanel: React.FC<AisManualPanelProps> = ({
             </tfoot>
           )}
         </table>
+        )}
       </div>
     </div>
   );
