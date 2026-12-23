@@ -12,7 +12,6 @@ import {
   FileText,
   CheckCircle2,
   AlertTriangle,
-  Layers,
   Calendar,
   ChevronDown,
   ChevronLeft,
@@ -39,6 +38,7 @@ import {
   isDateInRange,
   isPeriodInRange,
 } from "./gst-scanner/GstJsonScanner";
+import MonthWiseSummary, { type MonthWiseEntry } from "./MonthWiseSummary";
 import { getReportData, type StoredReportData } from "../../services/reportImportService";
 
 interface Gstr3bSummary {
@@ -77,6 +77,7 @@ const Gstr1VsGstr3bReport: React.FC = () => {
   } | null>(null);
 
   const [gstr3bRows, setGstr3bRows] = useState<Gstr3bSummary[]>([]);
+  const [gstr3bMonthly, setGstr3bMonthly] = useState<MonthWiseEntry[]>([]);
   const [reportDataFallback, setReportDataFallback] = useState<StoredReportData | null>(null);
 
   // Loading & Error States
@@ -118,13 +119,15 @@ const Gstr1VsGstr3bReport: React.FC = () => {
 
   // Filters & Controls
   const [searchTerm, setSearchTerm] = useState<string>("");
-  const [periodPreset, setPeriodPreset] = useState<string>(initialPeriod.preset);
-  const [fromDate, setFromDate] = useState<string>(initialPeriod.from);
-  const [toDate, setToDate] = useState<string>(initialPeriod.to);
+  const [periodPreset, setPeriodPreset] = useState<string>("all");
+  const [fromDate, setFromDate] = useState<string>("");
+  const [toDate, setToDate] = useState<string>("");
   const [selectedQuarter, setSelectedQuarter] = useState<string>("");
-  const [selectedMonth, setSelectedMonth] = useState<string>(initialPeriod.name);
+  const [selectedMonth, setSelectedMonth] = useState<string>("");
   const [isQuarterOpen, setIsQuarterOpen] = useState(false);
+  const [isMonthOpen, setIsMonthOpen] = useState(false);
   const quarterRef = useRef<HTMLDivElement>(null);
+  const monthRef = useRef<HTMLDivElement>(null);
   const [fyYear, setFyYear] = useState<number>(initialPeriod.fyStart);
 
   const [selectedPeriod, setSelectedPeriod] = useState<string>("all");
@@ -156,10 +159,14 @@ const Gstr1VsGstr3bReport: React.FC = () => {
       ) {
         setIsQuarterOpen(false);
       }
+      if (monthRef.current && !monthRef.current.contains(e.target as Node)) {
+        setIsMonthOpen(false);
+      }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setIsQuarterOpen(false);
+        setIsMonthOpen(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -293,6 +300,7 @@ const Gstr1VsGstr3bReport: React.FC = () => {
     setFromDate(m.from);
     setToDate(m.to);
     setIsQuarterOpen(false);
+    setIsMonthOpen(false);
   };
 
   // Switch FY Year and recompute current active period range
@@ -355,10 +363,6 @@ const Gstr1VsGstr3bReport: React.FC = () => {
       setToDate(range.to);
     }
   };
-
-  // Pagination for GSTR-1 Invoices
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const [pageSize, setPageSize] = useState<number>(25);
 
   // Upload Modal State
   const [isUploadModalOpen, setIsUploadModalOpen] = useState<boolean>(false);
@@ -520,6 +524,15 @@ const Gstr1VsGstr3bReport: React.FC = () => {
         }
 
         setGstr3bRows(rows);
+        setGstr3bMonthly(
+          (Array.isArray(json?.monthly) ? json.monthly : []).map((m: any) => ({
+            date: m.period,
+            value: Number(m.taxable_value || 0),
+            igst: Number(m.integrated_tax || 0),
+            cgst: Number(m.central_tax || 0),
+            sgst: Number(m.state_tax || 0),
+          }))
+        );
       }
     } catch (err) {
       console.warn("GSTR-3B API fetch failed, checking fallback:", err);
@@ -533,11 +546,6 @@ const Gstr1VsGstr3bReport: React.FC = () => {
     const fallback = getReportData("gstr1-vs-gstr3b");
     setReportDataFallback(fallback);
   }, [loadGstr1Data, loadGstr3bData]);
-
-  // Reset page when search or period changes
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm, selectedPeriod, activeTab, fromDate, toDate]);
 
   // Filtered GSTR-1 B2B Invoices
   const filteredB2bInvoices = useMemo(() => {
@@ -585,18 +593,6 @@ const Gstr1VsGstr3bReport: React.FC = () => {
       );
     });
   }, [gstr1B2cSummaries, gstr1Metadata, fromDate, toDate, searchTerm]);
-
-  // Paginated Invoices
-  const paginatedInvoices = useMemo(() => {
-    if (pageSize >= 1000) return filteredB2bInvoices;
-    const startIndex = (currentPage - 1) * pageSize;
-    return filteredB2bInvoices.slice(startIndex, startIndex + pageSize);
-  }, [filteredB2bInvoices, currentPage, pageSize]);
-
-  const totalPages = useMemo(() => {
-    if (pageSize >= 1000) return 1;
-    return Math.max(1, Math.ceil(filteredB2bInvoices.length / pageSize));
-  }, [filteredB2bInvoices.length, pageSize]);
 
   // GSTR-1 Invoices Totals (Calculated from filtered rows)
   const gstr1Totals = useMemo(() => {
@@ -649,6 +645,24 @@ const Gstr1VsGstr3bReport: React.FC = () => {
       { txval: 0, igst: 0, cgst: 0, sgst: 0, tax: 0 }
     );
   }, [gstr3bRows, reportDataFallback]);
+
+  const gstr3bMonthEntries = useMemo<MonthWiseEntry[]>(() => {
+    if (gstr3bRows.length === 0) {
+      return (reportDataFallback?.rows || []).map((r) => ({
+        date: r["Return Period"] || r.returnPeriod,
+        value: r["GSTR3B Taxable Value"] || r.gstr3bTaxable,
+        igst: r["GSTR3B IGST"],
+        cgst: r["GSTR3B CGST"],
+        sgst: r["GSTR3B SGST"],
+      }));
+    }
+    const from = fromDate ? fromDate.slice(0, 7) : "";
+    const to = toDate ? toDate.slice(0, 7) : "";
+    return gstr3bMonthly.filter((m) => {
+      const p = String(m.date);
+      return (!from || p >= from) && (!to || p <= to);
+    });
+  }, [gstr3bRows, gstr3bMonthly, reportDataFallback, fromDate, toDate]);
 
   // Variances
   const varianceTaxable = gstr1Totals.txval - gstr3bTotals.txval;
@@ -944,6 +958,7 @@ const Gstr1VsGstr3bReport: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setIsQuarterOpen((prev) => !prev);
+                  setIsMonthOpen(false);
                 }}
                 className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 ${
                   periodPreset.startsWith("quarter-")
@@ -1042,6 +1057,104 @@ const Gstr1VsGstr3bReport: React.FC = () => {
               )}
             </div>
 
+            {/* Month Dropdown (Apr - Mar) */}
+            <div className="relative" ref={monthRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMonthOpen((prev) => !prev);
+                  setIsQuarterOpen(false);
+                }}
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 ${
+                  periodPreset.startsWith("month-") || selectedMonth
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : theme === "dark"
+                    ? "bg-gray-700 hover:bg-gray-600 text-gray-300"
+                    : "bg-gray-100 hover:bg-gray-200 text-gray-700"
+                }`}
+              >
+                <span>{selectedMonth ? `Month: ${selectedMonth}` : "Month"}</span>
+                <ChevronDown
+                  size={14}
+                  className={`transition-transform duration-200 ${
+                    isMonthOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {isMonthOpen && (
+                <div
+                  className={`absolute left-0 top-full mt-1.5 w-72 rounded-xl shadow-xl border p-2.5 z-50 ${
+                    theme === "dark"
+                      ? "bg-gray-800 border-gray-700 text-gray-200"
+                      : "bg-white border-gray-200 text-gray-800"
+                  }`}
+                >
+                  <div className="flex items-center justify-between px-1 py-1 mb-2 border-b border-gray-200 dark:border-gray-700 text-xs">
+                    <span className="font-semibold text-gray-600 dark:text-gray-300">
+                      Select Month (Apr – Mar)
+                    </span>
+                    <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 rounded-md">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleFyYearChange(fyYear - 1);
+                        }}
+                        className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded text-gray-500 hover:text-gray-900 dark:hover:text-white"
+                        title="Previous FY"
+                      >
+                        <ChevronLeft size={12} />
+                      </button>
+                      <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400">
+                        FY {fyYear}-{String(fyYear + 1).slice(2)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleFyYearChange(fyYear + 1);
+                        }}
+                        className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded text-gray-500 hover:text-gray-900 dark:hover:text-white"
+                        title="Next FY"
+                      >
+                        <ChevronRight size={12} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {monthsList.map((m) => {
+                      const isSelected = selectedMonth === m.name;
+                      return (
+                        <button
+                          key={m.name}
+                          type="button"
+                          onClick={() => handleSelectMonth(m.name)}
+                          className={`px-2 py-1.5 rounded-lg text-center transition-all ${
+                            isSelected
+                              ? "bg-blue-600 text-white shadow-xs font-bold"
+                              : theme === "dark"
+                              ? "bg-gray-700 hover:bg-gray-600 text-gray-200 font-medium"
+                              : "bg-gray-50 hover:bg-gray-100 text-gray-800 border border-gray-200/60 font-medium"
+                          }`}
+                        >
+                          <div className="text-xs">{m.name}</div>
+                          <div
+                            className={`text-[9px] ${
+                              isSelected ? "text-blue-100" : "text-gray-400"
+                            }`}
+                          >
+                            {m.year}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* FY Year Switcher */}
             <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-700 px-2 py-1 rounded-md">
               <button
@@ -1109,33 +1222,6 @@ const Gstr1VsGstr3bReport: React.FC = () => {
               />
             </div>
           </div>
-        </div>
-
-        {/* Direct Month Bar (April to March) */}
-        <div
-          className={`pt-2.5 border-t flex flex-wrap items-center gap-1.5 ${
-            theme === "dark" ? "border-gray-700" : "border-gray-100"
-          }`}
-        >
-          {monthsList.map((m) => {
-            const isSelected = selectedMonth === m.name;
-            return (
-              <button
-                key={m.name}
-                type="button"
-                onClick={() => handleSelectMonth(m.name)}
-                className={`px-2.5 py-1 rounded-md text-xs transition-colors ${
-                  isSelected
-                    ? "bg-blue-600 text-white shadow-xs font-semibold"
-                    : theme === "dark"
-                    ? "bg-gray-700 hover:bg-gray-600 text-gray-300 font-medium"
-                    : "bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium"
-                }`}
-              >
-                {m.name}
-              </button>
-            );
-          })}
         </div>
       </div>
 
@@ -1405,174 +1491,33 @@ const Gstr1VsGstr3bReport: React.FC = () => {
                     </p>
                   </div>
                 ) : (
-                  <table className="w-full text-xs text-left whitespace-nowrap">
-                    <thead className="bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-300 border-b border-gray-200 dark:border-gray-700 sticky top-0 z-10">
-                      <tr>
-                        <th className="px-2.5 py-2.5 font-semibold text-center w-10">#</th>
-                        <th className="px-3 py-2.5 font-semibold">Customer GSTIN (ctin)</th>
-                        <th className="px-3 py-2.5 font-semibold">Invoice No (inum)</th>
-                        <th className="px-3 py-2.5 font-semibold">Date (idt)</th>
-                        <th className="px-3 py-2.5 font-semibold text-right">Taxable Value (txval)</th>
-                        <th className="px-3 py-2.5 font-semibold text-right">CGST (camt)</th>
-                        <th className="px-3 py-2.5 font-semibold text-right">SGST (samt)</th>
-                        <th className="px-3 py-2.5 font-semibold text-right">IGST (iamt)</th>
-                        <th className="px-3 py-2.5 font-semibold text-right bg-blue-50/60 dark:bg-blue-950/40">
-                          Invoice Val (val)
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                      {paginatedInvoices.map((inv, idx) => {
-                        const globalIndex = (currentPage - 1) * pageSize + idx + 1;
-                        const invVal =
-                          inv.val !== null && inv.val !== undefined
-                            ? Number(inv.val)
-                            : Number(inv.txval || 0) + Number(inv.camt || 0) + Number(inv.samt || 0) + Number(inv.iamt || 0);
-
-                        return (
-                          <tr
-                            key={`${inv.ctin}-${inv.inum}-${idx}`}
-                            className="hover:bg-blue-50/40 dark:hover:bg-gray-750 transition-colors"
-                          >
-                            <td className="px-2.5 py-2 text-center text-gray-500 font-mono">
-                              {inv.sno || globalIndex}
-                            </td>
-                            <td className="px-3 py-2 font-mono font-semibold text-gray-900 dark:text-gray-100">
-                              {inv.ctin || "-"}
-                            </td>
-                            <td className="px-3 py-2 font-mono font-medium text-blue-600 dark:text-blue-400">
-                              {inv.inum || "-"}
-                            </td>
-                            <td className="px-3 py-2 text-gray-700 dark:text-gray-300">
-                              {formatDate(inv.idt)}
-                            </td>
-                            <td className="px-3 py-2 text-right font-medium text-gray-900 dark:text-gray-100">
-                              {formatCurrency(inv.txval)}
-                            </td>
-                            <td className="px-3 py-2 text-right text-gray-600 dark:text-gray-300">
-                              {formatCurrency(inv.camt)}
-                            </td>
-                            <td className="px-3 py-2 text-right text-gray-600 dark:text-gray-300">
-                              {formatCurrency(inv.samt)}
-                            </td>
-                            <td className="px-3 py-2 text-right text-gray-600 dark:text-gray-300">
-                              {formatCurrency(inv.iamt)}
-                            </td>
-                            <td className="px-3 py-2 text-right font-bold text-blue-700 dark:text-blue-400 bg-blue-50/40 dark:bg-blue-950/20">
-                              {formatCurrency(invVal)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                    {/* Sticky Table Footer with Column Totals */}
-                    <tfoot className="bg-gray-100 dark:bg-gray-900 font-bold border-t-2 border-gray-300 dark:border-gray-700 sticky bottom-0 z-10">
-                      <tr>
-                        <td colSpan={4} className="px-3 py-2.5 text-gray-800 dark:text-gray-200">
-                          Total ({filteredB2bInvoices.length} invoices)
-                        </td>
-                        <td className="px-3 py-2.5 text-right text-gray-900 dark:text-gray-100">
-                          {formatCurrency(gstr1Totals.txval)}
-                        </td>
-                        <td className="px-3 py-2.5 text-right text-gray-700 dark:text-gray-300">
-                          {formatCurrency(gstr1Totals.camt)}
-                        </td>
-                        <td className="px-3 py-2.5 text-right text-gray-700 dark:text-gray-300">
-                          {formatCurrency(gstr1Totals.samt)}
-                        </td>
-                        <td className="px-3 py-2.5 text-right text-gray-700 dark:text-gray-300">
-                          {formatCurrency(gstr1Totals.iamt)}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-extrabold text-blue-700 dark:text-blue-400 bg-blue-100/60 dark:bg-blue-950/60">
-                          {formatCurrency(gstr1Totals.val)}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
+                  <MonthWiseSummary
+                    entries={filteredB2bInvoices.map((r) => ({
+                      date: r.idt,
+                      value: r.txval,
+                      igst: r.iamt,
+                      cgst: r.camt,
+                      sgst: r.samt,
+                    }))}
+                  />
                 )}
               </div>
             ) : (
               /* B2C SUMMARIES TABLE */
               <div className="overflow-x-auto flex-1 min-h-[360px]">
-                <table className="w-full text-xs text-left whitespace-nowrap">
-                  <thead className="bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-300 border-b border-gray-200 dark:border-gray-700 sticky top-0 z-10">
-                    <tr>
-                      <th className="px-3 py-2.5 font-semibold">#</th>
-                      <th className="px-3 py-2.5 font-semibold">Place of Supply (pos)</th>
-                      <th className="px-3 py-2.5 font-semibold">Supply Type (sply_ty)</th>
-                      <th className="px-3 py-2.5 font-semibold">Type (typ)</th>
-                      <th className="px-3 py-2.5 font-semibold">Rate (rt)</th>
-                      <th className="px-3 py-2.5 font-semibold text-right">Taxable Value (txval)</th>
-                      <th className="px-3 py-2.5 font-semibold text-right">CGST (camt)</th>
-                      <th className="px-3 py-2.5 font-semibold text-right">SGST (samt)</th>
-                      <th className="px-3 py-2.5 font-semibold text-right">IGST (iamt)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                    {filteredB2cSummaries.map((b2c, idx) => (
-                      <tr key={idx} className="hover:bg-blue-50/40 dark:hover:bg-gray-750">
-                        <td className="px-3 py-2 text-gray-500 font-mono">{idx + 1}</td>
-                        <td className="px-3 py-2 font-mono font-medium">{b2c.pos}</td>
-                        <td className="px-3 py-2">{b2c.sply_ty}</td>
-                        <td className="px-3 py-2">{b2c.typ}</td>
-                        <td className="px-3 py-2">{b2c.rt}</td>
-                        <td className="px-3 py-2 text-right font-medium">{formatCurrency(b2c.txval)}</td>
-                        <td className="px-3 py-2 text-right">{formatCurrency(b2c.camt)}</td>
-                        <td className="px-3 py-2 text-right">{formatCurrency(b2c.samt)}</td>
-                        <td className="px-3 py-2 text-right">{formatCurrency(b2c.iamt)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <MonthWiseSummary
+                  entries={filteredB2cSummaries.map((r) => ({
+                    date: gstr1Metadata?.fp || gstr1Metadata?.fil_dt,
+                    value: r.txval,
+                    igst: r.iamt,
+                    cgst: r.camt,
+                    sgst: r.samt,
+                  }))}
+                />
               </div>
             )}
 
-            {/* Pagination Controls */}
-            {activeTab === "b2b" && filteredB2bInvoices.length > pageSize && (
-              <div className="p-3 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-850 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2 text-gray-500">
-                  <span>Rows per page:</span>
-                  <select
-                    value={pageSize}
-                    onChange={(e) => {
-                      setPageSize(Number(e.target.value));
-                      setCurrentPage(1);
-                    }}
-                    className={`px-2 py-1 rounded border text-xs ${
-                      theme === "dark"
-                        ? "bg-gray-900 border-gray-700 text-white"
-                        : "bg-white border-gray-300 text-gray-800"
-                    }`}
-                  >
-                    <option value={10}>10</option>
-                    <option value={25}>25</option>
-                    <option value={50}>50</option>
-                    <option value={100}>100</option>
-                    <option value={10000}>All ({filteredB2bInvoices.length})</option>
-                  </select>
-                </div>
 
-                <div className="flex items-center gap-2">
-                  <span className="text-gray-500">
-                    Page {currentPage} of {totalPages}
-                  </span>
-                  <button
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    disabled={currentPage === 1}
-                    className="p-1 rounded border disabled:opacity-40 hover:bg-gray-200 dark:hover:bg-gray-700"
-                  >
-                    <ChevronLeft size={16} />
-                  </button>
-                  <button
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    disabled={currentPage === totalPages}
-                    className="p-1 rounded border disabled:opacity-40 hover:bg-gray-200 dark:hover:bg-gray-700"
-                  >
-                    <ChevronRight size={16} />
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         )}
 
@@ -1596,89 +1541,7 @@ const Gstr1VsGstr3bReport: React.FC = () => {
             </div>
 
             <div className="overflow-x-auto flex-1 min-h-[360px]">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-gray-100 dark:bg-gray-900 text-gray-700 dark:text-gray-300 border-b border-gray-200 dark:border-gray-700 sticky top-0 z-10">
-                  <tr>
-                    <th className="px-3 py-2.5 font-semibold">Return Section / Supply Nature</th>
-                    <th className="px-3 py-2.5 font-semibold text-right">Taxable Value</th>
-                    <th className="px-3 py-2.5 font-semibold text-right">IGST</th>
-                    <th className="px-3 py-2.5 font-semibold text-right">CGST</th>
-                    <th className="px-3 py-2.5 font-semibold text-right">SGST</th>
-                    <th className="px-3 py-2.5 font-semibold text-right bg-indigo-50/60 dark:bg-indigo-950/40">Total Tax</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                  {gstr3bRows.length === 0 ? (
-                    reportDataFallback?.rows && reportDataFallback.rows.length > 0 ? (
-                      reportDataFallback.rows.map((r, i) => (
-                        <tr key={i} className="hover:bg-indigo-50/40 dark:hover:bg-gray-750">
-                          <td className="px-3 py-2.5 font-medium">{r["Return Period"] || r.returnPeriod || "3.1(a) Outward Taxable"}</td>
-                          <td className="px-3 py-2.5 text-right font-medium text-indigo-600 dark:text-indigo-400">
-                            {formatCurrency(r["GSTR3B Taxable Value"] || r.gstr3bTaxable)}
-                          </td>
-                          <td className="px-3 py-2.5 text-right">{formatCurrency(r["GSTR3B IGST"])}</td>
-                          <td className="px-3 py-2.5 text-right">{formatCurrency(r["GSTR3B CGST"])}</td>
-                          <td className="px-3 py-2.5 text-right">{formatCurrency(r["GSTR3B SGST"])}</td>
-                          <td className="px-3 py-2.5 text-right font-bold text-indigo-700 dark:text-indigo-400 bg-indigo-50/40 dark:bg-indigo-950/20">
-                            {formatCurrency(
-                              (parseFloat(r["GSTR3B IGST"] || 0) || 0) +
-                                (parseFloat(r["GSTR3B CGST"] || 0) || 0) +
-                                (parseFloat(r["GSTR3B SGST"] || 0) || 0)
-                            )}
-                          </td>
-                        </tr>
-                      ))
-                    ) : (
-                      <tr>
-                        <td colSpan={6} className="px-4 py-16 text-center text-gray-500">
-                          <Layers className="mx-auto mb-2 text-gray-400" size={32} />
-                          No filed GSTR-3B records found in system.
-                        </td>
-                      </tr>
-                    )
-                  ) : (
-                    gstr3bRows.map((r, i) => (
-                      <tr key={i} className="hover:bg-indigo-50/40 dark:hover:bg-gray-750">
-                        <td className="px-3 py-2.5 font-medium text-gray-900 dark:text-gray-100">
-                          {r.section}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-semibold text-indigo-600 dark:text-indigo-400">
-                          {formatCurrency(r.taxableValue)}
-                        </td>
-                        <td className="px-3 py-2.5 text-right">{formatCurrency(r.igst)}</td>
-                        <td className="px-3 py-2.5 text-right">{formatCurrency(r.cgst)}</td>
-                        <td className="px-3 py-2.5 text-right">{formatCurrency(r.sgst)}</td>
-                        <td className="px-3 py-2.5 text-right font-bold text-indigo-700 dark:text-indigo-400 bg-indigo-50/40 dark:bg-indigo-950/20">
-                          {formatCurrency(r.totalTax)}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-                {/* GSTR-3B Footer */}
-                <tfoot className="bg-gray-100 dark:bg-gray-900 font-bold border-t-2 border-gray-300 dark:border-gray-700 sticky bottom-0 z-10">
-                  <tr>
-                    <td className="px-3 py-2.5 text-gray-800 dark:text-gray-200">
-                      Total GSTR-3B Outward
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-gray-900 dark:text-gray-100">
-                      {formatCurrency(gstr3bTotals.txval)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-gray-700 dark:text-gray-300">
-                      {formatCurrency(gstr3bTotals.igst)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-gray-700 dark:text-gray-300">
-                      {formatCurrency(gstr3bTotals.cgst)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-gray-700 dark:text-gray-300">
-                      {formatCurrency(gstr3bTotals.sgst)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-extrabold text-indigo-700 dark:text-indigo-400 bg-indigo-100/60 dark:bg-indigo-950/60">
-                      {formatCurrency(gstr3bTotals.tax)}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
+              <MonthWiseSummary entries={gstr3bMonthEntries} />
             </div>
 
             {/* Reconciliation Variance Summary Box */}

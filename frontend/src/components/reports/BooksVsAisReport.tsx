@@ -15,6 +15,7 @@ import {
   Upload,
 } from "lucide-react";
 import AisManualPanel from "./AisManualPanel";
+import MonthWiseSummary from "./MonthWiseSummary";
 import {
   fetchAisEntries,
   AIS_UPDATED_EVENT,
@@ -57,16 +58,6 @@ const fmtMoney = (v: number) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
-
-const fmtDate = (d?: string | null) => {
-  if (!d) return "—";
-  const ymd = toLocalYmd(d);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
-    const [y, m, day] = ymd.split("-");
-    return `${day}/${m}/${y}`;
-  }
-  return String(d);
-};
 
 const RETURN_URL = encodeURIComponent("/app/reports/books-vs-ais");
 
@@ -558,11 +549,6 @@ const BooksVsAisReport: React.FC = () => {
     return periodAndSearchFiltered.filter((r) => r.voucherType === activeVoucherTab);
   }, [periodAndSearchFiltered, activeVoucherTab]);
 
-  const displayedTotalTaxable = useMemo(
-    () => displayedBooksVouchers.reduce((s, r) => s + r.taxableAmount, 0),
-    [displayedBooksVouchers]
-  );
-
   const displayedTotalAmount = useMemo(
     () => displayedBooksVouchers.reduce((s, r) => s + r.totalAmount, 0),
     [displayedBooksVouchers]
@@ -615,27 +601,6 @@ const BooksVsAisReport: React.FC = () => {
 
   const cardBg = isDark ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200";
   const pageBg = isDark ? "bg-gray-900 text-gray-100" : "bg-gray-50 text-gray-800";
-
-  const badgeClass = (type: VoucherKind) => {
-    if (type === "sales") {
-      return isDark
-        ? "bg-emerald-950/60 text-emerald-300 border border-emerald-800/60"
-        : "bg-emerald-50 text-emerald-700 border border-emerald-200";
-    }
-    if (type === "purchase") {
-      return isDark
-        ? "bg-blue-950/60 text-blue-300 border border-blue-800/60"
-        : "bg-blue-50 text-blue-700 border border-blue-200";
-    }
-    if (type === "receipt") {
-      return isDark
-        ? "bg-purple-950/60 text-purple-300 border border-purple-800/60"
-        : "bg-purple-50 text-purple-700 border border-purple-200";
-    }
-    return isDark
-      ? "bg-amber-950/60 text-amber-300 border border-amber-800/60"
-      : "bg-amber-50 text-amber-700 border border-amber-200";
-  };
 
   return (
     <div className={`pt-[56px] p-4 md:p-6 min-h-screen ${pageBg}`}>
@@ -960,105 +925,28 @@ const BooksVsAisReport: React.FC = () => {
           </div>
 
           <div className="overflow-x-auto max-h-[520px] flex-1">
-            <table className="w-full text-xs whitespace-nowrap">
-              <thead className="bg-gray-100 dark:bg-gray-900 sticky top-0 z-10">
-                <tr>
-                  <th className="px-2.5 py-2 text-left">Date</th>
-                  <th className="px-2.5 py-2 text-left">Type</th>
-                  <th className="px-2.5 py-2 text-left">Voucher No</th>
-                  <th className="px-2.5 py-2 text-left">Party / Ledger</th>
-                  <th className="px-2.5 py-2 text-right">Amount</th>
-                  <th className="px-2.5 py-2 text-center">Open</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                {loadingBooks ? (
-                  <tr>
-                    <td colSpan={6} className="px-3 py-10 text-center text-gray-500">
-                      <span className="inline-flex items-center gap-2">
-                        <Loader2 size={15} className="animate-spin" />
-                        Loading Sales, Purchase & Receipt vouchers...
-                      </span>
-                    </td>
-                  </tr>
-                ) : displayedBooksVouchers.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-3 py-10 text-center text-gray-500 whitespace-normal">
-                      No {activeVoucherTab === "all" ? "Sales, Purchase, Receipt, or Indirect Income" : activeVoucherTab.replace("-", " ")} entries found for the selected filter.
-                    </td>
-                  </tr>
-                ) : (
-                  displayedBooksVouchers.map((v) => (
-                    <tr
-                      key={v.key}
-                      onClick={() => navigate(v.editPath)}
-                      className="cursor-pointer hover:bg-blue-50/50 dark:hover:bg-gray-700/50 transition-colors"
-                    >
-                      <td className="px-2.5 py-2">{fmtDate(v.date)}</td>
-                      <td className="px-2.5 py-2">
-                        <span
-                          className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase ${badgeClass(
-                            v.voucherType
-                          )}`}
-                        >
-                          {v.badgeLabel || v.voucherType}
-                        </span>
-                      </td>
-                      <td className="px-2.5 py-2 font-mono font-semibold text-blue-600 dark:text-blue-400">
-                        {v.voucherNumber}
-                      </td>
-                      <td className="px-2.5 py-2 max-w-[200px] truncate" title={v.partyName}>
-                        <div className="font-medium truncate">{v.partyName}</div>
-                        {v.subInfo && (
-                          <div className="text-[10px] text-gray-400 truncate" title={v.subInfo}>
-                            {v.subInfo}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-2.5 py-2 text-right font-semibold">
-                        <div>{fmtMoney(v.totalAmount)}</div>
-                        {v.taxAmount > 0 && (
-                          <div className="text-[10px] font-normal text-gray-400">
-                            Tax: {fmtMoney(v.taxAmount)}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-2.5 py-2 text-center">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            navigate(v.editPath);
-                          }}
-                          title={`Open ${v.voucherType} voucher ${v.voucherNumber}`}
-                          className="p-1 rounded text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/40 inline-flex items-center"
-                        >
-                          <ExternalLink size={13} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-              {displayedBooksVouchers.length > 0 && (
-                <tfoot className="bg-gray-100 dark:bg-gray-900 sticky bottom-0 font-semibold border-t border-gray-300 dark:border-gray-700">
-                  <tr>
-                    <td colSpan={4} className="px-2.5 py-2 text-right">
-                      Total ({displayedBooksVouchers.length} vouchers)
-                      {displayedTotalTaxable !== displayedTotalAmount && (
-                        <span className="ml-2 text-[10px] font-normal text-gray-500">
-                          (Base: {fmtMoney(displayedTotalTaxable)})
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-2.5 py-2 text-right text-blue-600 dark:text-blue-400">
-                      {fmtMoney(displayedTotalAmount)}
-                    </td>
-                    <td />
-                  </tr>
-                </tfoot>
-              )}
-            </table>
+            {loadingBooks ? (
+              <div className="px-3 py-10 text-center text-gray-500 text-xs">
+                <span className="inline-flex items-center gap-2">
+                  <Loader2 size={15} className="animate-spin" />
+                  Loading Sales, Purchase & Receipt vouchers...
+                </span>
+              </div>
+            ) : (
+              <MonthWiseSummary
+                columns={[
+                  { key: "taxable", label: "Taxable" },
+                  { key: "tax", label: "Tax" },
+                  { key: "amount", label: "Amount" },
+                ]}
+                entries={displayedBooksVouchers.map((v) => ({
+                  date: v.date,
+                  taxable: v.taxableAmount,
+                  tax: v.taxAmount,
+                  amount: v.totalAmount,
+                }))}
+              />
+            )}
           </div>
         </div>
 
@@ -1085,6 +973,7 @@ const BooksVsAisReport: React.FC = () => {
             loading={loadingAis}
             searchTerm={searchTerm}
             onEntriesChanged={loadAisEntries}
+            monthWise
           />
         </div>
       </div>
