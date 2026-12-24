@@ -1790,42 +1790,6 @@ const SalesVoucher: React.FC = () => {
     return partyLedgers.find((l) => String(l.id) === String(formData.partyId));
   }, [partyLedgers, formData.partyId]);
 
-  const getPartyGroupInfo = useCallback((ledger: any) => {
-    if (!ledger) return null;
-    const groupName = String(
-      ledger.groupName || ledger.group_name || (ledger.group && ledger.group.name) || ""
-    ).trim();
-    const gn = groupName.toLowerCase();
-    const balanceType = String(
-      ledger.balanceType || ledger.balance_type || ""
-    ).toLowerCase();
-    const groupNature = String(
-      ledger.groupNature || ledger.group_nature || (ledger.group && ledger.group.nature) || ""
-    ).toLowerCase();
-
-    let drcr: "Dr" | "Cr" | "" = "";
-    if (gn.includes("debtor")) {
-      drcr = "Dr";
-    } else if (gn.includes("creditor")) {
-      drcr = "Cr";
-    } else if (balanceType === "debit" || balanceType === "dr") {
-      drcr = "Dr";
-    } else if (balanceType === "credit" || balanceType === "cr") {
-      drcr = "Cr";
-    } else if (groupNature === "assets" || groupNature === "expenses") {
-      drcr = "Dr";
-    } else if (groupNature === "liabilities" || groupNature === "income") {
-      drcr = "Cr";
-    }
-
-    if (!groupName && !drcr) return null;
-    return { groupName, drcr };
-  }, []);
-
-  const selectedPartyGroupInfo = useMemo(() => {
-    return getPartyGroupInfo(selectedPartyObj);
-  }, [selectedPartyObj, getPartyGroupInfo]);
-
   // Sync partySearchTerm when formData.partyId changes externally (draft/edit/clear)
   useEffect(() => {
     if (selectedPartyObj) {
@@ -3731,22 +3695,6 @@ const SalesVoucher: React.FC = () => {
                             : "text-gray-900 placeholder:text-gray-400"
                         }`}
                       />
-                      {selectedPartyObj && selectedPartyGroupInfo?.drcr && (
-                        <span
-                          title={selectedPartyGroupInfo.groupName || undefined}
-                          className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide ${
-                            selectedPartyGroupInfo.drcr === "Dr"
-                              ? theme === "dark"
-                                ? "bg-emerald-900/60 text-emerald-300 border border-emerald-700/60"
-                                : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              : theme === "dark"
-                              ? "bg-amber-900/60 text-amber-300 border border-amber-700/60"
-                              : "bg-amber-50 text-amber-700 border border-amber-200"
-                          }`}
-                        >
-                          {selectedPartyGroupInfo.drcr}
-                        </span>
-                      )}
                       <div className="shrink-0 flex items-center gap-0.5 text-gray-400">
                         {partySearchTerm && (
                           <button
@@ -3831,29 +3779,11 @@ const SalesVoucher: React.FC = () => {
                                   <span className="font-medium">
                                     {ledger.name}
                                   </span>
-                                  {groupName && (() => {
-                                    const info = getPartyGroupInfo(ledger);
-                                    return (
-                                      <span className="text-[11px] opacity-70 flex items-center gap-1.5">
-                                        <span>{groupName}</span>
-                                        {info?.drcr && (
-                                          <span
-                                            className={`px-1 py-0.2 rounded text-[10px] font-bold ${
-                                              info.drcr === "Dr"
-                                                ? theme === "dark"
-                                                  ? "bg-emerald-900/60 text-emerald-300"
-                                                  : "bg-emerald-100 text-emerald-700"
-                                                : theme === "dark"
-                                                ? "bg-amber-900/60 text-amber-300"
-                                                : "bg-amber-100 text-amber-700"
-                                            }`}
-                                          >
-                                            {info.drcr}
-                                          </span>
-                                        )}
-                                      </span>
-                                    );
-                                  })()}
+                                  {groupName && (
+                                    <span className="text-[11px] opacity-70">
+                                      {groupName}
+                                    </span>
+                                  )}
                                 </div>
                                 {isSelected && (
                                   <span className="text-xs bg-blue-600 text-white px-2 py-0.5 rounded-full font-medium">
