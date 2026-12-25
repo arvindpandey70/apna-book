@@ -20,6 +20,10 @@ import {
   Check,
 } from "lucide-react";
 import { getReportData, type StoredReportData } from "../../services/reportImportService";
+import {
+  fetchLatestGstr2aFromDatabase,
+  type ParsedGstr2aData,
+} from "../../services/gstr2aImportService";
 import { isDateInRange } from "./gst-scanner/GstJsonScanner";
 import MonthWiseSummary, {
   GST_MONTH_COLUMNS,
@@ -281,11 +285,26 @@ const BooksVs2aReport: React.FC = () => {
     return { from: "", to: "" };
   };
 
-  // Load imported GSTR-2A comparison data
+  // Load imported GSTR-2A comparison data (from DB gstr2a_* tables, with local fallback)
+  const [dbGstr2aData, setDbGstr2aData] = useState<ParsedGstr2aData | null>(null);
+
+  const fetchGstr2aFromDb = useCallback(async () => {
+    const companyId =
+      activeCompanyId || companyInfo?.id || localStorage.getItem("company_id");
+    if (!companyId) return;
+    try {
+      const latest = await fetchLatestGstr2aFromDatabase(companyId);
+      setDbGstr2aData(latest);
+    } catch (err) {
+      console.error("Error fetching persisted GSTR-2A:", err);
+    }
+  }, [activeCompanyId, companyInfo]);
+
   useEffect(() => {
     const data = getReportData("books-vs-2a");
     setReportData(data);
-  }, []);
+    fetchGstr2aFromDb();
+  }, [fetchGstr2aFromDb]);
 
   // Fetch actual Books Purchase records from backend API
   const fetchBooksPurchases = useCallback(
@@ -444,8 +463,41 @@ const BooksVs2aReport: React.FC = () => {
     [filteredBooksRecords]
   );
 
-  // GSTR-2A rows
-  const gstr2aRows = reportData?.rows || [];
+  // GSTR-2A rows (prefer DB gstr2a_* tables, fallback to local reportData)
+  const gstr2aRows = useMemo(() => {
+    if (dbGstr2aData) {
+      const b2b = (dbGstr2aData.b2bInvoices || []).map((r) => {
+        const tax = (r.camt || 0) + (r.samt || 0) + (r.iamt || 0) + (r.csamt || 0);
+        return {
+          "Supplier GSTIN": r.ctin,
+          "Supplier Name": r.trdnm,
+          "2A Invoice No": r.inum,
+          "Invoice Date": r.idt,
+          "2A Taxable Value": r.txval,
+          "2A Tax Amount": tax,
+          igst: r.iamt || 0,
+          cgst: r.camt || 0,
+          sgst: r.samt || 0,
+        };
+      });
+      const cdnr = (dbGstr2aData.cdnrNotes || []).map((r) => {
+        const tax = (r.camt || 0) + (r.samt || 0) + (r.iamt || 0) + (r.csamt || 0);
+        return {
+          "Supplier GSTIN": r.ctin,
+          "Supplier Name": r.trdnm,
+          "2A Invoice No": r.ntnum,
+          "Invoice Date": r.dt,
+          "2A Taxable Value": r.txval,
+          "2A Tax Amount": tax,
+          igst: r.iamt || 0,
+          cgst: r.camt || 0,
+          sgst: r.samt || 0,
+        };
+      });
+      return [...b2b, ...cdnr];
+    }
+    return reportData?.rows || [];
+  }, [dbGstr2aData, reportData]);
 
   const filteredGstr2aRows = useMemo(() => {
     let list = gstr2aRows;
@@ -522,8 +574,11 @@ const BooksVs2aReport: React.FC = () => {
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => fetchBooksPurchases(fromDate, toDate)}
-            title="Refresh Books Data"
+            onClick={() => {
+              fetchBooksPurchases(fromDate, toDate);
+              fetchGstr2aFromDb();
+            }}
+            title="Refresh Books & GSTR-2A Data"
             className={`p-2 rounded-lg border transition-colors flex items-center gap-1.5 text-sm ${
               theme === "dark"
                 ? "bg-gray-800 hover:bg-gray-700 text-gray-200 border-gray-700"
@@ -534,7 +589,7 @@ const BooksVs2aReport: React.FC = () => {
             <span className="hidden sm:inline">Refresh</span>
           </button>
           <button
-            onClick={() => navigate("/app/vouchers/import?type=books-vs-2a")}
+            onClick={() => navigate("/app/vouchers/import/books-vs-2a")}
             className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium rounded-lg shadow-sm transition-colors flex items-center gap-2"
           >
             <Upload size={16} />
@@ -1030,7 +1085,7 @@ const BooksVs2aReport: React.FC = () => {
                   Import your supplier-filed GSTR-2A statement spreadsheet to match with accounting books
                 </p>
                 <button
-                  onClick={() => navigate("/app/vouchers/import?type=books-vs-2a")}
+                  onClick={() => navigate("/app/vouchers/import/books-vs-2a")}
                   className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded text-xs font-medium inline-flex items-center gap-1.5"
                 >
                   <Upload size={14} />
@@ -1039,11 +1094,18 @@ const BooksVs2aReport: React.FC = () => {
               </div>
             ) : (
               <MonthWiseSummary
-                columns={VALUE_TAX_COLUMNS}
+                columns={
+                  filteredGstr2aRows.some((r) => r.igst !== undefined)
+                    ? GST_MONTH_COLUMNS
+                    : VALUE_TAX_COLUMNS
+                }
                 entries={filteredGstr2aRows.map((r) => ({
                   date: r["Invoice Date"] || r.invoiceDate,
                   value: r["2A Taxable Value"] || r.twoATaxable,
                   tax: r["2A Tax Amount"] || r.twoATax,
+                  igst: r.igst,
+                  cgst: r.cgst,
+                  sgst: r.sgst,
                 }))}
               />
             )}
