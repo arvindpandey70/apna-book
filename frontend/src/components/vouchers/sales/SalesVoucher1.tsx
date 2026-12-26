@@ -1790,42 +1790,6 @@ const SalesVoucher: React.FC = () => {
     return partyLedgers.find((l) => String(l.id) === String(formData.partyId));
   }, [partyLedgers, formData.partyId]);
 
-  const getPartyGroupInfo = useCallback((ledger: any) => {
-    if (!ledger) return null;
-    const groupName = String(
-      ledger.groupName || ledger.group_name || (ledger.group && ledger.group.name) || ""
-    ).trim();
-    const gn = groupName.toLowerCase();
-    const balanceType = String(
-      ledger.balanceType || ledger.balance_type || ""
-    ).toLowerCase();
-    const groupNature = String(
-      ledger.groupNature || ledger.group_nature || (ledger.group && ledger.group.nature) || ""
-    ).toLowerCase();
-
-    let drcr: "Dr" | "Cr" | "" = "";
-    if (gn.includes("debtor")) {
-      drcr = "Dr";
-    } else if (gn.includes("creditor")) {
-      drcr = "Cr";
-    } else if (balanceType === "debit" || balanceType === "dr") {
-      drcr = "Dr";
-    } else if (balanceType === "credit" || balanceType === "cr") {
-      drcr = "Cr";
-    } else if (groupNature === "assets" || groupNature === "expenses") {
-      drcr = "Dr";
-    } else if (groupNature === "liabilities" || groupNature === "income") {
-      drcr = "Cr";
-    }
-
-    if (!groupName && !drcr) return null;
-    return { groupName, drcr };
-  }, []);
-
-  const selectedPartyGroupInfo = useMemo(() => {
-    return getPartyGroupInfo(selectedPartyObj);
-  }, [selectedPartyObj, getPartyGroupInfo]);
-
   // Sync partySearchTerm when formData.partyId changes externally (draft/edit/clear)
   useEffect(() => {
     if (selectedPartyObj) {
@@ -3095,11 +3059,22 @@ const SalesVoucher: React.FC = () => {
       }
     });
 
+    // Selected party is the implicit Dr side unless it is already entered in the table
+    const partyInEntries = formData.entries.some(
+      (e) => formData.partyId && String(e.ledgerId) === String(formData.partyId)
+    );
+    const partyDebitAmount =
+      formData.partyId && !partyInEntries
+        ? Math.max(creditTotal - debitTotal, 0)
+        : 0;
+    debitTotal += partyDebitAmount;
+
     const total = creditTotal - discountTotal;
 
     return {
       debitTotal,
       creditTotal,
+      partyDebitAmount,
       total: total > 0 ? total : creditTotal,
       subtotal,
       cgstTotal,
@@ -3107,7 +3082,7 @@ const SalesVoucher: React.FC = () => {
       igstTotal,
       discountTotal,
     };
-  }, [formData.mode, formData.entries, formData.discountPercent, formData.discountAmount, safeLedgers]);
+  }, [formData.mode, formData.entries, formData.partyId, formData.discountPercent, formData.discountAmount, safeLedgers]);
 
   const salesLedgerOptions = useMemo(
     () =>
@@ -3147,17 +3122,33 @@ const SalesVoucher: React.FC = () => {
 
     // Extract partyId from first ledger entry when in accounting mode
     let finalPartyId = formData.partyId;
+    let finalEntries = formData.entries;
     if (formData.mode === "accounting-invoice" && formData.entries.length > 0) {
-      // Use first debit entry's ledgerId as partyId, or first entry if no debit found
-      const firstDebitEntry = formData.entries.find(
-        (e) => e.type === "debit" && e.ledgerId
-      );
-      finalPartyId =
-        firstDebitEntry?.ledgerId || formData.entries[0]?.ledgerId || "";
+      if (formData.partyId) {
+        const partyDebitAmount = Number((totals as any).partyDebitAmount || 0);
+        if (partyDebitAmount > 0) {
+          finalEntries = [
+            ...formData.entries,
+            {
+              id: `party-${Date.now()}`,
+              ledgerId: formData.partyId,
+              amount: partyDebitAmount,
+              type: "debit",
+            } as any,
+          ];
+        }
+      } else {
+        // Use first debit entry's ledgerId as partyId, or first entry if no debit found
+        const firstDebitEntry = formData.entries.find(
+          (e) => e.type === "debit" && e.ledgerId
+        );
+        finalPartyId =
+          firstDebitEntry?.ledgerId || formData.entries[0]?.ledgerId || "";
+      }
     }
 
     // Ensure entries have CGST, SGST, IGST rates properly formatted
-    const entriesWithGST = formData.entries.map((entry) => ({
+    const entriesWithGST = finalEntries.map((entry) => ({
       ...entry,
       // Ensure GST rates are numbers and properly set
       cgstRate: Number(entry.cgstRate || 0),
@@ -3695,7 +3686,7 @@ const SalesVoucher: React.FC = () => {
                       className="block text-sm font-semibold mb-1.5 opacity-80"
                       htmlFor="partyId"
                     >
-                      Party Name
+                      Party / Supplier Name (Dr)
                     </label>
                     <div
                       className={`w-full rounded border outline-none transition-colors flex items-center gap-1 pr-1.5 ${
@@ -3731,22 +3722,6 @@ const SalesVoucher: React.FC = () => {
                             : "text-gray-900 placeholder:text-gray-400"
                         }`}
                       />
-                      {selectedPartyObj && selectedPartyGroupInfo?.drcr && (
-                        <span
-                          title={selectedPartyGroupInfo.groupName || undefined}
-                          className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide ${
-                            selectedPartyGroupInfo.drcr === "Dr"
-                              ? theme === "dark"
-                                ? "bg-emerald-900/60 text-emerald-300 border border-emerald-700/60"
-                                : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              : theme === "dark"
-                              ? "bg-amber-900/60 text-amber-300 border border-amber-700/60"
-                              : "bg-amber-50 text-amber-700 border border-amber-200"
-                          }`}
-                        >
-                          {selectedPartyGroupInfo.drcr}
-                        </span>
-                      )}
                       <div className="shrink-0 flex items-center gap-0.5 text-gray-400">
                         {partySearchTerm && (
                           <button
@@ -3831,29 +3806,11 @@ const SalesVoucher: React.FC = () => {
                                   <span className="font-medium">
                                     {ledger.name}
                                   </span>
-                                  {groupName && (() => {
-                                    const info = getPartyGroupInfo(ledger);
-                                    return (
-                                      <span className="text-[11px] opacity-70 flex items-center gap-1.5">
-                                        <span>{groupName}</span>
-                                        {info?.drcr && (
-                                          <span
-                                            className={`px-1 py-0.2 rounded text-[10px] font-bold ${
-                                              info.drcr === "Dr"
-                                                ? theme === "dark"
-                                                  ? "bg-emerald-900/60 text-emerald-300"
-                                                  : "bg-emerald-100 text-emerald-700"
-                                                : theme === "dark"
-                                                ? "bg-amber-900/60 text-amber-300"
-                                                : "bg-amber-100 text-amber-700"
-                                            }`}
-                                          >
-                                            {info.drcr}
-                                          </span>
-                                        )}
-                                      </span>
-                                    );
-                                  })()}
+                                  {groupName && (
+                                    <span className="text-[11px] opacity-70">
+                                      {groupName}
+                                    </span>
+                                  )}
                                 </div>
                                 {isSelected && (
                                   <span className="text-xs bg-blue-600 text-white px-2 py-0.5 rounded-full font-medium">
@@ -4293,7 +4250,7 @@ const SalesVoucher: React.FC = () => {
                             </th>
                           )}
                         <th className="px-1.5 py-1.5 text-left text-[11px] whitespace-nowrap">
-                          Sales Ledger
+                          Sales Ledger (Cr)
                         </th>
                         <th className="px-1.5 py-1.5 text-center text-[11px] whitespace-nowrap">
                           Action
@@ -5119,6 +5076,27 @@ const SalesVoucher: React.FC = () => {
                           </td>
                         </tr>
                       ))}
+                      {selectedPartyObj &&
+                        Number((totals as any).partyDebitAmount || 0) > 0 && (
+                          <tr
+                            className={`italic ${
+                              theme === "dark"
+                                ? "border-b border-gray-600 text-gray-300"
+                                : "border-b border-gray-300 text-gray-600"
+                            }`}
+                          >
+                            <td className="px-4 py-2">{formData.entries.length + 1}</td>
+                            <td className="px-4 py-2">{selectedPartyObj.name} (Party)</td>
+                            <td className="px-4 py-2 text-right">
+                              {Number((totals as any).partyDebitAmount).toLocaleString(undefined, {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </td>
+                            <td className="px-4 py-2">Debit</td>
+                            <td colSpan={2}></td>
+                          </tr>
+                        )}
                     </tbody>
                     <tfoot>
                       {(() => {

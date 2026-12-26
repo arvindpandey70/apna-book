@@ -1702,31 +1702,6 @@ const PurchaseVoucher: React.FC = () => {
     return map;
   }, [safeStockItems]);
 
-  const [selectedByLedgerId, setSelectedByLedgerId] = useState<string>("");
-
-  const byLedgers = useMemo(() => {
-    return (safeLedgers || []).filter((l: any) => {
-      const name = String(l.name || "").toLowerCase();
-      const groupName = String(
-        l.groupName || l.group_name || (l.group && l.group.name) || ""
-      ).toLowerCase();
-      const groupId = Number(l.groupId ?? l.group_id ?? (l.group && l.group.id));
-
-      const isCashInHandGroup =
-        groupName.includes("cash-in-hand") ||
-        groupName.includes("cash in hand") ||
-        groupId === -112;
-      const isBankAccountGroup =
-        groupName.includes("bank account") ||
-        groupId === -113;
-
-      return (
-        (isCashInHandGroup && name.includes("cash")) ||
-        (isBankAccountGroup && name.includes("upi"))
-      );
-    });
-  }, [safeLedgers]);
-
   const discount = safeLedgers.filter(
     (l) =>
       l.groupId === -11 &&
@@ -2033,7 +2008,6 @@ const PurchaseVoucher: React.FC = () => {
     });
 
     setSupplierState("");
-    setSelectedByLedgerId("");
     setIsReadyToSave(true);
     setShowTableConfig(false);
 
@@ -2247,30 +2221,6 @@ const PurchaseVoucher: React.FC = () => {
   const selectedPartyObj = useMemo(() => {
     return partyLedgers.find((l) => String(l.id) === String(formData.partyId));
   }, [partyLedgers, formData.partyId]);
-
-  const getPartyDrCr = useCallback((ledger: any): "Dr" | "Cr" | "" => {
-    if (!ledger) return "";
-    const gn = String(
-      ledger.groupName || ledger.group_name || (ledger.group && ledger.group.name) || ""
-    ).toLowerCase();
-    const balanceType = String(ledger.balanceType || ledger.balance_type || "").toLowerCase();
-    const groupNature = String(
-      ledger.groupNature || ledger.group_nature || (ledger.group && ledger.group.nature) || ""
-    ).toLowerCase();
-
-    if (gn.includes("debtor")) return "Dr";
-    if (gn.includes("creditor")) return "Cr";
-    if (balanceType === "debit" || balanceType === "dr") return "Dr";
-    if (balanceType === "credit" || balanceType === "cr") return "Cr";
-    if (groupNature === "assets" || groupNature === "expenses") return "Dr";
-    if (groupNature === "liabilities" || groupNature === "income") return "Cr";
-    return "";
-  }, []);
-
-  const selectedPartyDrCr = useMemo(
-    () => getPartyDrCr(selectedPartyObj),
-    [selectedPartyObj, getPartyDrCr]
-  );
 
   // Sync partySearchTerm when formData.partyId changes externally (draft/edit/clear)
   useEffect(() => {
@@ -2910,9 +2860,16 @@ const PurchaseVoucher: React.FC = () => {
           .filter((e) => e.type === "debit")
           .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
 
-        const creditTotal = formData.entries
+        let creditTotal = formData.entries
           .filter((e) => e.type === "credit")
           .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+
+        const partyInEntries = formData.entries.some(
+          (e) => formData.partyId && String(e.ledgerId) === String(formData.partyId)
+        );
+        if (formData.partyId && !partyInEntries) {
+          creditTotal += Math.max(debitTotal - creditTotal, 0);
+        }
 
         if (Math.abs(debitTotal - creditTotal) > 0.01) {
           newErrors.entries = "Debit and credit amounts must balance";
@@ -3060,6 +3017,16 @@ const PurchaseVoucher: React.FC = () => {
         }
       });
 
+      // Selected party is the implicit Cr side unless it is already entered in the table
+      const partyInEntries = formData.entries.some(
+        (e) => formData.partyId && String(e.ledgerId) === String(formData.partyId)
+      );
+      const partyCreditAmount =
+        formData.partyId && !partyInEntries
+          ? Math.max(debitTotal - creditTotal, 0)
+          : 0;
+      creditTotal += partyCreditAmount;
+
       const tdsRatePercent = extractGstPercent(
         getLedgerNameById(formData.tdsLedgerId, ledgers)
       );
@@ -3070,6 +3037,7 @@ const PurchaseVoucher: React.FC = () => {
       return {
         debitTotal,
         creditTotal,
+        partyCreditAmount,
         total: (visibleColumns.enableTdsCredit
           ? debitTotal - tdsAmount
           : debitTotal + tdsAmount) - discountAmount,
@@ -3088,6 +3056,7 @@ const PurchaseVoucher: React.FC = () => {
   }, [
     formData.mode,
     formData.entries,
+    formData.partyId,
     formData.tdsLedgerId,
     formData.discountAmount,
     formData.discountLedgerId,
@@ -3160,12 +3129,27 @@ const PurchaseVoucher: React.FC = () => {
 
       // Extract partyId from first credit entry when in accounting mode (In Purchase, Party is Credit)
       let finalPartyId = formData.partyId;
+      let finalEntries = formData.entries;
       if (formData.mode === "accounting-invoice" && formData.entries.length > 0) {
-        const firstCreditEntry = formData.entries.find(
-          (e) => e.type === "credit" && e.ledgerId
-        );
-        finalPartyId =
-          firstCreditEntry?.ledgerId || formData.entries[0]?.ledgerId || "";
+        if (formData.partyId) {
+          if (partyCreditAmount > 0) {
+            finalEntries = [
+              ...formData.entries,
+              {
+                id: `party-${Date.now()}`,
+                ledgerId: formData.partyId,
+                amount: partyCreditAmount,
+                type: "credit",
+              } as any,
+            ];
+          }
+        } else {
+          const firstCreditEntry = formData.entries.find(
+            (e) => e.type === "credit" && e.ledgerId
+          );
+          finalPartyId =
+            firstCreditEntry?.ledgerId || formData.entries[0]?.ledgerId || "";
+        }
       }
 
       // 🔥 1. Voucher payload
@@ -3177,7 +3161,7 @@ const PurchaseVoucher: React.FC = () => {
         partyId: finalPartyId,
         ...totals,
         // ✅ Map entries to include TDS Ledger ID as tdsRate (as requested by user)
-        entries: formData.entries.map(e => ({
+        entries: finalEntries.map(e => ({
           ...e,
           amount: Number(e.amount) || 0,
           tdsRate: formData.tdsLedgerId || 0
@@ -3423,7 +3407,8 @@ const PurchaseVoucher: React.FC = () => {
     total = 0,
     debitTotal = 0,
     creditTotal = 0,
-  } = totals;
+    partyCreditAmount = 0,
+  } = totals as typeof totals & { partyCreditAmount?: number };
 
   // Helper functions for print layout
   const getItemDetails = useCallback(
@@ -4067,7 +4052,7 @@ const PurchaseVoucher: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
               <div ref={partyComboboxRef} className="relative md:col-span-2">
                   <label className="block text-[11px] font-bold uppercase tracking-wider mb-1 opacity-60" htmlFor="partyId">
-                    Party / Supplier Name
+                    Party / Supplier Name (Cr)
                   </label>
                   <div className="relative">
                     <input
@@ -4092,31 +4077,9 @@ const PurchaseVoucher: React.FC = () => {
                       onClick={() => setIsPartyDropdownOpen(true)}
                       onKeyDown={handlePartyKeyDown}
                       placeholder="-- Select or Search Party --"
-                      className={`${getInputClasses(theme, !!errors.partyId)} font-semibold ${
-                        selectedPartyObj && selectedPartyDrCr ? "pr-24" : "pr-14"
-                      }`}
+                      className={`${getInputClasses(theme, !!errors.partyId)} font-semibold pr-14`}
                     />
                     <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 text-gray-400">
-                      {selectedPartyObj && selectedPartyDrCr && (
-                        <span
-                          title={
-                            selectedPartyObj.groupName ||
-                            selectedPartyObj.group_name ||
-                            undefined
-                          }
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide ${
-                            selectedPartyDrCr === "Dr"
-                              ? theme === "dark"
-                                ? "bg-emerald-900/60 text-emerald-300 border border-emerald-700/60"
-                                : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              : theme === "dark"
-                              ? "bg-amber-900/60 text-amber-300 border border-amber-700/60"
-                              : "bg-amber-50 text-amber-700 border border-amber-200"
-                          }`}
-                        >
-                          {selectedPartyDrCr}
-                        </span>
-                      )}
                       {partySearchTerm && (
                         <button
                           type="button"
@@ -4195,24 +4158,6 @@ const PurchaseVoucher: React.FC = () => {
                                 <span className="font-medium">{ledger.name}</span>
                                 <div className="flex items-center gap-2 text-[11px] opacity-70">
                                   {groupName && <span>{groupName}</span>}
-                                  {(() => {
-                                    const drcr = getPartyDrCr(ledger);
-                                    return drcr ? (
-                                      <span
-                                        className={`px-1 rounded text-[10px] font-bold ${
-                                          drcr === "Dr"
-                                            ? theme === "dark"
-                                              ? "bg-emerald-900/60 text-emerald-300"
-                                              : "bg-emerald-100 text-emerald-700"
-                                            : theme === "dark"
-                                            ? "bg-amber-900/60 text-amber-300"
-                                            : "bg-amber-100 text-amber-700"
-                                        }`}
-                                      >
-                                        {drcr}
-                                      </span>
-                                    ) : null;
-                                  })()}
                                   {ledger.gstNumber && <span>• GST: {ledger.gstNumber}</span>}
                                 </div>
                               </div>
@@ -4436,7 +4381,7 @@ const PurchaseVoucher: React.FC = () => {
                       {godownEnabled === "yes" && visibleColumns.godown && (
                         <th className={TABLE_STYLES.header}>Godown</th>
                       )}
-                      <th className={TABLE_STYLES.header}>Purchase Ledger</th>
+                      <th className={TABLE_STYLES.header}>Purchase Ledger (Dr)</th>
                       <th className={TABLE_STYLES.headerCenter}>Action</th>
                     </tr>
                   </thead>
@@ -5337,6 +5282,24 @@ const PurchaseVoucher: React.FC = () => {
                         </td>
                       </tr>
                     ))}
+                    {selectedPartyObj && partyCreditAmount > 0 && (
+                      <tr
+                        className={`italic ${theme === "dark"
+                          ? "border-b border-gray-600 text-gray-300"
+                          : "border-b border-gray-300 text-gray-600"
+                          }`}
+                      >
+                        <td className="px-4 py-2">{selectedPartyObj.name} (Party)</td>
+                        <td className="px-4 py-2 text-right">
+                          {Number(partyCreditAmount).toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </td>
+                        <td className="px-4 py-2">Credit</td>
+                        <td className="px-4 py-2"></td>
+                      </tr>
+                    )}
                   </tbody>
                   <tfoot>
                     <tr
@@ -5387,42 +5350,7 @@ const PurchaseVoucher: React.FC = () => {
                           maximumFractionDigits: 2,
                         })}
                       </td>
-                      <td colSpan={2} className="px-4 py-2">
-                        <div className="flex items-center gap-2">
-                          <label
-                            htmlFor="purchase-by-ledger"
-                            className="text-sm font-semibold whitespace-nowrap"
-                          >
-                            By:
-                          </label>
-                          <select
-                            id="purchase-by-ledger"
-                            value={selectedByLedgerId}
-                            onChange={(e) => {
-                              const nextId = e.target.value;
-                              const prevName =
-                                byLedgers.find((l: any) => String(l.id) === String(selectedByLedgerId))?.name || "";
-                              const nextName =
-                                byLedgers.find((l: any) => String(l.id) === String(nextId))?.name || "";
-                              setSelectedByLedgerId(nextId);
-                              setFormData((prev) => ({
-                                ...prev,
-                                referenceNo:
-                                  nextName ||
-                                  (prev.referenceNo === prevName ? "" : prev.referenceNo),
-                              }));
-                            }}
-                            className={`${getSelectClasses(theme)} text-sm font-normal max-w-[220px]`}
-                          >
-                            <option value="">Select By</option>
-                            {byLedgers.map((ledger: any) => (
-                              <option key={ledger.id} value={ledger.id}>
-                                {ledger.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </td>
+                      <td colSpan={2} className="px-4 py-2"></td>
                     </tr>
                   </tfoot>
                 </table>

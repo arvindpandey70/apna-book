@@ -14,6 +14,8 @@ import {
   User,
   Grid3X3,
   ListFilter,
+  ChevronDown,
+  ChevronRight,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import Swal from "sweetalert2";
@@ -249,6 +251,16 @@ const PurchaseReport1: React.FC = () => {
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [selectedParty, setSelectedParty] = useState<string | null>(null);
   const [columnarDrillDown, setColumnarDrillDown] = useState<string | null>(null); // New state for drill-down
+  const [expandedExtractGroups, setExpandedExtractGroups] = useState<Set<string>>(new Set());
+
+  const toggleExtractGroup = (groupName: string) => {
+    setExpandedExtractGroups(prev => {
+      const next = new Set(prev);
+      if (next.has(groupName)) next.delete(groupName);
+      else next.add(groupName);
+      return next;
+    });
+  };
   const [salesVouchers, setSalesVouchers] = useState<any[]>([]);
   const [ledgerReportData, setLedgerReportData] = useState<any>(null);
 
@@ -622,6 +634,7 @@ const PurchaseReport1: React.FC = () => {
     const taxColumns = new Set<string>();
     const tdsColumns = new Set<string>();
     const discountColumns = new Set<string>();
+    const purchaseToTaxes = new Map<string, { cgst: Set<string>; sgst: Set<string>; igst: Set<string> }>();
 
     // 1. Collect all unique Ledger Names for Headers
     vouchersToProcess.forEach(voucher => {
@@ -646,6 +659,20 @@ const PurchaseReport1: React.FC = () => {
           if (sgstName) taxColumns.add(sgstName);
           if (igstName) taxColumns.add(igstName);
 
+          if (item.purchaseLedgerName) {
+            if (!purchaseToTaxes.has(item.purchaseLedgerName)) {
+              purchaseToTaxes.set(item.purchaseLedgerName, {
+                cgst: new Set<string>(),
+                sgst: new Set<string>(),
+                igst: new Set<string>(),
+              });
+            }
+            const rel = purchaseToTaxes.get(item.purchaseLedgerName)!;
+            if (cgstName) rel.cgst.add(cgstName);
+            if (sgstName) rel.sgst.add(sgstName);
+            if (igstName) rel.igst.add(igstName);
+          }
+
           if (item.tdsLedgerName) tdsColumns.add(item.tdsLedgerName);
           if (Number(item.discount) > 0) {
             discountColumns.add(item.discountLedgerName || "Rebate & Discount 20%");
@@ -664,12 +691,74 @@ const PurchaseReport1: React.FC = () => {
       }
     });
 
+    const extractRate = (name: string): number | null => {
+      const match = name.match(/(\d+(?:\.\d+)?)\s*%/);
+      return match ? parseFloat(match[1]) : null;
+    };
+
     const sortedPurchaseCols = Array.from(purchaseColumns).sort();
     const sortedTaxCols = Array.from(taxColumns).sort();
     const sortedTdsCols = Array.from(tdsColumns).sort();
     const sortedDiscountCols = Array.from(discountColumns).sort();
 
-    const allDynamicCols = [...sortedPurchaseCols, ...sortedTaxCols, ...sortedTdsCols, ...sortedDiscountCols];
+    // Group each purchase column with its related tax columns (CGST, SGST, IGST) right next to it
+    const placedTaxCols = new Set<string>();
+    const groupedPurchaseAndTaxCols: string[] = [];
+
+    sortedPurchaseCols.forEach(pCol => {
+      groupedPurchaseAndTaxCols.push(pCol);
+
+      const rel = purchaseToTaxes.get(pCol);
+      const pRate = extractRate(pCol);
+      const pLower = pCol.toLowerCase();
+      const isInter = pLower.includes("inter");
+      const isIntra = pLower.includes("intra");
+
+      const relatedCgst = new Set<string>(rel ? Array.from(rel.cgst) : []);
+      const relatedSgst = new Set<string>(rel ? Array.from(rel.sgst) : []);
+      const relatedIgst = new Set<string>(rel ? Array.from(rel.igst) : []);
+
+      // Fallback matching by GST rate and inter/intra state if not already linked on the same item
+      if (pRate !== null) {
+        sortedTaxCols.forEach(tCol => {
+          if (placedTaxCols.has(tCol)) return;
+          const tLower = tCol.toLowerCase();
+          const tRate = extractRate(tCol);
+          if (tRate === null) return;
+
+          if (tLower.includes("igst") && tRate === pRate && !isIntra) {
+            relatedIgst.add(tCol);
+          } else if (tLower.includes("cgst") && Math.abs(tRate - pRate / 2) < 0.001 && !isInter) {
+            relatedCgst.add(tCol);
+          } else if (tLower.includes("sgst") && Math.abs(tRate - pRate / 2) < 0.001 && !isInter) {
+            relatedSgst.add(tCol);
+          }
+        });
+      }
+
+      const orderedTaxes = [
+        ...Array.from(relatedCgst).sort(),
+        ...Array.from(relatedSgst).sort(),
+        ...Array.from(relatedIgst).sort(),
+      ];
+
+      orderedTaxes.forEach(tCol => {
+        if (!placedTaxCols.has(tCol)) {
+          placedTaxCols.add(tCol);
+          groupedPurchaseAndTaxCols.push(tCol);
+        }
+      });
+    });
+
+    // Append any remaining unmatched tax columns (paired by CGST/SGST rate if applicable)
+    const remainingTaxCols = sortedTaxCols.filter(tCol => !placedTaxCols.has(tCol));
+
+    const allDynamicCols = [
+      ...groupedPurchaseAndTaxCols,
+      ...remainingTaxCols,
+      ...sortedTdsCols,
+      ...sortedDiscountCols,
+    ];
 
     // 2. Prepare Row Data
     const rows = vouchersToProcess.map(voucher => {
@@ -1458,9 +1547,17 @@ const PurchaseReport1: React.FC = () => {
                       .map(([groupName, group]) => (
                       <React.Fragment key={groupName}>
                         {/* 🔹 Group Header */}
-                        <tr className={`${theme === "dark" ? "bg-gray-800" : "bg-gray-50"} font-bold`}>
+                        <tr
+                          className={`${theme === "dark" ? "bg-gray-800 hover:bg-gray-700" : "bg-gray-50 hover:bg-gray-100"} font-bold cursor-pointer select-none`}
+                          onClick={() => toggleExtractGroup(groupName)}
+                        >
                           <td className="px-4 py-3 text-left text-blue-600">
-                            {groupName}
+                            <span className="inline-flex items-center gap-2">
+                              {expandedExtractGroups.has(groupName)
+                                ? <ChevronDown size={16} />
+                                : <ChevronRight size={16} />}
+                              {groupName}
+                            </span>
                           </td>
                           <td className="px-4 py-3 text-right font-mono">
                             {group.totalDebit > 0
@@ -1479,7 +1576,7 @@ const PurchaseReport1: React.FC = () => {
                         </tr>
 
                         {/* 🔹 Transactions Under Group */}
-                        {group.transactions.map((txn, index) => (
+                        {expandedExtractGroups.has(groupName) && group.transactions.map((txn, index) => (
                           <tr
                             key={`${groupName}-${index}`}
                             className={`hover:bg-opacity-50 ${theme === "dark"

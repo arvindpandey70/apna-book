@@ -42,6 +42,7 @@ export interface Gstr2aCdnrNoteRow {
 }
 
 export interface ParsedGstr2aData {
+  id?: number;
   metadata: Gstr2aReturnMetadata;
   b2bInvoices: Gstr2aB2bInvoiceRow[];
   cdnrNotes: Gstr2aCdnrNoteRow[];
@@ -54,6 +55,7 @@ export interface ParsedGstr2aData {
   fileName: string;
   fileSizeBytes: number;
   scannedAt: string;
+  importedAt?: string;
 }
 
 interface RawItemDetail {
