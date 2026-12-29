@@ -14,7 +14,7 @@ import {
   BadgeAlert,
 } from "lucide-react";
 import { useAppContext } from "../../../../context/AppContext";
-import MonthWiseSummary from "../../../reports/MonthWiseSummary";
+import MonthWiseSummary, { useMonthDrillContext } from "../../../reports/MonthWiseSummary";
 import type {
   Gstr2bReturnMetadata,
   Gstr2bB2bInvoiceRow,
@@ -432,9 +432,11 @@ export const Gstr2bJsonScanner: React.FC<Gstr2bJsonScannerProps> = ({
   };
 
   // Filter B2B invoices
+  const drill = useMonthDrillContext();
   const filteredB2bInvoices = useMemo(() => {
     if (!parsedData) return [];
     let list = parsedData.b2bInvoices;
+    if (drill?.month) list = list.filter((r) => drill.inMonth(r.idt));
 
     if (fromDate || toDate) {
       list = list.filter((r) => isDateInRange(r.idt, fromDate, toDate));
@@ -452,12 +454,13 @@ export const Gstr2bJsonScanner: React.FC<Gstr2bJsonScannerProps> = ({
     }
 
     return list;
-  }, [parsedData, fromDate, toDate, tableSearchTerm, parentSearchTerm]);
+  }, [parsedData, fromDate, toDate, tableSearchTerm, parentSearchTerm, drill]);
 
   // Filter CDNR notes
   const filteredCdnrNotes = useMemo(() => {
     if (!parsedData) return [];
     let list = parsedData.cdnrNotes;
+    if (drill?.month) list = list.filter((r) => drill.inMonth(r.dt));
 
     if (fromDate || toDate) {
       list = list.filter((r) => isDateInRange(r.dt, fromDate, toDate));
@@ -475,7 +478,7 @@ export const Gstr2bJsonScanner: React.FC<Gstr2bJsonScannerProps> = ({
     }
 
     return list;
-  }, [parsedData, fromDate, toDate, tableSearchTerm, parentSearchTerm]);
+  }, [parsedData, fromDate, toDate, tableSearchTerm, parentSearchTerm, drill]);
 
   // Paginated data
   const paginatedB2b = useMemo(() => {
@@ -763,10 +766,17 @@ export const Gstr2bJsonScanner: React.FC<Gstr2bJsonScannerProps> = ({
           <div className="overflow-x-auto flex-1 max-h-[500px]">
             {monthWise ? (
               <MonthWiseSummary
+                inheritHeight
+                detailLabel="Invoice / Supplier"
                 entries={
                   activeTab === "b2b"
                     ? filteredB2bInvoices.map((r) => ({
                         date: r.idt,
+                        ref: r.inum,
+                        partyId: r.ctin,
+                        total: r.val,
+                        tax: Number(r.iamt || 0) + Number(r.camt || 0) + Number(r.samt || 0) + Number(r.csamt || 0),
+                        party: r.trdnm,
                         value: r.txval,
                         igst: r.iamt,
                         cgst: r.camt,
@@ -774,6 +784,12 @@ export const Gstr2bJsonScanner: React.FC<Gstr2bJsonScannerProps> = ({
                       }))
                     : filteredCdnrNotes.map((r) => ({
                         date: r.dt,
+                        ref: r.ntnum,
+                        partyId: r.ctin,
+                        total: r.val,
+                        tax: Number(r.iamt || 0) + Number(r.camt || 0) + Number(r.samt || 0) + Number(r.csamt || 0),
+                        party: r.trdnm,
+                        tag: String(r.typ || "C").toUpperCase().startsWith("D") ? "Debit Note" : "Credit Note",
                         value: r.txval,
                         igst: r.iamt,
                         cgst: r.camt,

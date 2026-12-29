@@ -15,7 +15,7 @@ import {
   Upload,
 } from "lucide-react";
 import AisManualPanel from "./AisManualPanel";
-import MonthWiseSummary from "./MonthWiseSummary";
+import MonthWiseSummary, { useMonthDrill, MonthDrillScope } from "./MonthWiseSummary";
 import {
   fetchAisEntries,
   AIS_UPDATED_EVENT,
@@ -81,6 +81,8 @@ const BooksVsAisReport: React.FC = () => {
   const [selectedQuarter, setSelectedQuarter] = useState<1 | 2 | 3 | 4 | null>(null);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const drill = useMonthDrill(`${fromDate}|${toDate}`);
+  const { inMonth } = drill;
 
   const companyId =
     activeCompanyId ||
@@ -503,7 +505,7 @@ const BooksVsAisReport: React.FC = () => {
 
   // Period + Search filtered vouchers (across all 3 types, before type-tab filter)
   const periodAndSearchFiltered = useMemo(() => {
-    let list = booksVouchers;
+    let list = booksVouchers.filter((r) => inMonth(r.date));
     if (fromDate || toDate) {
       list = list.filter((r) => {
         if (!r.date) return false;
@@ -525,7 +527,7 @@ const BooksVsAisReport: React.FC = () => {
       );
     }
     return list;
-  }, [booksVouchers, fromDate, toDate, searchTerm]);
+  }, [booksVouchers, fromDate, toDate, searchTerm, inMonth]);
 
   const typeStats = useMemo(() => {
     const stats = {
@@ -582,15 +584,16 @@ const BooksVsAisReport: React.FC = () => {
   }, [loadAisEntries]);
 
   const filteredAisEntries = useMemo(() => {
-    if (!searchTerm.trim()) return aisEntries;
+    const list = aisEntries.filter((e) => inMonth(e.createdAt));
+    if (!searchTerm.trim()) return list;
     const t = searchTerm.toLowerCase().trim();
-    return aisEntries.filter(
+    return list.filter(
       (e) =>
         e.narration.toLowerCase().includes(t) ||
         e.amount.toFixed(2).includes(t) ||
         e.createdAt.toLowerCase().includes(t)
     );
-  }, [aisEntries, searchTerm]);
+  }, [aisEntries, searchTerm, inMonth]);
 
   const aisTotalAmount = useMemo(
     () => filteredAisEntries.reduce((s, e) => s + (Number(e.amount) || 0), 0),
@@ -664,6 +667,7 @@ const BooksVsAisReport: React.FC = () => {
             fromDate={fromDate}
             toDate={toDate}
             onDateChange={(f, t) => {
+              drill.setMonth(null);
               setFromDate(f);
               setToDate(t);
             }}
@@ -859,6 +863,7 @@ const BooksVsAisReport: React.FC = () => {
       )}
 
       {/* 50% - 50% Split Partition Tables */}
+      <MonthDrillScope drill={drill}>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
         {/* Left Partition (50%): Books Vouchers */}
         <div className={`border rounded-xl overflow-hidden min-w-0 flex flex-col ${cardBg}`}>
@@ -934,16 +939,24 @@ const BooksVsAisReport: React.FC = () => {
               </div>
             ) : (
               <MonthWiseSummary
+                inheritHeight
+                detailLabel="Voucher / Party"
+                onEntryClick={(e) => e.link && navigate(e.link)}
                 columns={[
                   { key: "taxable", label: "Taxable" },
                   { key: "tax", label: "Tax" },
-                  { key: "amount", label: "Amount" },
+                  { key: "total", label: drill.month ? "Total" : "Amount" },
                 ]}
                 entries={displayedBooksVouchers.map((v) => ({
                   date: v.date,
                   taxable: v.taxableAmount,
                   tax: v.taxAmount,
-                  amount: v.totalAmount,
+                  total: v.totalAmount,
+                  ref: v.voucherNumber,
+                  party: v.partyName,
+                  partyId: v.subInfo,
+                  tag: v.badgeLabel || v.voucherType[0].toUpperCase() + v.voucherType.slice(1),
+                  link: v.editPath,
                 }))}
               />
             )}
@@ -977,6 +990,7 @@ const BooksVsAisReport: React.FC = () => {
           />
         </div>
       </div>
+      </MonthDrillScope>
     </div>
   );
 };

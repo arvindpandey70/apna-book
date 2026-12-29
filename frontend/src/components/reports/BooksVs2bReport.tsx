@@ -27,7 +27,7 @@ import Gstr2bJsonScanner, {
   isDateInRange,
   normalizeToIsoDate,
 } from "../vouchers/import/gstr2b-scanner/Gstr2bJsonScanner";
-import MonthWiseSummary from "./MonthWiseSummary";
+import MonthWiseSummary, { useMonthDrill, MonthDrillScope } from "./MonthWiseSummary";
 
 export interface BookPurchaseRecord {
   id: string;
@@ -62,6 +62,8 @@ const BooksVs2bReport: React.FC = () => {
   const [periodPreset, setPeriodPreset] = useState<string>("all");
   const [fromDate, setFromDate] = useState<string>("");
   const [toDate, setToDate] = useState<string>("");
+  const drill = useMonthDrill(`${fromDate}|${toDate}`);
+  const { inMonth } = drill;
 
   // Quarter & Month Selection States
   const [selectedQuarter, setSelectedQuarter] = useState<string>("");
@@ -400,6 +402,7 @@ const BooksVs2bReport: React.FC = () => {
 
   // Handle Preset Change
   const handlePresetChange = (preset: string) => {
+    drill.setMonth(null);
     setSelectedQuarter("");
     setSelectedMonth("");
     setIsQuarterOpen(false);
@@ -418,6 +421,7 @@ const BooksVs2bReport: React.FC = () => {
   // Filtered Books Records (filtered by fromDate, toDate, and searchTerm)
   const filteredBooksRecords = useMemo(() => {
     let list = booksPurchases;
+    list = list.filter((r) => inMonth(r.date));
 
     // Filter by Date Range
     if (fromDate || toDate) {
@@ -436,7 +440,7 @@ const BooksVs2bReport: React.FC = () => {
         r.tax.toString().includes(term) ||
         r.total.toString().includes(term)
     );
-  }, [booksPurchases, fromDate, toDate, searchTerm]);
+  }, [booksPurchases, fromDate, toDate, searchTerm, inMonth]);
 
   // Helper to determine if a Books purchase is B2B (registered supplier GSTIN)
   const isB2b = (r: BookPurchaseRecord): boolean => {
@@ -502,6 +506,7 @@ const BooksVs2bReport: React.FC = () => {
   const filteredGstr2bB2bInvoices = useMemo(() => {
     if (!scannedGstr2bData) return [];
     let list = scannedGstr2bData.b2bInvoices;
+    list = list.filter((r) => inMonth(r.idt));
 
     // Filter by Date Range
     if (fromDate || toDate) {
@@ -518,12 +523,13 @@ const BooksVs2bReport: React.FC = () => {
         r.idt.toLowerCase().includes(term) ||
         r.txval.toString().includes(term)
     );
-  }, [scannedGstr2bData, fromDate, toDate, searchTerm]);
+  }, [scannedGstr2bData, fromDate, toDate, searchTerm, inMonth]);
 
   // Filtered GSTR-2B CDNR notes based on fromDate, toDate, searchTerm
   const filteredGstr2bCdnrNotes = useMemo(() => {
     if (!scannedGstr2bData) return [];
     let list = scannedGstr2bData.cdnrNotes;
+    list = list.filter((r) => inMonth(r.dt));
 
     // Filter by Date Range
     if (fromDate || toDate) {
@@ -540,7 +546,7 @@ const BooksVs2bReport: React.FC = () => {
         r.dt.toLowerCase().includes(term) ||
         r.txval.toString().includes(term)
     );
-  }, [scannedGstr2bData, fromDate, toDate, searchTerm]);
+  }, [scannedGstr2bData, fromDate, toDate, searchTerm, inMonth]);
 
   // Effective GSTR-2B Metrics (using scanned/persisted JSON)
   const effectiveGstr2bTaxable = useMemo(() => {
@@ -1019,6 +1025,7 @@ const BooksVs2bReport: React.FC = () => {
       ) : null}
 
       {/* 50% - 50% Split Content Partition */}
+      <MonthDrillScope drill={drill}>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Left Partition Table (50%): Books Side */}
         <div
@@ -1113,7 +1120,7 @@ const BooksVs2bReport: React.FC = () => {
                   Retry
                 </button>
               </div>
-            ) : filteredBooksRecords.length === 0 ? (
+            ) : !drill.month && filteredBooksRecords.length === 0 ? (
               <div className="flex flex-col items-center justify-center p-16 text-gray-500 text-center">
                 <FileText className="mb-2 text-gray-400" size={36} />
                 <p className="text-sm font-medium text-gray-600 dark:text-gray-400">
@@ -1125,7 +1132,7 @@ const BooksVs2bReport: React.FC = () => {
                     : "No purchase vouchers recorded in the accounting books"}
                 </p>
               </div>
-            ) : displayedBooksRecords.length === 0 ? (
+            ) : !drill.month && displayedBooksRecords.length === 0 ? (
               <div className="flex flex-col items-center justify-center p-14 text-center text-gray-500">
                 {booksActiveTab === "b2b" ? (
                   <>
@@ -1151,8 +1158,14 @@ const BooksVs2bReport: React.FC = () => {
               </div>
             ) : (
               <MonthWiseSummary
+                detailLabel="Invoice / Supplier"
                 entries={displayedBooksRecords.map((r) => ({
                   date: r.date,
+                  ref: r.invoiceNumber,
+                  party: r.partyName,
+                  partyId: r.partyGSTIN,
+                  total: r.total,
+                  tax: r.tax,
                   value: r.value,
                   igst: r.igst,
                   cgst: r.cgst,
@@ -1176,6 +1189,7 @@ const BooksVs2bReport: React.FC = () => {
           />
         </div>
       </div>
+      </MonthDrillScope>
     </div>
   );
 };

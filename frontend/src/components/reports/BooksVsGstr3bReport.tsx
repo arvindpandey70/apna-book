@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { getReportData, type StoredReportData } from "../../services/reportImportService";
 import { isDateInRange } from "./gst-scanner/GstJsonScanner";
-import MonthWiseSummary, {
+import MonthWiseSummary, { useMonthDrill, MonthDrillScope, mapGstr3bEntries, toNumber,
   GST_MONTH_COLUMNS,
   VALUE_TAX_COLUMNS,
   type MonthWiseEntry,
@@ -48,6 +48,7 @@ export interface Gstr3bRow {
   sgst: number;
   totalTax: number;
   status?: string;
+  supplyType?: string;
 }
 
 const BooksVsGstr3bReport: React.FC = () => {
@@ -106,6 +107,8 @@ const BooksVsGstr3bReport: React.FC = () => {
   const [periodPreset, setPeriodPreset] = useState<string>("all");
   const [fromDate, setFromDate] = useState<string>("");
   const [toDate, setToDate] = useState<string>("");
+  const drill = useMonthDrill(`${fromDate}|${toDate}`);
+  const { inMonth } = drill;
   const [selectedQuarter, setSelectedQuarter] = useState<string>("");
   const [selectedMonth, setSelectedMonth] = useState<string>("");
   const [isQuarterOpen, setIsQuarterOpen] = useState(false);
@@ -387,7 +390,7 @@ const BooksVsGstr3bReport: React.FC = () => {
         ) || "1";
 
       const apiBase = import.meta.env.VITE_API_URL || "";
-      const url = `${apiBase}/api/gstr3b?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}`;
+      const url = `${apiBase}/api/gstr3b?entries=1&company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}`;
 
       const res = await fetch(url);
       if (res.ok) {
@@ -441,13 +444,7 @@ const BooksVsGstr3bReport: React.FC = () => {
 
         setApiGstr3bRows(rows);
         setApiGstr3bMonthly(
-          (Array.isArray(json?.monthly) ? json.monthly : []).map((m: any) => ({
-            date: m.period,
-            value: Number(m.taxable_value || 0),
-            igst: Number(m.integrated_tax || 0),
-            cgst: Number(m.central_tax || 0),
-            sgst: Number(m.state_tax || 0),
-          }))
+          mapGstr3bEntries(json)
         );
       }
     } catch (err) {
@@ -463,6 +460,7 @@ const BooksVsGstr3bReport: React.FC = () => {
   }, [fetchBooksSales, fetchGstr3bData, fromDate, toDate]);
 
   const handlePresetChange = (preset: string) => {
+    drill.setMonth(null);
     setSelectedQuarter("");
     setSelectedMonth("");
     setIsQuarterOpen(false);
@@ -515,6 +513,7 @@ const BooksVsGstr3bReport: React.FC = () => {
   // Filter Books by date range & search term
   const filteredBooksRecords = useMemo(() => {
     let list = effectiveBooksRecords;
+    list = list.filter((r) => inMonth(r.date));
     if (fromDate || toDate) {
       list = list.filter((r) => isDateInRange(r.date, fromDate, toDate));
     }
@@ -530,7 +529,7 @@ const BooksVsGstr3bReport: React.FC = () => {
         r.tax.toString().includes(term) ||
         r.total.toString().includes(term)
     );
-  }, [effectiveBooksRecords, fromDate, toDate, searchTerm]);
+  }, [effectiveBooksRecords, fromDate, toDate, searchTerm, inMonth]);
 
   // Books totals
   const totalBookValue = useMemo(
@@ -574,6 +573,7 @@ const BooksVsGstr3bReport: React.FC = () => {
           sgst,
           totalTax,
           status: r["Variance Status"] || r.status || "Filed",
+          supplyType: r["Supply Type"] || r.supplyType,
         };
       });
     }
@@ -595,8 +595,11 @@ const BooksVsGstr3bReport: React.FC = () => {
 
   const gstr3bMonthEntries = useMemo<MonthWiseEntry[]>(() => {
     if (reportData?.rows && reportData.rows.length > 0) {
-      return filteredGstr3bRows.map((r) => ({
+      return filteredGstr3bRows.filter((r) => inMonth(r.periodOrType)).map((r) => ({
         date: r.periodOrType,
+        ref: r.supplyType || r.periodOrType,
+        tag: r.status,
+        tax: r.totalTax,
         value: r.taxableValue,
         igst: r.igst,
         cgst: r.cgst,
@@ -606,25 +609,42 @@ const BooksVsGstr3bReport: React.FC = () => {
     const from = fromDate ? fromDate.slice(0, 7) : "";
     const to = toDate ? toDate.slice(0, 7) : "";
     return apiGstr3bMonthly.filter((m) => {
-      const p = String(m.date);
-      return (!from || p >= from) && (!to || p <= to);
+      const p = String(m.date).slice(0, 7);
+      return inMonth(m.date) && (!from || p >= from) && (!to || p <= to);
     });
-  }, [reportData, filteredGstr3bRows, apiGstr3bMonthly, fromDate, toDate]);
+  }, [reportData, filteredGstr3bRows, apiGstr3bMonthly, fromDate, toDate, inMonth]);
+
+  const gstr3bSummaryRows = useMemo<Gstr3bRow[]>(() => {
+    if (!drill.month) return filteredGstr3bRows;
+    return gstr3bMonthEntries.map((m) => {
+      const igst = toNumber(m.igst);
+      const cgst = toNumber(m.cgst);
+      const sgst = toNumber(m.sgst);
+      return {
+        periodOrType: String(m.date || ""),
+        taxableValue: toNumber(m.value),
+        igst,
+        cgst,
+        sgst,
+        totalTax: toNumber(m.tax) || igst + cgst + sgst,
+      };
+    });
+  }, [drill.month, filteredGstr3bRows, gstr3bMonthEntries]);
 
   const totalGstr3bTaxable = useMemo(
-    () => filteredGstr3bRows.reduce((acc, r) => acc + r.taxableValue, 0),
-    [filteredGstr3bRows]
+    () => gstr3bSummaryRows.reduce((acc, r) => acc + r.taxableValue, 0),
+    [gstr3bSummaryRows]
   );
   const totalGstr3bTax = useMemo(
-    () => filteredGstr3bRows.reduce((acc, r) => acc + r.totalTax, 0),
-    [filteredGstr3bRows]
+    () => gstr3bSummaryRows.reduce((acc, r) => acc + r.totalTax, 0),
+    [gstr3bSummaryRows]
   );
 
   const taxableVariance = totalBookValue - totalGstr3bTaxable;
   const isReconciled =
     Math.abs(taxableVariance) < 0.01 &&
     filteredBooksRecords.length > 0 &&
-    filteredGstr3bRows.length > 0;
+    gstr3bSummaryRows.length > 0;
 
   return (
     <div
@@ -1011,7 +1031,7 @@ const BooksVsGstr3bReport: React.FC = () => {
               Right Partition (50%)
             </span>
             <span className="text-xs font-semibold text-gray-500">
-              {filteredGstr3bRows.length} Return Entries
+              {gstr3bSummaryRows.length} Return Entries
             </span>
           </div>
           <h3 className="text-lg font-bold text-gray-900 dark:text-white">
@@ -1040,7 +1060,7 @@ const BooksVsGstr3bReport: React.FC = () => {
       </div>
 
       {/* Variance Alert Banner */}
-      {filteredGstr3bRows.length > 0 && filteredBooksRecords.length > 0 && (
+      {gstr3bSummaryRows.length > 0 && filteredBooksRecords.length > 0 && (
         <div
           className={`p-3.5 rounded-lg mb-6 border flex items-center justify-between text-xs ${
             isReconciled
@@ -1068,6 +1088,7 @@ const BooksVsGstr3bReport: React.FC = () => {
       )}
 
       {/* 50% - 50% Split Content Partition */}
+      <MonthDrillScope drill={drill}>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Left Partition Table (50%): Books Side */}
         <div
@@ -1109,7 +1130,7 @@ const BooksVsGstr3bReport: React.FC = () => {
                   Retry
                 </button>
               </div>
-            ) : filteredBooksRecords.length === 0 ? (
+            ) : !drill.month && filteredBooksRecords.length === 0 ? (
               <div className="flex flex-col items-center justify-center p-16 text-gray-500 text-center">
                 <FileText className="mb-2 text-gray-400" size={36} />
                 <p className="text-sm font-medium text-gray-600 dark:text-gray-400">
@@ -1130,6 +1151,10 @@ const BooksVsGstr3bReport: React.FC = () => {
                 }
                 entries={filteredBooksRecords.map((r) => ({
                   date: r.date,
+                  ref: r.invoiceNumber,
+                  party: r.partyName,
+                  partyId: r.partyGSTIN,
+                  total: r.total,
                   value: r.value,
                   tax: r.tax,
                   igst: r.igst,
@@ -1154,8 +1179,8 @@ const BooksVsGstr3bReport: React.FC = () => {
               📊 Filed GSTR-3B Return (50% Partition)
             </span>
             <span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-100 dark:bg-indigo-900/60 px-2 py-0.5 rounded">
-              {filteredGstr3bRows.length}{" "}
-              {filteredGstr3bRows.length === 1 ? "Entry" : "Entries"}
+              {gstr3bSummaryRows.length}{" "}
+              {gstr3bSummaryRows.length === 1 ? "Entry" : "Entries"}
             </span>
           </div>
 
@@ -1165,7 +1190,7 @@ const BooksVsGstr3bReport: React.FC = () => {
                 <Loader2 className="animate-spin mb-2 text-indigo-600" size={32} />
                 <p className="text-sm font-medium">Loading GSTR-3B return details...</p>
               </div>
-            ) : filteredGstr3bRows.length === 0 ? (
+            ) : (drill.month ? effectiveGstr3bRows : gstr3bSummaryRows).length === 0 ? (
               <div className="flex flex-col items-center justify-center p-16 text-gray-500 text-center">
                 <FileText className="mb-2 text-gray-400" size={36} />
                 <p className="text-sm font-medium text-gray-600 dark:text-gray-400">
@@ -1188,6 +1213,7 @@ const BooksVsGstr3bReport: React.FC = () => {
           </div>
         </div>
       </div>
+      </MonthDrillScope>
     </div>
   );
 };

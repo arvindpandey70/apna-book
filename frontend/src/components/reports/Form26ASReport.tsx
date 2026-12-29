@@ -17,7 +17,7 @@ import {
   type StoredReportData,
 } from "../../services/reportImportService";
 import PeriodFilter from "../common/PeriodFilter";
-import MonthWiseSummary from "./MonthWiseSummary";
+import MonthWiseSummary, { useMonthDrill, MonthDrillScope } from "./MonthWiseSummary";
 
 interface BooksTdsRow {
   id: number | string;
@@ -79,6 +79,8 @@ const Form26ASReport: React.FC = () => {
   const [selectedQuarter, setSelectedQuarter] = useState<1 | 2 | 3 | 4 | null>(null);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const drill = useMonthDrill(`${fromDate}|${toDate}`);
+  const { inMonth } = drill;
 
   const companyId = localStorage.getItem("company_id") || "";
   const ownerType =
@@ -243,9 +245,10 @@ const Form26ASReport: React.FC = () => {
   }, [reportData]);
 
   const filteredBooks = useMemo(() => {
-    if (!searchTerm.trim()) return booksRows;
+    const rows = booksRows.filter((r) => inMonth(r.date));
+    if (!searchTerm.trim()) return rows;
     const t = searchTerm.toLowerCase();
-    return booksRows.filter(
+    return rows.filter(
       (r) =>
         (r.ledgerName || "").toLowerCase().includes(t) ||
         (r.oppositeLedgerName || "").toLowerCase().includes(t) ||
@@ -256,10 +259,10 @@ const Form26ASReport: React.FC = () => {
         r.voucherNumber.toLowerCase().includes(t) ||
         String(r.tdsDeducted).includes(t)
     );
-  }, [booksRows, searchTerm]);
+  }, [booksRows, searchTerm, inMonth]);
 
   const filteredAs26 = useMemo(() => {
-    let rows = as26Rows;
+    let rows = as26Rows.filter((r) => inMonth(r.transactionDate));
     if (fromDate || toDate) {
       rows = rows.filter((r) => {
         const d = String(r.transactionDate || "").slice(0, 10);
@@ -279,7 +282,7 @@ const Form26ASReport: React.FC = () => {
         String(r.tdsDeposited).includes(t) ||
         r.status.toLowerCase().includes(t)
     );
-  }, [as26Rows, searchTerm, fromDate, toDate]);
+  }, [as26Rows, searchTerm, fromDate, toDate, inMonth]);
 
   const booksTotalTds = useMemo(
     () => filteredBooks.reduce((s, r) => s + r.tdsDeducted, 0),
@@ -334,6 +337,7 @@ const Form26ASReport: React.FC = () => {
             fromDate={fromDate}
             toDate={toDate}
             onDateChange={(f, t) => {
+              drill.setMonth(null);
               setFromDate(f);
               setToDate(t);
             }}
@@ -416,6 +420,7 @@ const Form26ASReport: React.FC = () => {
       )}
 
       {/* 50% - 50% Split tables */}
+      <MonthDrillScope drill={drill}>
       <div className="grid grid-cols-2 gap-3 items-stretch">
         {/* Books — Left 50% */}
         <div className={`border rounded-xl overflow-hidden min-w-0 flex flex-col ${cardBg}`}>
@@ -434,6 +439,8 @@ const Form26ASReport: React.FC = () => {
               </div>
             ) : (
               <MonthWiseSummary
+                inheritHeight
+                detailLabel="Voucher / Ledger"
                 columns={[
                   { key: "debit", label: "Debit" },
                   { key: "credit", label: "Credit" },
@@ -443,6 +450,10 @@ const Form26ASReport: React.FC = () => {
                   const isCredit = (r.entryType || "").toLowerCase() === "credit";
                   return {
                     date: r.date,
+                    ref: r.voucherNumber,
+                    party: r.oppositeLedgerName || r.deductorName || r.ledgerName,
+                    partyId: r.ledgerName || r.deductorTan,
+                    tag: r.voucherType,
                     debit: isCredit ? 0 : amount,
                     credit: isCredit ? amount : 0,
                   };
@@ -463,7 +474,7 @@ const Form26ASReport: React.FC = () => {
             </span>
           </div>
           <div className="overflow-x-auto max-h-[480px] flex-1">
-            {filteredAs26.length === 0 && (
+            {(drill.month ? as26Rows : filteredAs26).length === 0 && (
               <div className="px-3 pt-4 text-center text-xs text-gray-500">
                 <p className="mb-2">No ATS 168 data found for this period.</p>
                 <button
@@ -476,6 +487,8 @@ const Form26ASReport: React.FC = () => {
               </div>
             )}
             <MonthWiseSummary
+              inheritHeight
+              detailLabel="Deductor"
               columns={[
                 { key: "paid", label: "Amount Paid" },
                 { key: "deducted", label: "TDS Deducted" },
@@ -483,6 +496,10 @@ const Form26ASReport: React.FC = () => {
               ]}
               entries={filteredAs26.map((r) => ({
                 date: r.transactionDate,
+                ref: r.deductorName || r.deductorTan,
+                party: r.deductorName ? r.deductorTan : "",
+                partyId: r.status || r.bookingStatus,
+                tag: r.section,
                 paid: r.amountPaid,
                 deducted: r.tdsDeducted,
                 deposited: r.tdsDeposited,
@@ -491,6 +508,7 @@ const Form26ASReport: React.FC = () => {
           </div>
         </div>
       </div>
+      </MonthDrillScope>
     </div>
   );
 };

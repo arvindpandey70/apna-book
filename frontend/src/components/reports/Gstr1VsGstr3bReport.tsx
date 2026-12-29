@@ -38,7 +38,7 @@ import {
   isDateInRange,
   isPeriodInRange,
 } from "./gst-scanner/GstJsonScanner";
-import MonthWiseSummary, { type MonthWiseEntry } from "./MonthWiseSummary";
+import MonthWiseSummary, { useMonthDrill, MonthDrillScope, mapGstr3bEntries, toNumber, type MonthWiseEntry } from "./MonthWiseSummary";
 import { getReportData, type StoredReportData } from "../../services/reportImportService";
 
 interface Gstr3bSummary {
@@ -122,6 +122,8 @@ const Gstr1VsGstr3bReport: React.FC = () => {
   const [periodPreset, setPeriodPreset] = useState<string>("all");
   const [fromDate, setFromDate] = useState<string>("");
   const [toDate, setToDate] = useState<string>("");
+  const drill = useMonthDrill(`${fromDate}|${toDate}`);
+  const { inMonth } = drill;
   const [selectedQuarter, setSelectedQuarter] = useState<string>("");
   const [selectedMonth, setSelectedMonth] = useState<string>("");
   const [isQuarterOpen, setIsQuarterOpen] = useState(false);
@@ -350,6 +352,7 @@ const Gstr1VsGstr3bReport: React.FC = () => {
 
   // Handle Preset Change
   const handlePresetChange = (preset: string) => {
+    drill.setMonth(null);
     setSelectedQuarter("");
     setSelectedMonth("");
     setIsQuarterOpen(false);
@@ -476,7 +479,7 @@ const Gstr1VsGstr3bReport: React.FC = () => {
         ) || "1";
 
       const apiBase = import.meta.env.VITE_API_URL || "";
-      const url = `${apiBase}/api/gstr3b?company_id=${targetCompanyId}&owner_type=${ownerType}&owner_id=${ownerId}`;
+      const url = `${apiBase}/api/gstr3b?entries=1&company_id=${targetCompanyId}&owner_type=${ownerType}&owner_id=${ownerId}`;
 
       const res = await fetch(url);
       if (res.ok) {
@@ -525,13 +528,7 @@ const Gstr1VsGstr3bReport: React.FC = () => {
 
         setGstr3bRows(rows);
         setGstr3bMonthly(
-          (Array.isArray(json?.monthly) ? json.monthly : []).map((m: any) => ({
-            date: m.period,
-            value: Number(m.taxable_value || 0),
-            igst: Number(m.integrated_tax || 0),
-            cgst: Number(m.central_tax || 0),
-            sgst: Number(m.state_tax || 0),
-          }))
+          mapGstr3bEntries(json)
         );
       }
     } catch (err) {
@@ -550,6 +547,7 @@ const Gstr1VsGstr3bReport: React.FC = () => {
   // Filtered GSTR-1 B2B Invoices
   const filteredB2bInvoices = useMemo(() => {
     let list = gstr1Invoices;
+    list = list.filter((r) => inMonth(r.idt));
 
     if (fromDate || toDate) {
       list = list.filter((r) => isDateInRange(r.idt, fromDate, toDate));
@@ -566,11 +564,12 @@ const Gstr1VsGstr3bReport: React.FC = () => {
         String(r.val || "").includes(term)
       );
     });
-  }, [gstr1Invoices, fromDate, toDate, searchTerm]);
+  }, [gstr1Invoices, fromDate, toDate, searchTerm, inMonth]);
 
   // Filtered GSTR-1 B2C Summaries
   const filteredB2cSummaries = useMemo(() => {
     let list = gstr1B2cSummaries;
+    if (!inMonth(gstr1Metadata?.fp || gstr1Metadata?.fil_dt)) return [];
 
     if (fromDate || toDate) {
       const inRange = isPeriodInRange(
@@ -592,7 +591,7 @@ const Gstr1VsGstr3bReport: React.FC = () => {
         String(r.txval || "").includes(term)
       );
     });
-  }, [gstr1B2cSummaries, gstr1Metadata, fromDate, toDate, searchTerm]);
+  }, [gstr1B2cSummaries, gstr1Metadata, fromDate, toDate, searchTerm, inMonth]);
 
   // GSTR-1 Invoices Totals (Calculated from filtered rows)
   const gstr1Totals = useMemo(() => {
@@ -617,7 +616,7 @@ const Gstr1VsGstr3bReport: React.FC = () => {
   }, [filteredB2bInvoices]);
 
   // GSTR-3B Totals
-  const gstr3bTotals = useMemo(() => {
+  const gstr3bPeriodTotals = useMemo(() => {
     if (gstr3bRows.length > 0) {
       return gstr3bRows.reduce(
         (acc, r) => {
@@ -648,8 +647,10 @@ const Gstr1VsGstr3bReport: React.FC = () => {
 
   const gstr3bMonthEntries = useMemo<MonthWiseEntry[]>(() => {
     if (gstr3bRows.length === 0) {
-      return (reportDataFallback?.rows || []).map((r) => ({
+      return (reportDataFallback?.rows || []).filter((r) => inMonth(r["Return Period"] || r.returnPeriod)).map((r) => ({
         date: r["Return Period"] || r.returnPeriod,
+        ref: r["Supply Type"] || r["Return Period"] || r.returnPeriod,
+        tag: r["Variance Status"],
         value: r["GSTR3B Taxable Value"] || r.gstr3bTaxable,
         igst: r["GSTR3B IGST"],
         cgst: r["GSTR3B CGST"],
@@ -659,10 +660,28 @@ const Gstr1VsGstr3bReport: React.FC = () => {
     const from = fromDate ? fromDate.slice(0, 7) : "";
     const to = toDate ? toDate.slice(0, 7) : "";
     return gstr3bMonthly.filter((m) => {
-      const p = String(m.date);
-      return (!from || p >= from) && (!to || p <= to);
+      const p = String(m.date).slice(0, 7);
+      return inMonth(m.date) && (!from || p >= from) && (!to || p <= to);
     });
-  }, [gstr3bRows, gstr3bMonthly, reportDataFallback, fromDate, toDate]);
+  }, [gstr3bRows, gstr3bMonthly, reportDataFallback, fromDate, toDate, inMonth]);
+
+  const gstr3bTotals = useMemo(() => {
+    if (!drill.month) return gstr3bPeriodTotals;
+    return gstr3bMonthEntries.reduce<typeof gstr3bPeriodTotals>(
+      (acc, m) => {
+        const igst = toNumber(m.igst);
+        const cgst = toNumber(m.cgst);
+        const sgst = toNumber(m.sgst);
+        acc.txval += toNumber(m.value);
+        acc.igst += igst;
+        acc.cgst += cgst;
+        acc.sgst += sgst;
+        acc.tax += igst + cgst + sgst;
+        return acc;
+      },
+      { txval: 0, igst: 0, cgst: 0, sgst: 0, tax: 0 }
+    );
+  }, [drill.month, gstr3bPeriodTotals, gstr3bMonthEntries]);
 
   // Variances
   const varianceTaxable = gstr1Totals.txval - gstr3bTotals.txval;
@@ -1446,6 +1465,7 @@ const Gstr1VsGstr3bReport: React.FC = () => {
       </div>
 
       {/* Main Content Layout based on viewMode */}
+      <MonthDrillScope drill={drill}>
       <div
         className={`grid gap-6 ${
           viewMode === "split"
@@ -1480,7 +1500,7 @@ const Gstr1VsGstr3bReport: React.FC = () => {
             {/* B2B INVOICES TABLE (EXACT REQUESTED COLUMNS) */}
             {activeTab === "b2b" ? (
               <div className="overflow-x-auto flex-1 min-h-[360px]">
-                {filteredB2bInvoices.length === 0 ? (
+                {(drill.month ? gstr1Invoices : filteredB2bInvoices).length === 0 ? (
                   <div className="py-16 text-center text-gray-500 dark:text-gray-400">
                     <FileText className="mx-auto mb-2 text-gray-400" size={36} />
                     <p className="font-semibold text-sm">No GSTR-1 B2B Invoices Found</p>
@@ -1494,6 +1514,10 @@ const Gstr1VsGstr3bReport: React.FC = () => {
                   <MonthWiseSummary
                     entries={filteredB2bInvoices.map((r) => ({
                       date: r.idt,
+                      ref: r.inum,
+                      partyId: r.ctin,
+                      total: r.val,
+                      tax: Number(r.iamt || 0) + Number(r.camt || 0) + Number(r.samt || 0) + Number(r.csamt || 0),
                       value: r.txval,
                       igst: r.iamt,
                       cgst: r.camt,
@@ -1508,6 +1532,10 @@ const Gstr1VsGstr3bReport: React.FC = () => {
                 <MonthWiseSummary
                   entries={filteredB2cSummaries.map((r) => ({
                     date: gstr1Metadata?.fp || gstr1Metadata?.fil_dt,
+                    ref: `B2C POS ${r.pos || "-"}`,
+                    party: [r.sply_ty, r.rt !== "" && r.rt != null ? `${r.rt}%` : ""].filter(Boolean).join(" • "),
+                    tag: r.typ,
+                    tax: Number(r.iamt || 0) + Number(r.camt || 0) + Number(r.samt || 0) + Number(r.csamt || 0),
                     value: r.txval,
                     igst: r.iamt,
                     cgst: r.camt,
@@ -1580,6 +1608,7 @@ const Gstr1VsGstr3bReport: React.FC = () => {
           </div>
         )}
       </div>
+      </MonthDrillScope>
 
       {/* QUICK JSON UPLOAD MODAL */}
       {isUploadModalOpen && (
