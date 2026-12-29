@@ -4,7 +4,7 @@ const db = require("../db");
 
 router.get("/", async (req, res) => {
   try {
-    const { company_id, owner_type, owner_id } = req.query;
+    const { company_id, owner_type, owner_id, entries } = req.query;
     if (!company_id || !owner_type || !owner_id) {
       return res.status(400).json({
         success: false,
@@ -47,6 +47,7 @@ router.get("/", async (req, res) => {
     const [aItems] = await db.query(
       `
       SELECT
+        svi.voucherId,
         svi.quantity,
         svi.rate,
         svi.cgstRate,
@@ -67,8 +68,24 @@ router.get("/", async (req, res) => {
     );
 
     const monthlyMap = {};
-    const addMonthly = (period, taxable, igst = 0, cgst = 0, sgst = 0) => {
+    const entryMap = {};
+    const addMonthly = (period, voucherId, section, taxable, igst = 0, cgst = 0, sgst = 0) => {
       if (!period) return;
+      if (entries) {
+        const e = (entryMap[`${section}-${voucherId}`] ||= {
+          voucherId,
+          section,
+          period,
+          taxable_value: 0,
+          integrated_tax: 0,
+          central_tax: 0,
+          state_tax: 0,
+        });
+        e.taxable_value += taxable;
+        e.integrated_tax += igst;
+        e.central_tax += cgst;
+        e.state_tax += sgst;
+      }
       const m = (monthlyMap[period] ||= {
         period,
         taxable_value: 0,
@@ -91,6 +108,8 @@ router.get("/", async (req, res) => {
         acc.state_tax += Number(i.sgstRate);
         addMonthly(
           i.period,
+          i.voucherId,
+          "3.1(a)",
           taxable,
           Number(i.igstRate),
           Number(i.cgstRate),
@@ -142,7 +161,7 @@ router.get("/", async (req, res) => {
         bItems.forEach((item) => {
           const val = Number(item.quantity) * Number(item.rate);
           b.total += val;
-          addMonthly(zeroPeriods[item.voucherId], val);
+          addMonthly(zeroPeriods[item.voucherId], item.voucherId, "3.1(b)", val);
           byVoucherMap[item.voucherId] =
             (byVoucherMap[item.voucherId] || 0) + val;
         });
@@ -191,7 +210,7 @@ router.get("/", async (req, res) => {
       items.forEach((it) => {
         const val = Number(it.quantity) * Number(it.rate);
         result.total += val;
-        addMonthly(periods[it.voucherId], val);
+        addMonthly(periods[it.voucherId], it.voucherId, "3.1(c)", val);
         byVoucherMap[it.voucherId] = (byVoucherMap[it.voucherId] || 0) + val;
       });
 
@@ -245,8 +264,33 @@ router.get("/", async (req, res) => {
       }
     );
 
+    const entryList = Object.values(entryMap);
+    if (entryList.length) {
+      const [vouchers] = await db.query(
+        `
+        SELECT sv.id, sv.number, DATE_FORMAT(sv.date, '%Y-%m-%d') AS date,
+               l.name AS partyName, l.gst_number AS partyGSTIN
+        FROM sales_vouchers sv
+        LEFT JOIN ledgers l ON l.id = sv.partyId
+        WHERE sv.id IN (?)
+        `,
+        [[...new Set(entryList.map((e) => e.voucherId))]]
+      );
+      const byId = new Map(vouchers.map((v) => [String(v.id), v]));
+      entryList.forEach((e) => {
+        const v = byId.get(String(e.voucherId)) || {};
+        Object.assign(e, {
+          number: v.number,
+          date: v.date,
+          partyName: v.partyName,
+          partyGSTIN: v.partyGSTIN,
+        });
+      });
+    }
+
     res.json({
       success: true,
+      ...(entries ? { entries: entryList } : {}),
       a,
       b,
       c,

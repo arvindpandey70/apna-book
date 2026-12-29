@@ -30,7 +30,7 @@ import GstJsonScanner, {
   isPeriodInRange,
   normalizeToIsoDate,
 } from "./gst-scanner/GstJsonScanner";
-import MonthWiseSummary, { VALUE_TAX_COLUMNS } from "./MonthWiseSummary";
+import MonthWiseSummary, { useMonthDrill, MonthDrillScope, VALUE_TAX_COLUMNS } from "./MonthWiseSummary";
 
 export interface BookSaleRecord {
   id: string;
@@ -102,6 +102,8 @@ const BooksVsGstr1Report: React.FC = () => {
   const [periodPreset, setPeriodPreset] = useState<string>("all");
   const [fromDate, setFromDate] = useState<string>("");
   const [toDate, setToDate] = useState<string>("");
+  const drill = useMonthDrill(`${fromDate}|${toDate}`);
+  const { inMonth } = drill;
 
   // Quarter & Month Selection States
   const [selectedQuarter, setSelectedQuarter] = useState<string>("");
@@ -426,6 +428,7 @@ const BooksVsGstr1Report: React.FC = () => {
 
   // Handle Preset Change
   const handlePresetChange = (preset: string) => {
+    drill.setMonth(null);
     setSelectedQuarter("");
     setSelectedMonth("");
     setIsQuarterOpen(false);
@@ -488,6 +491,7 @@ const BooksVsGstr1Report: React.FC = () => {
   // Filtered Books Records (filtered by fromDate, toDate, and searchTerm)
   const filteredBooksRecords = useMemo(() => {
     let list = effectiveBooksRecords;
+    list = list.filter((r) => inMonth(r.date));
 
     // Filter by Date Range
     if (fromDate || toDate) {
@@ -506,7 +510,7 @@ const BooksVsGstr1Report: React.FC = () => {
         r.tax.toString().includes(term) ||
         r.total.toString().includes(term)
     );
-  }, [effectiveBooksRecords, fromDate, toDate, searchTerm]);
+  }, [effectiveBooksRecords, fromDate, toDate, searchTerm, inMonth]);
 
   // Helper to determine if a Books record is B2B (registered customer GSTIN)
   const isB2b = (r: BookSaleRecord): boolean => {
@@ -572,6 +576,7 @@ const BooksVsGstr1Report: React.FC = () => {
   const filteredGstr1B2bInvoices = useMemo(() => {
     if (!scannedGstr1Data) return [];
     let list = scannedGstr1Data.b2bInvoices;
+    list = list.filter((r) => inMonth(r.idt));
 
     // Filter by Date Range
     if (fromDate || toDate) {
@@ -587,12 +592,13 @@ const BooksVsGstr1Report: React.FC = () => {
         r.idt.toLowerCase().includes(term) ||
         r.txval.toString().includes(term)
     );
-  }, [scannedGstr1Data, fromDate, toDate, searchTerm]);
+  }, [scannedGstr1Data, fromDate, toDate, searchTerm, inMonth]);
 
   // Filtered GSTR-1 B2C summaries based on fromDate, toDate
   const filteredGstr1B2cSummaries = useMemo(() => {
     if (!scannedGstr1Data) return [];
     let list = scannedGstr1Data.b2cSummaries;
+    if (!inMonth(scannedGstr1Data.metadata.fp || scannedGstr1Data.metadata.fil_dt)) return [];
 
     if (fromDate || toDate) {
       const inRange = isPeriodInRange(
@@ -605,13 +611,14 @@ const BooksVsGstr1Report: React.FC = () => {
     }
 
     return list;
-  }, [scannedGstr1Data, fromDate, toDate]);
+  }, [scannedGstr1Data, fromDate, toDate, inMonth]);
 
   // GSTR-1 Rows from imported report data (spreadsheet fallback)
   const gstr1Rows = reportData?.rows || [];
 
   const filteredGstr1Rows = useMemo(() => {
     let list = gstr1Rows;
+    list = list.filter((r) => inMonth(r["Invoice Date"] || r.invoiceDate));
     if (fromDate || toDate) {
       list = list.filter((r) =>
         isDateInRange(r["Invoice Date"] || r.invoiceDate, fromDate, toDate)
@@ -622,7 +629,7 @@ const BooksVsGstr1Report: React.FC = () => {
     return list.filter((r) =>
       JSON.stringify(r).toLowerCase().includes(term)
     );
-  }, [gstr1Rows, fromDate, toDate, searchTerm]);
+  }, [gstr1Rows, fromDate, toDate, searchTerm, inMonth]);
 
   const totalGstr1Taxable = useMemo(
     () =>
@@ -1160,6 +1167,7 @@ const BooksVsGstr1Report: React.FC = () => {
       ) : null}
 
       {/* 50% - 50% Split Content Partition */}
+      <MonthDrillScope drill={drill}>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Left Partition Table (50%): Books Side */}
         <div
@@ -1254,7 +1262,7 @@ const BooksVsGstr1Report: React.FC = () => {
                   Retry
                 </button>
               </div>
-            ) : filteredBooksRecords.length === 0 ? (
+            ) : !drill.month && filteredBooksRecords.length === 0 ? (
               <div className="flex flex-col items-center justify-center p-16 text-gray-500 text-center">
                 <FileText className="mb-2 text-gray-400" size={36} />
                 <p className="text-sm font-medium text-gray-600 dark:text-gray-400">
@@ -1266,7 +1274,7 @@ const BooksVsGstr1Report: React.FC = () => {
                     : "No sales vouchers recorded in the accounting books"}
                 </p>
               </div>
-            ) : displayedBooksRecords.length === 0 ? (
+            ) : !drill.month && displayedBooksRecords.length === 0 ? (
               <div className="flex flex-col items-center justify-center p-14 text-center text-gray-500">
                 {booksActiveTab === "b2b" ? (
                   <>
@@ -1294,6 +1302,11 @@ const BooksVsGstr1Report: React.FC = () => {
               <MonthWiseSummary
                 entries={displayedBooksRecords.map((r) => ({
                   date: r.date,
+                  ref: r.invoiceNumber,
+                  party: r.partyName,
+                  partyId: r.partyGSTIN,
+                  total: r.total,
+                  tax: r.tax,
                   value: r.value,
                   igst: r.igst,
                   cgst: r.cgst,
@@ -1307,7 +1320,7 @@ const BooksVsGstr1Report: React.FC = () => {
         {/* Right Partition (50%): GSTR-1 Side with GST JSON Scanner */}
         <div className="flex flex-col space-y-4">
           {/* If legacy spreadsheet rows exist, show a view switcher toggle */}
-          {filteredGstr1Rows.length > 0 && (
+          {(drill.month ? gstr1Rows : filteredGstr1Rows).length > 0 && (
             <div
               className={`p-2.5 rounded-xl border flex items-center justify-between text-xs ${
                 theme === "dark"
@@ -1380,6 +1393,10 @@ const BooksVsGstr1Report: React.FC = () => {
                   columns={VALUE_TAX_COLUMNS}
                   entries={filteredGstr1Rows.map((r) => ({
                     date: r["Invoice Date"] || r.invoiceDate,
+                    ref: r["GSTR1 Invoice No"] || r.gstr1InvoiceNo,
+                    party: r["Customer Name"] || r.customerName,
+                    partyId: r["Customer GSTIN"] || r.customerGstin,
+                    tag: r["Match Status"] || r.matchStatus,
                     value: r["GSTR1 Taxable Value"] || r.gstr1Taxable,
                     tax: r["GSTR1 Tax Amount"] || r.gstr1TaxAmount,
                   }))}
@@ -1389,6 +1406,7 @@ const BooksVsGstr1Report: React.FC = () => {
           )}
         </div>
       </div>
+      </MonthDrillScope>
     </div>
   );
 };

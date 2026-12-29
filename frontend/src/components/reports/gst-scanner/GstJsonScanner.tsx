@@ -14,7 +14,7 @@ import {
   FileText,
 } from "lucide-react";
 import { useAppContext } from "../../../context/AppContext";
-import MonthWiseSummary from "../MonthWiseSummary";
+import MonthWiseSummary, { useMonthDrillContext } from "../MonthWiseSummary";
 
 export interface GstReturnMetadata {
   gstin?: string;
@@ -628,9 +628,11 @@ export const GstJsonScanner: React.FC<GstJsonScannerProps> = ({
   };
 
   // Filter B2B invoices by date range and search term
+  const drill = useMonthDrillContext();
   const filteredB2bInvoices = useMemo(() => {
     if (!parsedData) return [];
     let list = parsedData.b2bInvoices;
+    if (drill?.month) list = list.filter((r) => drill.inMonth(r.idt));
 
     // Filter by Date Range (fromDate / toDate)
     if (fromDate || toDate) {
@@ -650,12 +652,13 @@ export const GstJsonScanner: React.FC<GstJsonScannerProps> = ({
         r.idt.toLowerCase().includes(effectiveSearch) ||
         r.txval.toString().includes(effectiveSearch)
     );
-  }, [parsedData, fromDate, toDate, b2bSearchTerm, parentSearchTerm]);
+  }, [parsedData, fromDate, toDate, b2bSearchTerm, parentSearchTerm, drill]);
 
   // Filter B2C summaries by return period overlapping date range
   const filteredB2cSummaries = useMemo(() => {
     if (!parsedData) return [];
     let list = parsedData.b2cSummaries;
+    if (drill && !drill.inMonth(parsedData.metadata.fp || parsedData.metadata.fil_dt)) return [];
 
     if (fromDate || toDate) {
       const inRange = isPeriodInRange(
@@ -668,7 +671,7 @@ export const GstJsonScanner: React.FC<GstJsonScannerProps> = ({
     }
 
     return list;
-  }, [parsedData, fromDate, toDate]);
+  }, [parsedData, fromDate, toDate, drill]);
 
   // Paginated B2B
   const paginatedB2b = useMemo(() => {
@@ -1012,10 +1015,15 @@ export const GstJsonScanner: React.FC<GstJsonScannerProps> = ({
           <div className="overflow-x-auto flex-1 max-h-[500px]">
             {monthWise ? (
               <MonthWiseSummary
+                inheritHeight
                 entries={
                   activeTab === "b2b"
                     ? filteredB2bInvoices.map((r) => ({
                         date: r.idt,
+                        ref: r.inum,
+                        partyId: r.ctin,
+                        total: r.val,
+                        tax: Number(r.iamt || 0) + Number(r.camt || 0) + Number(r.samt || 0) + Number(r.csamt || 0),
                         value: r.txval,
                         igst: r.iamt,
                         cgst: r.camt,
@@ -1023,6 +1031,10 @@ export const GstJsonScanner: React.FC<GstJsonScannerProps> = ({
                       }))
                     : filteredB2cSummaries.map((r) => ({
                         date: parsedData.metadata.fp || parsedData.metadata.fil_dt,
+                        ref: `B2C POS ${r.pos || "-"}`,
+                        party: [r.sply_ty, r.rt !== "" && r.rt != null ? `${r.rt}%` : ""].filter(Boolean).join(" • "),
+                        tag: r.typ,
+                        tax: Number(r.iamt || 0) + Number(r.camt || 0) + Number(r.samt || 0) + Number(r.csamt || 0),
                         value: r.txval,
                         igst: r.iamt,
                         cgst: r.camt,

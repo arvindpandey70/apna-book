@@ -5,7 +5,7 @@ import {
   deleteAisEntry,
   type AisManualEntry,
 } from "../../services/booksVsAisService";
-import MonthWiseSummary from "./MonthWiseSummary";
+import MonthWiseSummary, { useMonthDrillContext } from "./MonthWiseSummary";
 
 interface AisManualPanelProps {
   companyId: string;
@@ -54,16 +54,18 @@ const AisManualPanel: React.FC<AisManualPanelProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
+  const drill = useMonthDrillContext();
   const filteredEntries = React.useMemo(() => {
-    if (!searchTerm.trim()) return entries;
+    const list = drill?.month ? entries.filter((e) => drill.inMonth(e.createdAt)) : entries;
+    if (!searchTerm.trim()) return list;
     const t = searchTerm.toLowerCase().trim();
-    return entries.filter(
+    return list.filter(
       (e) =>
         e.narration.toLowerCase().includes(t) ||
         e.amount.toFixed(2).includes(t) ||
         e.createdAt.toLowerCase().includes(t)
     );
-  }, [entries, searchTerm]);
+  }, [entries, searchTerm, drill]);
 
   const totalAmount = React.useMemo(
     () => filteredEntries.reduce((sum, e) => sum + (Number(e.amount) || 0), 0),
@@ -205,7 +207,7 @@ const AisManualPanel: React.FC<AisManualPanelProps> = ({
 
       {/* Entries Table */}
       <div className="overflow-x-auto max-h-[450px] flex-1">
-        {monthWise ? (
+        {monthWise && !drill?.month ? (
           loading ? (
             <div className="px-3 py-8 text-center text-xs text-gray-500">
               <span className="inline-flex items-center gap-2">
@@ -244,7 +246,9 @@ const AisManualPanel: React.FC<AisManualPanelProps> = ({
             ) : filteredEntries.length === 0 ? (
               <tr>
                 <td colSpan={5} className="px-3 py-8 text-center text-gray-500">
-                  No manual AIS entries added yet. Enter Narration and Amount above and click Save.
+                  {drill?.month
+                    ? `No entries found for ${drill.month}`
+                    : "No manual AIS entries added yet. Enter Narration and Amount above and click Save."}
                 </td>
               </tr>
             ) : (

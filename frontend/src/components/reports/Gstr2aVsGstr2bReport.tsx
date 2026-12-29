@@ -18,7 +18,7 @@ import {
   Check,
 } from "lucide-react";
 import { isDateInRange } from "./gst-scanner/GstJsonScanner";
-import MonthWiseSummary from "./MonthWiseSummary";
+import MonthWiseSummary, { useMonthDrill, MonthDrillScope } from "./MonthWiseSummary";
 import * as XLSX from "xlsx-js-style";
 import Swal from "sweetalert2";
 import {
@@ -50,6 +50,7 @@ interface SplitDoc {
   sgst: number;
   cess: number;
   totalTax: number;
+  val?: number | null;
   itcavl?: string;
 }
 
@@ -89,6 +90,7 @@ function map2aRow(r: Gstr2aB2bInvoiceRow): SplitDoc {
     sgst: round2(r.samt),
     cess: round2(r.csamt),
     totalTax,
+    val: r.val,
   };
 }
 
@@ -105,6 +107,7 @@ function map2bRow(r: Gstr2bB2bInvoiceRow): SplitDoc {
     sgst: round2(r.samt),
     cess: round2(r.csamt),
     totalTax,
+    val: r.val,
     itcavl: r.itcavl || "Y",
   };
 }
@@ -215,6 +218,8 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
   const [periodPreset, setPeriodPreset] = useState<string>("all");
   const [fromDate, setFromDate] = useState<string>("");
   const [toDate, setToDate] = useState<string>("");
+  const drill = useMonthDrill(`${fromDate}|${toDate}`);
+  const { inMonth } = drill;
   const [selectedQuarter, setSelectedQuarter] = useState<string>("");
   const [selectedMonth, setSelectedMonth] = useState<string>("");
   const [isQuarterOpen, setIsQuarterOpen] = useState(false);
@@ -348,6 +353,7 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
   };
 
   const handlePresetChange = (preset: string) => {
+    drill.setMonth(null);
     setSelectedQuarter("");
     setSelectedMonth("");
     setIsQuarterOpen(false);
@@ -480,6 +486,7 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
 
   const filtered2aList = useMemo(() => {
     let list = list2a;
+    list = list.filter((r) => inMonth(r.docDate));
     if (fromDate || toDate) {
       list = list.filter((r) => isDateInRange(r.docDate, fromDate, toDate));
     }
@@ -492,10 +499,11 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
         r.docNumber.toLowerCase().includes(q) ||
         r.docDate.toLowerCase().includes(q)
     );
-  }, [list2a, fromDate, toDate, searchTerm]);
+  }, [list2a, fromDate, toDate, searchTerm, inMonth]);
 
   const filtered2bList = useMemo(() => {
     let list = list2b;
+    list = list.filter((r) => inMonth(r.docDate));
     if (fromDate || toDate) {
       list = list.filter((r) => isDateInRange(r.docDate, fromDate, toDate));
     }
@@ -508,7 +516,7 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
         r.docNumber.toLowerCase().includes(q) ||
         r.docDate.toLowerCase().includes(q)
     );
-  }, [list2b, fromDate, toDate, searchTerm]);
+  }, [list2b, fromDate, toDate, searchTerm, inMonth]);
 
   const total2aTaxable = useMemo(
     () => round2(filtered2aList.reduce((s, r) => s + r.txval, 0)),
@@ -1207,6 +1215,7 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
           <p className="text-sm opacity-75">Loading GSTR-2A and GSTR-2B statements...</p>
         </div>
       ) : (
+        <MonthDrillScope drill={drill}>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Left Partition Table (50%): GSTR-2A */}
           <div className={`border rounded-xl overflow-hidden flex flex-col ${cardBg}`}>
@@ -1220,8 +1229,14 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
             </div>
             <div className="overflow-x-auto flex-1">
               <MonthWiseSummary
+                detailLabel="Invoice / Supplier"
                 entries={filtered2aList.map((r) => ({
                   date: r.docDate,
+                  ref: r.docNumber,
+                  party: r.trdnm,
+                  partyId: r.ctin,
+                  tax: r.totalTax,
+                  total: r.val,
                   value: r.txval,
                   igst: r.igst,
                   cgst: r.cgst,
@@ -1243,8 +1258,14 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
             </div>
             <div className="overflow-x-auto flex-1">
               <MonthWiseSummary
+                detailLabel="Invoice / Supplier"
                 entries={filtered2bList.map((r) => ({
                   date: r.docDate,
+                  ref: r.docNumber,
+                  party: r.trdnm,
+                  partyId: r.ctin,
+                  tax: r.totalTax,
+                  total: r.val,
                   value: r.txval,
                   igst: r.igst,
                   cgst: r.cgst,
@@ -1254,6 +1275,7 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
             </div>
           </div>
         </div>
+        </MonthDrillScope>
       )}
 
       {/* Upload Modal for 2A / 2B */}
