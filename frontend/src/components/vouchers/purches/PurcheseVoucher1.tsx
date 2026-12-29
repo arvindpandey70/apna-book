@@ -512,6 +512,7 @@ const PurchaseVoucher: React.FC = () => {
   const navigate = useNavigate();
   const printRef = useRef<HTMLDivElement>(null);
   const itemEntriesSnapshotRef = useRef<VoucherEntryLine[] | null>(null);
+  const accountingEntriesSnapshotRef = useRef<VoucherEntryLine[] | null>(null);
   // Prefer `userType` (set at login) but fall back to legacy `supplier` key
   const companyId = localStorage.getItem("company_id");
   const ownerType = localStorage.getItem("supplier");
@@ -2119,7 +2120,7 @@ const PurchaseVoucher: React.FC = () => {
           return {
             ...prev,
             mode: nextMode,
-            entries: convertItemInvoiceToAccountingEntries({
+            entries: accountingEntriesSnapshotRef.current || convertItemInvoiceToAccountingEntries({
               entries: prev.entries,
               partyId: prev.partyId,
               purchaseLedgerId: prev.purchaseLedgerId,
@@ -2136,7 +2137,42 @@ const PurchaseVoucher: React.FC = () => {
         }
 
         const restored = itemEntriesSnapshotRef.current;
-        itemEntriesSnapshotRef.current = null;
+        if (!restored && prev.entries.some((e) => e.ledgerId && Number(e.amount) > 0)) {
+          accountingEntriesSnapshotRef.current = prev.entries;
+          const debits = prev.entries
+            .filter((e) => e.type === "debit" && Number(e.amount) > 0)
+            .map((e) => ({ ...e, name: getLedgerNameById(e.ledgerId, safeLedgers).toLowerCase() }));
+          const taxes = debits.filter((e) => /[csi]gst/.test(e.name));
+          const taxRate = taxes[0] ? extractGstPercent(taxes[0].name) * (taxes[0].name.includes("igst") ? 1 : 2) : 0;
+          const prefilled = debits
+            .filter((e) => !taxes.includes(e))
+            .map((e, i) => {
+              const gst = taxes.length ? extractGstPercent(e.name) || taxRate : 0;
+              const { cgstRate, sgstRate, igstRate } = resolvePurchaseGst(gst, companyState || "", supplierState);
+              const taxId = (k: string, r: number) => {
+                if (!r) return "";
+                const own = taxes.filter((t) => t.name.includes(k));
+                return String(own.find((t) => extractGstPercent(t.name) === r)?.ledgerId || findTaxLedger(k, r, safeLedgers)?.id || own[0]?.ledgerId || "");
+              };
+              return {
+                ...blankItemEntry(),
+                id: `e${i + 1}`,
+                quantity: 1,
+                rate: Number(e.amount),
+                amount: Number(e.amount),
+                purchaseLedgerId: String(e.ledgerId || ""),
+                gstRate: gst,
+                cgstRate,
+                sgstRate,
+                igstRate,
+                cgstLedgerId: taxId("cgst", cgstRate),
+                sgstLedgerId: taxId("sgst", sgstRate),
+                gstLedgerId: taxId("igst", igstRate),
+                prefilled: true,
+              };
+            });
+          if (prefilled.length > 0) return { ...prev, mode: nextMode, entries: prefilled };
+        }
         return {
           ...prev,
           mode: nextMode,
@@ -2426,6 +2462,15 @@ const PurchaseVoucher: React.FC = () => {
           trackingOptions: [],
           sub_attributes: {}
         };
+        if (entry.prefilled) {
+          updatedEntries[index] = {
+            ...entry,
+            itemId: value,
+            hsnCode: updatedEntries[index].hsnCode,
+            unitName: updatedEntries[index].unitName,
+            batches: updatedEntries[index].batches,
+          };
+        }
 
         setFormData(prev => ({ ...prev, entries: updatedEntries }));
 
@@ -2700,7 +2745,7 @@ const PurchaseVoucher: React.FC = () => {
           (i) => String(i.id) === String(e.itemId)
         );
 
-        const gst = Number(item?.gstRate) || 0;
+        const gst = Number(e.prefilled ? e.gstRate : item?.gstRate) || 0;
         const gstFields = resolvePurchaseGst(
           gst,
           companyState || "",
