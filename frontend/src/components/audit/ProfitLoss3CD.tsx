@@ -5,8 +5,8 @@ import { Loader2, ChevronDown, ChevronRight } from 'lucide-react';
 import {
   buildAllGroups,
   isDescendant as isGroupDescendant,
-  isUnderPurchaseAccounts,
-  isUnderSalesAccounts,
+  isPurchaseLedger,
+  isSalesLedger,
 } from '../../utils/plGroupHelpers';
 
 interface LedgerItem {
@@ -89,29 +89,33 @@ const ProfitLoss3CD: React.FC = () => {
           fetchedGroups = await groupsRes.json();
         }
 
-        const mergedGroups = buildAllGroups(fetchedGroups || [], contextLedgerGroups || []);
-        if (isMounted) setAllGroups(mergedGroups);
-
         // Fetch group-summary for ledgers
         const summaryRes = await fetch(`${import.meta.env.VITE_API_URL}/api/group-summary?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}`);
         if (!summaryRes.ok) throw new Error('Failed to fetch group summary');
         const summaryData = await summaryRes.json();
         const fetchedLedgers: LedgerItem[] = summaryData.ledgers || [];
+        const groupsForMatch = buildAllGroups(
+          [...(fetchedGroups || []), ...(summaryData.ledgerGroups || [])],
+          contextLedgerGroups || []
+        );
 
-        if (isMounted) setLedgers(fetchedLedgers);
+        if (isMounted) {
+          setLedgers(fetchedLedgers);
+          setAllGroups(groupsForMatch);
+        }
 
         // Categorize ledgers for Trading Account calculations
-        const purLeds = fetchedLedgers.filter(l => isUnderPurchaseAccounts(mergedGroups, l.group_id));
-        const saleLeds = fetchedLedgers.filter(l => isUnderSalesAccounts(mergedGroups, l.group_id));
+        const purLeds = fetchedLedgers.filter(l => isPurchaseLedger(groupsForMatch, l));
+        const saleLeds = fetchedLedgers.filter(l => isSalesLedger(groupsForMatch, l));
         const dirExpLeds = fetchedLedgers.filter(l => {
           const gid = String(l.group_id);
           const gtype = (l.groupType || "").toLowerCase();
-          return isGroupDescendant(mergedGroups, gid, -7) || gtype.includes("direct-expense");
+          return isGroupDescendant(groupsForMatch, gid, -7) || gtype.includes("direct-expense");
         });
         const dirIncLeds = fetchedLedgers.filter(l => {
           const gid = String(l.group_id);
           const gtype = (l.groupType || "").toLowerCase();
-          return isGroupDescendant(mergedGroups, gid, -8) || gtype.includes("direct-income");
+          return isGroupDescendant(groupsForMatch, gid, -8) || gtype.includes("direct-income");
         });
 
         const normalizeStr = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, '');

@@ -3,8 +3,8 @@ import { useAppContext } from "../context/AppContext";
 import {
   buildAllGroups,
   isDescendant,
-  isUnderPurchaseAccounts,
-  isUnderSalesAccounts,
+  isPurchaseLedger,
+  isSalesLedger,
 } from "../utils/plGroupHelpers";
 
 export const useProfitLossSync = () => {
@@ -65,8 +65,8 @@ export const useProfitLossSync = () => {
                 setDirectexpense(ledgers.filter((l: any) => isDescendant(allGroups, l.group_id, -7)));
                 setIndirectExpenses(ledgers.filter((l: any) => isDescendant(allGroups, l.group_id, -10)));
                 setIndirectIncome(ledgers.filter((l: any) => isDescendant(allGroups, l.group_id, -11)));
-                setPurchaseLedgers(ledgers.filter((l: any) => isUnderPurchaseAccounts(allGroups, l.group_id)));
-                setSalesLedgers(ledgers.filter((l: any) => isUnderSalesAccounts(allGroups, l.group_id)));
+                setPurchaseLedgers(ledgers.filter((l: any) => isPurchaseLedger(allGroups, l)));
+                setSalesLedgers(ledgers.filter((l: any) => isSalesLedger(allGroups, l)));
 
                 const normalizeStr = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, '');
                 const stockInHandGroup = (ledgerGroups || []).find(g => {

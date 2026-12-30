@@ -108,6 +108,38 @@ export const buildAllGroups = (
     });
   });
 
+  // Nested subgroups can point at an admin template parent id (e.g. Taxable
+  // Purchase 111) that is omitted from the company group list because the
+  // company already has a same-named copy (id 115). Recreate the missing
+  // parent so purchase/sales ledger walks still reach -15/-16.
+  let synthesized = true;
+  while (synthesized) {
+    synthesized = false;
+    Array.from(map.values()).forEach((g) => {
+      const parentId = getGroupParent(g);
+      if (parentId === null || map.has(String(parentId))) return;
+
+      const parentName = String(g.parent_name || g.parentName || "").trim();
+      if (!parentName) return;
+
+      const twin = Array.from(map.values()).find(
+        (candidate) =>
+          Number(candidate.id) !== parentId &&
+          normalizeStr(candidate.name || "") === normalizeStr(parentName)
+      );
+      const twinParent = twin ? getGroupParent(twin) : null;
+      map.set(String(parentId), {
+        id: parentId,
+        name: parentName,
+        parent: twinParent,
+        parent_id: twinParent,
+        nature: twin?.nature || g.parent_nature || g.parentNature || g.nature || null,
+        type: twin?.type || g.parent_type || g.parentType || null,
+      });
+      synthesized = true;
+    });
+  }
+
   // Inherit nature from parent chain when missing (company copies of system groups)
   map.forEach((g, key) => {
     if (g.nature) return;
@@ -244,6 +276,42 @@ export const isUnderSalesAccounts = (
     systemId: -16,
     rootNameNormalized: "salesaccounts",
   });
+
+const ledgerGroupNames = (ledger: any): string[] =>
+  [
+    ledger?.group_name,
+    ledger?.groupName,
+    ledger?.parent_group_name,
+    ledger?.parentGroupName,
+  ]
+    .map((name) => normalizeStr(String(name || "")))
+    .filter(Boolean);
+
+/** Purchase ledger even when the parent group row is missing from the tree. */
+export const isPurchaseLedger = (allGroups: PlGroup[], ledger: any): boolean => {
+  const groupId = ledger?.group_id ?? ledger?.groupId;
+  if (isUnderPurchaseAccounts(allGroups, groupId)) return true;
+  return ledgerGroupNames(ledger).some(
+    (name) =>
+      name === "purchaseaccounts" ||
+      name === "taxablepurchase" ||
+      name === "nontaxablepurchase" ||
+      name.includes("purchase")
+  );
+};
+
+/** Sales ledger even when the parent group row is missing from the tree. */
+export const isSalesLedger = (allGroups: PlGroup[], ledger: any): boolean => {
+  const groupId = ledger?.group_id ?? ledger?.groupId;
+  if (isUnderSalesAccounts(allGroups, groupId)) return true;
+  return ledgerGroupNames(ledger).some(
+    (name) =>
+      name === "salesaccounts" ||
+      name === "taxablesales" ||
+      name === "nontaxablesales" ||
+      name.includes("sales")
+  );
+};
 
 export type AccountRootOpts = {
   systemId: number;

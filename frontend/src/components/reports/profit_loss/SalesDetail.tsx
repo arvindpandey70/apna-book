@@ -8,7 +8,7 @@ import {
   findAccountRootIds,
   getChildAccountGroups,
   getDirectGroupLedgers,
-  isUnderSalesAccounts,
+  isSalesLedger,
   type AccountRootOpts,
   type PlGroup,
 } from "../../../utils/plGroupHelpers";
@@ -76,7 +76,7 @@ const SalesDetail: React.FC = () => {
         );
 
         const sales = ledgers
-          .filter((l: any) => isUnderSalesAccounts(groups, l.group_id))
+          .filter((l: any) => isSalesLedger(groups, l))
           .map((l: any) => ({
             id: Number(l.id),
             name: l.name,

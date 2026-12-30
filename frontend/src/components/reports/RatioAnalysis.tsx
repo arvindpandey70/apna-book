@@ -29,8 +29,8 @@ import {
   getFinancialYearRange,
   getGroupParent,
   isDescendant,
-  isUnderPurchaseAccounts,
-  isUnderSalesAccounts,
+  isPurchaseLedger,
+  isSalesLedger,
   type PlGroup,
 } from "../../utils/plGroupHelpers";
 
@@ -524,10 +524,10 @@ const RatioAnalysis: React.FC = () => {
     );
 
     const salesLedgers = ledgers.filter((l) =>
-      isUnderSalesAccounts(mergedGroups, l.groupId)
+      isSalesLedger(mergedGroups, l)
     );
     const purchaseLedgers = ledgers.filter((l) =>
-      isUnderPurchaseAccounts(mergedGroups, l.groupId)
+      isPurchaseLedger(mergedGroups, l)
     );
     const directExpLedgers = ledgers.filter((l) =>
       isUnderGroup(l.groupId, -7, ["Direct Expenses", "Direct Expense"])

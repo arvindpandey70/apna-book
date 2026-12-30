@@ -9,8 +9,8 @@ import PeriodFilter from "../common/PeriodFilter";
 import {
   buildAllGroups,
   isDescendant,
-  isUnderPurchaseAccounts,
-  isUnderSalesAccounts,
+  isPurchaseLedger,
+  isSalesLedger,
 } from "../../utils/plGroupHelpers";
 
 interface ProfitLossProps {
@@ -292,7 +292,7 @@ const ProfitLoss: React.FC<ProfitLossProps> = ({ showHeader = true }) => {
 
         // Purchase → system -15, nested subgroups, or company-local "Purchase Accounts"
         const purchases: SimpleLedger[] = ledgers
-          .filter((l: any) => isUnderPurchaseAccounts(allGroups, l.group_id))
+          .filter((l: any) => isPurchaseLedger(allGroups, l))
           .map((l: any) => ({
             id: Number(l.id),
             name: l.name,
@@ -301,7 +301,7 @@ const ProfitLoss: React.FC<ProfitLossProps> = ({ showHeader = true }) => {
 
         // Sales → system -16, nested subgroups, or company-local "Sales Accounts"
         const sales: SimpleLedger[] = ledgers
-          .filter((l: any) => isUnderSalesAccounts(allGroups, l.group_id))
+          .filter((l: any) => isSalesLedger(allGroups, l))
           .map((l: any) => ({
             id: Number(l.id),
             name: l.name,
