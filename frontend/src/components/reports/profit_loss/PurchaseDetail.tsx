@@ -8,7 +8,7 @@ import {
   findAccountRootIds,
   getChildAccountGroups,
   getDirectGroupLedgers,
-  isUnderPurchaseAccounts,
+  isPurchaseLedger,
   type AccountRootOpts,
   type PlGroup,
 } from "../../../utils/plGroupHelpers";
@@ -80,7 +80,7 @@ const PurchaseDetail: React.FC = () => {
         );
 
         const purchases = ledgers
-          .filter((l: any) => isUnderPurchaseAccounts(groups, l.group_id))
+          .filter((l: any) => isPurchaseLedger(groups, l))
           .map((l: any) => ({
             id: Number(l.id),
             name: l.name,

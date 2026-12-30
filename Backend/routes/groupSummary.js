@@ -592,6 +592,55 @@ router.get("/api/group-summary", async (req, res) => {
       [company_id, owner_type, owner_id]
     );
 
+    // Include ancestor groups that nested subgroups still point to
+    // (admin template ids hidden by same-named company copies).
+    const groupById = new Map(ledgerGroups.map((g) => [Number(g.id), g]));
+    let missingParentIds = [
+      ...new Set(
+        ledgerGroups
+          .map((g) => Number(g.parent_id))
+          .filter((id) => id > 0 && !groupById.has(id))
+      ),
+    ];
+    while (missingParentIds.length) {
+      const [ancestors] = await pool.query(
+        `
+        SELECT
+          g.id,
+          g.name,
+          g.type,
+          g.nature,
+          g.parent               AS parent_id,
+          pg.name                AS parent_name,
+          pg.type                AS parent_type,
+          pg.nature              AS parent_nature,
+          g.alias,
+          g.behavesLikeSubLedger,
+          g.nettBalancesForReporting,
+          g.usedForCalculation,
+          g.allocationMethod,
+          g.company_id,
+          g.owner_type,
+          g.owner_id
+        FROM ledger_groups g
+        LEFT JOIN ledger_groups pg ON g.parent = pg.id
+        WHERE g.id IN (?)
+        `,
+        [missingParentIds]
+      );
+      missingParentIds = [];
+      ancestors.forEach((g) => {
+        const id = Number(g.id);
+        if (groupById.has(id)) return;
+        groupById.set(id, g);
+        ledgerGroups.push(g);
+        const parentId = Number(g.parent_id);
+        if (parentId > 0 && !groupById.has(parentId)) {
+          missingParentIds.push(parentId);
+        }
+      });
+    }
+
     /* =====================================================
        2️⃣ BUILD LEDGERS QUERY (WITH GROUP + PARENT GROUP)
     ===================================================== */
