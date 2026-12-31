@@ -18,10 +18,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Check,
+  Trash2,
 } from "lucide-react";
-import { getReportData, type StoredReportData } from "../../services/reportImportService";
+import Swal from "sweetalert2";
+import { getReportData, clearReportData, type StoredReportData } from "../../services/reportImportService";
 import {
   fetchLatestGstr2aFromDatabase,
+  listGstr2aImports,
+  deleteGstr2aFromDatabase,
   type ParsedGstr2aData,
 } from "../../services/gstr2aImportService";
 import { isDateInRange } from "./gst-scanner/GstJsonScanner";
@@ -301,6 +305,68 @@ const BooksVs2aReport: React.FC = () => {
       console.error("Error fetching persisted GSTR-2A:", err);
     }
   }, [activeCompanyId, companyInfo]);
+
+  const [isDeleting2a, setIsDeleting2a] = useState(false);
+
+  const handleDeleteGstr2a = async () => {
+    const companyId =
+      activeCompanyId || companyInfo?.id || localStorage.getItem("company_id");
+    if (!companyId || isDeleting2a) return;
+    try {
+      const imports = await listGstr2aImports(companyId);
+      const monthNames = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+      ];
+      const inputOptions: Record<string, string> = {};
+      imports.forEach((imp) => {
+        const fp = String(imp.return_period || "");
+        if (!fp) return;
+        const m = /^\d{6}$/.test(fp) ? Number(fp.slice(0, 2)) : 0;
+        inputOptions[fp] =
+          m >= 1 && m <= 12 ? `${monthNames[m - 1]} ${fp.slice(2)}` : fp;
+      });
+      inputOptions.ALL = "All Months";
+
+      const confirm = await Swal.fire({
+        title: "Delete GSTR-2A Data",
+        text: "Select which month's GSTR-2A data to delete:",
+        icon: "warning",
+        input: "select",
+        inputOptions,
+        showCancelButton: true,
+        confirmButtonColor: "#dc2626",
+        confirmButtonText: "Yes, Delete",
+        cancelButtonText: "Cancel",
+      });
+      if (!confirm.isConfirmed || !confirm.value) return;
+      const selected = String(confirm.value);
+      setIsDeleting2a(true);
+      await deleteGstr2aFromDatabase(companyId, selected);
+      if (selected === "ALL") {
+        clearReportData("books-vs-2a", String(companyId));
+        setReportData(null);
+      }
+      await fetchGstr2aFromDb();
+      Swal.fire({
+        icon: "success",
+        title: "Deleted",
+        text:
+          selected === "ALL"
+            ? "All GSTR-2A data deleted successfully."
+            : `${inputOptions[selected] || selected} GSTR-2A data deleted successfully.`,
+      });
+    } catch (err: any) {
+      console.error("Error deleting GSTR-2A data:", err);
+      Swal.fire({
+        icon: "error",
+        title: "Delete Failed",
+        text: err?.response?.data?.message || err?.response?.data?.error || "Failed to delete GSTR-2A data",
+      });
+    } finally {
+      setIsDeleting2a(false);
+    }
+  };
 
   useEffect(() => {
     const data = getReportData("books-vs-2a");
@@ -603,6 +669,16 @@ const BooksVs2aReport: React.FC = () => {
             <Upload size={16} />
             Import / Update GSTR-2A
           </button>
+          {(dbGstr2aData || reportData) && (
+            <button
+              onClick={handleDeleteGstr2a}
+              disabled={isDeleting2a}
+              className="px-4 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-sm font-medium rounded-lg shadow-sm transition-colors flex items-center gap-2"
+            >
+              <Trash2 size={16} />
+              {isDeleting2a ? "Deleting..." : "Delete GSTR-2A"}
+            </button>
+          )}
         </div>
       </div>
 

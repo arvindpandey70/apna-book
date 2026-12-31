@@ -16,6 +16,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Check,
+  Trash2,
 } from "lucide-react";
 import { isDateInRange } from "./gst-scanner/GstJsonScanner";
 import MonthWiseSummary, { useMonthDrill, MonthDrillScope } from "./MonthWiseSummary";
@@ -25,6 +26,7 @@ import {
   fetchLatestGstr2bFromDatabase,
   listGstr2bImports,
   saveGstr2bToDatabase,
+  deleteGstr2bImport,
   type ParsedGstr2bData,
   type Gstr2bB2bInvoiceRow,
 } from "../../services/gstr2bImportService";
@@ -33,6 +35,7 @@ import {
   fetchLatestGstr2aFromDatabase,
   listGstr2aImports,
   saveGstr2aToDatabase,
+  deleteGstr2aFromDatabase,
   parseGstr2aJson,
   type ParsedGstr2aData,
   type Gstr2aB2bInvoiceRow,
@@ -392,8 +395,8 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
         listGstr2bImports(targetCompanyId),
       ]);
 
-      if (res2a.status === "fulfilled" && res2a.value) setData2a(res2a.value);
-      if (res2b.status === "fulfilled" && res2b.value) setData2b(res2b.value);
+      if (res2a.status === "fulfilled") setData2a(res2a.value ?? null);
+      if (res2b.status === "fulfilled") setData2b(res2b.value ?? null);
 
       if (list2a.status === "fulfilled") {
         setPeriods2a(
@@ -535,6 +538,67 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
     [filtered2bList]
   );
 
+  const handleDeleteMonthData = async (target: "2a" | "2b") => {
+    const companyId = activeCompanyId || companyInfo?.id || localStorage.getItem("company_id");
+    if (!companyId) return;
+    const label = target === "2a" ? "GSTR-2A" : "GSTR-2B";
+    try {
+      const imports = (
+        target === "2a" ? await listGstr2aImports(companyId) : await listGstr2bImports(companyId)
+      ) as Array<Record<string, unknown>>;
+      const monthNames = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+      ];
+      const inputOptions: Record<string, string> = {};
+      imports.forEach((imp) => {
+        const fp = String(imp.return_period || "");
+        if (!fp) return;
+        const m = /^\d{6}$/.test(fp) ? Number(fp.slice(0, 2)) : 0;
+        inputOptions[fp] = m >= 1 && m <= 12 ? `${monthNames[m - 1]} ${fp.slice(2)}` : fp;
+      });
+      inputOptions.ALL = "All Months";
+
+      const confirm = await Swal.fire({
+        title: `Delete ${label} Data`,
+        text: `Select which month's ${label} data to delete:`,
+        icon: "warning",
+        input: "select",
+        inputOptions,
+        showCancelButton: true,
+        confirmButtonColor: "#dc2626",
+        confirmButtonText: "Yes, Delete",
+        cancelButtonText: "Cancel",
+      });
+      if (!confirm.isConfirmed || !confirm.value) return;
+      const selected = String(confirm.value);
+      if (target === "2a") {
+        await deleteGstr2aFromDatabase(companyId, selected);
+      } else {
+        const toDelete =
+          selected === "ALL"
+            ? imports
+            : imports.filter((imp) => String(imp.return_period || "") === selected);
+        await Promise.all(toDelete.map((imp) => deleteGstr2bImport(Number(imp.id), companyId)));
+      }
+      await loadAllData();
+      Swal.fire({
+        icon: "success",
+        title: "Deleted",
+        text:
+          selected === "ALL"
+            ? `All ${label} data deleted successfully.`
+            : `${inputOptions[selected] || selected} ${label} data deleted successfully.`,
+      });
+    } catch (err: any) {
+      Swal.fire({
+        icon: "error",
+        title: "Delete Failed",
+        text: err?.response?.data?.message || err?.response?.data?.error || `Failed to delete ${label} data`,
+      });
+    }
+  };
+
   // Upload handler (JSON / Excel / CSV)
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -595,16 +659,19 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
           };
         }
 
-        setData2a(parsed);
         if (targetCompanyId) {
           try {
             await saveGstr2aToDatabase(parsed, targetCompanyId, {
               ownerType: "company",
               rawJson: rawObj,
             });
+            await loadAllData();
           } catch (saveErr) {
             console.warn("Could not persist GSTR-2A to backend, kept in UI:", saveErr);
+            setData2a(parsed);
           }
+        } else {
+          setData2a(parsed);
         }
         Swal.fire({
           icon: "success",
@@ -669,16 +736,19 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
           };
         }
 
-        setData2b(parsed);
         if (targetCompanyId) {
           try {
             await saveGstr2bToDatabase(parsed, targetCompanyId, {
               ownerType: "company",
               rawJson: rawObj,
             });
+            await loadAllData();
           } catch (saveErr) {
             console.warn("Could not persist GSTR-2B to backend, kept in UI:", saveErr);
+            setData2b(parsed);
           }
+        } else {
+          setData2b(parsed);
         }
         Swal.fire({
           icon: "success",
@@ -813,6 +883,26 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
             <Upload size={15} />
             Upload GSTR-2B
           </button>
+          {data2a && (
+            <button
+              type="button"
+              onClick={() => handleDeleteMonthData("2a")}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg bg-red-600 hover:bg-red-700 text-white shadow-sm transition"
+            >
+              <Trash2 size={15} />
+              Delete 2A
+            </button>
+          )}
+          {data2b && (
+            <button
+              type="button"
+              onClick={() => handleDeleteMonthData("2b")}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg bg-red-600 hover:bg-red-700 text-white shadow-sm transition"
+            >
+              <Trash2 size={15} />
+              Delete 2B
+            </button>
+          )}
           <button
             type="button"
             onClick={handleExportExcel}
@@ -1182,7 +1272,7 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
               aria-label="GSTR-2A Period"
               className={`px-2.5 py-1.5 text-xs rounded-lg border ${inputCls}`}
             >
-              <option value="latest">2A: Latest</option>
+              <option value="latest">2A: All Months</option>
               {periods2a.map((p) => (
                 <option key={p} value={p}>
                   2A: {fmtPeriod(p)}
@@ -1197,7 +1287,7 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
               aria-label="GSTR-2B Period"
               className={`px-2.5 py-1.5 text-xs rounded-lg border ${inputCls}`}
             >
-              <option value="latest">2B: Latest</option>
+              <option value="latest">2B: All Months</option>
               {periods2b.map((p) => (
                 <option key={p} value={p}>
                   2B: {fmtPeriod(p)}

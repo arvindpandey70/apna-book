@@ -330,11 +330,11 @@ router.get('/latest', async (req, res) => {
     const params = [targetCompanyId];
 
     if (return_period) {
-      importSql += ` AND return_period = ?`;
+      importSql += ` AND return_period = ? ORDER BY id DESC LIMIT 1`;
       params.push(return_period);
+    } else {
+      importSql += ` ORDER BY id DESC`;
     }
-
-    importSql += ` ORDER BY id DESC LIMIT 1`;
 
     const [imports] = await db.query(importSql, params);
     if (imports.length === 0) {
@@ -345,17 +345,18 @@ router.get('/latest', async (req, res) => {
     }
 
     const imp = imports[0];
+    const importIds = imports.map((r) => r.id);
 
     // Fetch B2B invoices
     const [b2bRows] = await db.query(
-      `SELECT * FROM gstr1_b2b_invoices WHERE import_id = ? ORDER BY sno ASC`,
-      [imp.id]
+      `SELECT * FROM gstr1_b2b_invoices WHERE import_id IN (?) ORDER BY idt_norm ASC, sno ASC`,
+      [importIds]
     );
 
     // Fetch B2C summaries
     const [b2cRows] = await db.query(
-      `SELECT * FROM gstr1_b2c_summaries WHERE import_id = ? ORDER BY sno ASC`,
-      [imp.id]
+      `SELECT * FROM gstr1_b2c_summaries WHERE import_id IN (?) ORDER BY sno ASC`,
+      [importIds]
     );
 
     // Format B2B invoices to match ParsedGstr1Data / GstB2bInvoiceRow
@@ -400,12 +401,14 @@ router.get('/latest', async (req, res) => {
         })
       : '';
 
+    const sumField = (field) => imports.reduce((s, r) => s + (parseFloat(r[field]) || 0), 0);
+
     const payload = {
       id: imp.id,
       companyId: imp.company_id,
       metadata: {
         gstin: imp.gstin || '',
-        fp: imp.return_period || '',
+        fp: return_period ? imp.return_period || '' : 'ALL',
         filing_typ: imp.filing_typ || '',
         fil_dt: imp.fil_dt ? imp.fil_dt.toISOString().slice(0, 10) : '',
         gt: parseFloat(imp.gt) || 0,
@@ -415,11 +418,11 @@ router.get('/latest', async (req, res) => {
       },
       b2bInvoices,
       b2cSummaries,
-      totalB2bTaxable: parseFloat(imp.total_b2b_taxable) || 0,
-      totalB2bTax: parseFloat(imp.total_b2b_tax) || 0,
-      totalB2bVal: parseFloat(imp.total_b2b_val) || 0,
-      totalB2cTaxable: parseFloat(imp.total_b2c_taxable) || 0,
-      totalB2cTax: parseFloat(imp.total_b2c_tax) || 0,
+      totalB2bTaxable: sumField('total_b2b_taxable'),
+      totalB2bTax: sumField('total_b2b_tax'),
+      totalB2bVal: sumField('total_b2b_val'),
+      totalB2cTaxable: sumField('total_b2c_taxable'),
+      totalB2cTax: sumField('total_b2c_tax'),
       fileName: imp.file_name,
       fileSizeBytes: Number(imp.file_size_bytes) || 0,
       scannedAt,
@@ -498,6 +501,8 @@ router.delete('/import/:id', ...requireVoucherModulePermission(['gstr1-import', 
       params.push(targetCompanyId);
     }
 
+    await db.query('DELETE FROM gstr1_b2b_invoices WHERE import_id = ?', [id]);
+    await db.query('DELETE FROM gstr1_b2c_summaries WHERE import_id = ?', [id]);
     const [result] = await db.query(deleteSql, params);
 
     return res.json({

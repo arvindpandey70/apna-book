@@ -297,3 +297,16 @@ export async function listGstr2aImports(companyId: string | number) {
   );
   return response.data?.success ? response.data.data || [] : [];
 }
+
+export async function deleteGstr2aFromDatabase(
+  companyId: string | number,
+  returnPeriod?: string
+) {
+  const params: Record<string, string | number> = { company_id: companyId };
+  if (returnPeriod && returnPeriod !== "ALL") params.return_period = returnPeriod;
+  const response = await axiosInstance.delete<{ success: boolean; message: string }>(
+    "/gstr2a",
+    { params }
+  );
+  return response.data;
+}
