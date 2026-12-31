@@ -109,20 +109,49 @@ function extractPartyName(transactionDetails) {
   };
 
   const upi = normalized.match(
-    /UPI\s*\/\s*(?:CR|DR)\s*\/\s*[^/\s]+\s*\/\s*([^/]+)/i
+    /UPI\s*\/\s*(?:(?:CR|DR|P2M|P2A)\s*\/\s*[^/\s]+|[^/\s]+\s*\/\s*(?:CR|DR|P2M|P2A))\s*\/\s*([^/]+)/i
   );
   if (upi && upi[1]) {
     const name = finish(upi[1]);
     if (name) return name;
   }
 
+  const upiDash = normalized.match(
+    /\bUPI\s*-\s*(?:(?:CR|DR|P2M|P2A|\d{6,})\s*-\s*)*([A-Za-z][A-Za-z .&']*?)(?:\s*-|$)/i
+  );
+  if (upiDash && upiDash[1]) {
+    const name = finish(upiDash[1]);
+    if (name) return name;
+  }
+
   const neft = normalized.match(
-    /(?:NEFT|IMPS)\s*[*\/]\s*[A-Z0-9]+\s*[*\/]\s*[A-Z0-9]+\s*[*\/]\s*([A-Za-z][^*/]*?)(?:\s*[*\/]|$)/i
+    /(?:IB|UNAWB)?(?:NEFT|IMPS|RTGS)\s*[*\/-]\s*(?:(?:CR|DR|P2A|P2M)\s*[*\/-]\s*(?:[A-Z]{4}0[A-Z0-9]{6}\s*[*\/-]\s*)?[A-Z0-9]+|[A-Z0-9]+\s*[*\/-]\s*[A-Z0-9]+)\s*[*\/-]\s*([A-Za-z][^*/-]*?)(?:\s*[*\/-]|$)/i
   );
   if (neft && neft[1]) {
     const name = finish(neft[1]);
     if (name) return name;
   }
+
+  const nach = normalized.match(
+    /\b(?:NACH|ECS|ACH)(?:\s+(?:DR|CR|D|C|INW|OUTW|DEBIT|CREDIT|RETURN|CHQ))*\s*[-:/]\s*([A-Za-z][A-Za-z0-9 .&']*?)(?:\s+\d+\s*$|\s*[-/]|$)/i
+  );
+  if (nach && nach[1] && !/\d{6,}/.test(nach[1])) {
+    const name = finish(nach[1]);
+    if (name) return name;
+  }
+
+  const pos = normalized.match(
+    /\b(?:POS|ATM\s*WDL)\s+[\dX*]{6,}\s+([A-Za-z][A-Za-z0-9 .&']*)/i
+  );
+  if (pos && pos[1]) {
+    const name = finish(pos[1]);
+    if (name) return name;
+  }
+
+  if (/\bSMS\s*CHRG?S?/i.test(normalized)) return "SMS Charges";
+  if (/\bATM\s+(?:CARD\s+)?MAINT(?:ENANCE)?\s+CHARGE/i.test(normalized)) return "ATM Card Maint Charge";
+  if (/\bNACH\s+MANDATE\s+REG\s+CHG/i.test(normalized)) return "NACH Mandate Charge";
+  if (/\b(?:CONSOLIDATED\s+CHARGES|MIN(?:IMUM)?\s+BAL(?:ANCE)?\s+CHRG?S?)/i.test(normalized)) return "Bank Charges";
 
   const inb = normalized.match(
     /\bINB\b[\s\S]*?\bOF\s+([A-Za-z][A-Za-z .&']{2,})/i
@@ -140,9 +169,9 @@ function extractPartyName(transactionDetails) {
     if (name) return name;
   }
 
-  // TO CASH CHETLAL KUMHAR / BY CASH RAMESH KUMAR
+  // TO/BY CASH CHETLAL KUMHAR | BY CASH-4805-SELF | BY CASH-4741- MITHILESH KUMAR JHA
   const toByCash = normalized.match(
-    /\b(?:TO|BY)\s+CASH\s+([A-Za-z][A-Za-z .]{2,})/i
+    /\b(?:TO|BY)\s+CASH(?:\s*[-/]\s*\d+)?\s*[-/ ]\s*([A-Za-z][A-Za-z .&']{1,})/i
   );
   if (toByCash && toByCash[1]) {
     const name = finish(toByCash[1]);
@@ -183,20 +212,39 @@ function extractPartyName(transactionDetails) {
     "NEFT",
     "RTGS",
     "IMPS",
+    "IBNEFT",
+    "IBRTGS",
+    "IMPSUAIB",
+    "UNAWB",
+    "UNAWBNEFT",
+    "UNAWBRTGS",
     "TRF",
     "CLG",
     "UPI",
     "INF",
+    "INFT",
     "FT",
     "ACH",
+    "NACH",
+    "ECS",
+    "MMT",
+    "BIL",
+    "ONL",
+    "INW",
+    "OUTW",
+    "EBANK",
+    "SOL",
     "DD",
     "INB",
     "MOB",
+    "MB",
     "POS",
     "ATM",
     "INT",
     "SK",
     "P2A",
+    "P2M",
+    "P2V",
     "WDL",
     "DEP",
     "TR",
@@ -269,7 +317,9 @@ function extractPartyName(transactionDetails) {
   const filteredSegments = [];
 
   for (const seg of segments) {
-    const cleanSeg = seg.trim();
+    let cleanSeg = seg.trim();
+    const uaibMatch = cleanSeg.match(/^UAIB([A-Za-z][A-Za-z .]{1,})$/);
+    if (uaibMatch && uaibMatch[1]) cleanSeg = uaibMatch[1].trim();
     const upperSeg = cleanSeg.toUpperCase();
 
     if (TYPE_CODES.has(upperSeg)) continue;
@@ -336,6 +386,10 @@ function extractPartyName(transactionDetails) {
       return currScore > accScore ? curr : acc;
     }, filteredSegments[0]);
     return finish(best);
+  }
+
+  if (segments.length >= 2 && filteredSegments.length === 0) {
+    return "";
   }
 
   let fallback = normalized;

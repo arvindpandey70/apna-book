@@ -320,10 +320,11 @@ router.get('/latest', async (req, res) => {
     let sql = `SELECT * FROM gstr2a_imports WHERE company_id = ?`;
     const params = [targetCompanyId];
     if (return_period) {
-      sql += ` AND return_period = ?`;
+      sql += ` AND return_period = ? ORDER BY id DESC LIMIT 1`;
       params.push(return_period);
+    } else {
+      sql += ` ORDER BY id DESC`;
     }
-    sql += ` ORDER BY id DESC LIMIT 1`;
 
     const [imports] = await db.query(sql, params);
     if (!imports || imports.length === 0) {
@@ -331,14 +332,17 @@ router.get('/latest', async (req, res) => {
     }
 
     const imp = imports[0];
+    const importIds = imports.map((r) => r.id);
     const [b2bRows] = await db.query(
-      `SELECT * FROM gstr2a_b2b_invoices WHERE import_id = ? ORDER BY sno ASC`,
-      [imp.id]
+      `SELECT * FROM gstr2a_b2b_invoices WHERE import_id IN (?) ORDER BY idt_norm ASC, sno ASC`,
+      [importIds]
     );
     const [cdnrRows] = await db.query(
-      `SELECT * FROM gstr2a_cdnr_notes WHERE import_id = ? ORDER BY sno ASC`,
-      [imp.id]
+      `SELECT * FROM gstr2a_cdnr_notes WHERE import_id IN (?) ORDER BY dt_norm ASC, sno ASC`,
+      [importIds]
     );
+
+    const sumField = (field) => imports.reduce((s, r) => s + (parseFloat(r[field]) || 0), 0);
 
     return res.json({
       success: true,
@@ -347,7 +351,7 @@ router.get('/latest', async (req, res) => {
         companyId: imp.company_id,
         metadata: {
           gstin: imp.gstin || '',
-          fp: imp.return_period || '',
+          fp: return_period ? imp.return_period || '' : 'ALL',
         },
         b2bInvoices: b2bRows.map((r) => ({
           sno: r.sno,
@@ -383,12 +387,12 @@ router.get('/latest', async (req, res) => {
           csamt: parseFloat(r.csamt) || 0,
           val: r.val !== null ? parseFloat(r.val) : null,
         })),
-        totalB2bTaxable: parseFloat(imp.total_b2b_taxable) || 0,
-        totalB2bTax: parseFloat(imp.total_b2b_tax) || 0,
-        totalB2bVal: parseFloat(imp.total_b2b_val) || 0,
-        totalCdnrTaxable: parseFloat(imp.total_cdnr_taxable) || 0,
-        totalCdnrTax: parseFloat(imp.total_cdnr_tax) || 0,
-        totalCdnrVal: parseFloat(imp.total_cdnr_val) || 0,
+        totalB2bTaxable: sumField('total_b2b_taxable'),
+        totalB2bTax: sumField('total_b2b_tax'),
+        totalB2bVal: sumField('total_b2b_val'),
+        totalCdnrTaxable: sumField('total_cdnr_taxable'),
+        totalCdnrTax: sumField('total_cdnr_tax'),
+        totalCdnrVal: sumField('total_cdnr_val'),
         fileName: imp.file_name,
         fileSizeBytes: Number(imp.file_size_bytes) || 0,
         importedAt: imp.imported_at,
@@ -423,6 +427,53 @@ router.get('/list', async (req, res) => {
   } catch (err) {
     console.error('Error listing GSTR-2A imports:', err);
     return res.status(500).json({ success: false, message: err.message || 'Failed to list GSTR-2A imports' });
+  }
+});
+
+/**
+ * DELETE /api/gstr2a
+ */
+router.delete('/', ...requireVoucherModulePermission('gstr2a-import'), async (req, res) => {
+  let conn;
+  try {
+    await ensureGstr2aTables();
+    const targetCompanyId = req.query.company_id || req.query.companyId;
+    const returnPeriod = req.query.return_period;
+    if (!targetCompanyId) {
+      return res.status(400).json({ success: false, message: 'Missing company_id' });
+    }
+    conn = await db.getConnection();
+    await conn.beginTransaction();
+    if (returnPeriod && returnPeriod !== 'ALL') {
+      const [imps] = await conn.query(
+        'SELECT id FROM gstr2a_imports WHERE company_id = ? AND return_period = ?',
+        [targetCompanyId, returnPeriod]
+      );
+      const ids = (imps || []).map((r) => r.id);
+      if (ids.length > 0) {
+        await conn.query('DELETE FROM gstr2a_b2b_invoices WHERE import_id IN (?)', [ids]);
+        await conn.query('DELETE FROM gstr2a_cdnr_notes WHERE import_id IN (?)', [ids]);
+        await conn.query('DELETE FROM gstr2a_imports WHERE id IN (?)', [ids]);
+      }
+    } else {
+      await conn.query('DELETE FROM gstr2a_b2b_invoices WHERE company_id = ?', [targetCompanyId]);
+      await conn.query('DELETE FROM gstr2a_cdnr_notes WHERE company_id = ?', [targetCompanyId]);
+      await conn.query('DELETE FROM gstr2a_imports WHERE company_id = ?', [targetCompanyId]);
+    }
+    await conn.commit();
+    conn.release();
+    return res.json({ success: true, message: 'GSTR-2A data deleted successfully' });
+  } catch (err) {
+    if (conn) {
+      try {
+        await conn.rollback();
+        conn.release();
+      } catch {
+        // ignore
+      }
+    }
+    console.error('Error deleting GSTR-2A data:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Failed to delete GSTR-2A data' });
   }
 });
 

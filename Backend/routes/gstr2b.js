@@ -452,11 +452,11 @@ router.get('/latest', async (req, res) => {
     const params = [targetCompanyId];
 
     if (return_period) {
-      importSql += ` AND return_period = ?`;
+      importSql += ` AND return_period = ? ORDER BY id DESC LIMIT 1`;
       params.push(return_period);
+    } else {
+      importSql += ` ORDER BY id DESC`;
     }
-
-    importSql += ` ORDER BY id DESC LIMIT 1`;
 
     const [imports] = await db.query(importSql, params);
     if (imports.length === 0) {
@@ -467,17 +467,18 @@ router.get('/latest', async (req, res) => {
     }
 
     const imp = imports[0];
+    const importIds = imports.map((r) => r.id);
 
     // Fetch B2B invoices
     const [b2bRows] = await db.query(
-      `SELECT * FROM gstr2b_b2b_invoices WHERE import_id = ? ORDER BY sno ASC`,
-      [imp.id]
+      `SELECT * FROM gstr2b_b2b_invoices WHERE import_id IN (?) ORDER BY idt_norm ASC, sno ASC`,
+      [importIds]
     );
 
     // Fetch CDNR notes
     const [cdnrRows] = await db.query(
-      `SELECT * FROM gstr2b_cdnr_notes WHERE import_id = ? ORDER BY sno ASC`,
-      [imp.id]
+      `SELECT * FROM gstr2b_cdnr_notes WHERE import_id IN (?) ORDER BY dt_norm ASC, sno ASC`,
+      [importIds]
     );
 
     // Format B2B invoices
@@ -536,25 +537,27 @@ router.get('/latest', async (req, res) => {
         })
       : '';
 
+    const sumField = (field) => imports.reduce((s, r) => s + (parseFloat(r[field]) || 0), 0);
+
     const payload = {
       id: imp.id,
       companyId: imp.company_id,
       metadata: {
         gstin: imp.gstin || '',
-        rtnprd: imp.return_period || '',
+        rtnprd: return_period ? imp.return_period || '' : 'ALL',
         gendt: imp.gen_dt ? imp.gen_dt.toISOString().slice(0, 10) : '',
         version: imp.version || '1.0',
         chksum: imp.chksum || '',
       },
       b2bInvoices,
       cdnrNotes,
-      totalB2bTaxable: parseFloat(imp.total_b2b_taxable) || 0,
-      totalB2bTax: parseFloat(imp.total_b2b_tax) || 0,
-      totalB2bVal: parseFloat(imp.total_b2b_val) || 0,
-      totalCdnrTaxable: parseFloat(imp.total_cdnr_taxable) || 0,
-      totalCdnrTax: parseFloat(imp.total_cdnr_tax) || 0,
-      totalCdnrVal: parseFloat(imp.total_cdnr_val) || 0,
-      itcAvailableTax: parseFloat(imp.itc_available_tax) || 0,
+      totalB2bTaxable: sumField('total_b2b_taxable'),
+      totalB2bTax: sumField('total_b2b_tax'),
+      totalB2bVal: sumField('total_b2b_val'),
+      totalCdnrTaxable: sumField('total_cdnr_taxable'),
+      totalCdnrTax: sumField('total_cdnr_tax'),
+      totalCdnrVal: sumField('total_cdnr_val'),
+      itcAvailableTax: sumField('itc_available_tax'),
       fileName: imp.file_name,
       fileSizeBytes: Number(imp.file_size_bytes) || 0,
       scannedAt,
@@ -634,6 +637,8 @@ router.delete('/import/:id', ...requireVoucherModulePermission('gstr2b-import'),
       params.push(targetCompanyId);
     }
 
+    await db.query('DELETE FROM gstr2b_b2b_invoices WHERE import_id = ?', [id]);
+    await db.query('DELETE FROM gstr2b_cdnr_notes WHERE import_id = ?', [id]);
     const [result] = await db.query(deleteSql, params);
 
     return res.json({

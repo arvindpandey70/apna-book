@@ -19,10 +19,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Check,
+  Trash2,
 } from "lucide-react";
-import { getReportData, type StoredReportData } from "../../services/reportImportService";
+import Swal from "sweetalert2";
+import { getReportData, clearReportData, type StoredReportData } from "../../services/reportImportService";
 import {
   fetchLatestGstr1FromDatabase,
+  listGstr1Imports,
+  deleteGstr1Import,
 } from "../../services/gstr1ImportService";
 import GstJsonScanner, {
   type ParsedGstr1Data,
@@ -267,18 +271,87 @@ const BooksVsGstr1Report: React.FC = () => {
     return { from: "", to: "" };
   };
 
+  const [isDeletingGstr1, setIsDeletingGstr1] = useState(false);
+
+  const fetchGstr1FromDb = useCallback(async () => {
+    const companyId = activeCompanyId || companyInfo?.id || localStorage.getItem("company_id");
+    if (!companyId) return;
+    try {
+      const dbData = await fetchLatestGstr1FromDatabase(companyId);
+      setScannedGstr1Data(dbData || null);
+    } catch (err) {
+      console.error("Error fetching persisted GSTR-1:", err);
+    }
+  }, [activeCompanyId, companyInfo]);
+
+  const handleDeleteGstr1 = async () => {
+    const companyId = activeCompanyId || companyInfo?.id || localStorage.getItem("company_id");
+    if (!companyId || isDeletingGstr1) return;
+    try {
+      const imports = await listGstr1Imports(companyId);
+      const monthNames = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+      ];
+      const inputOptions: Record<string, string> = {};
+      imports.forEach((imp) => {
+        const fp = String(imp.return_period || "");
+        if (!fp) return;
+        const m = /^\d{6}$/.test(fp) ? Number(fp.slice(0, 2)) : 0;
+        inputOptions[fp] = m >= 1 && m <= 12 ? `${monthNames[m - 1]} ${fp.slice(2)}` : fp;
+      });
+      inputOptions.ALL = "All Months";
+
+      const confirm = await Swal.fire({
+        title: "Delete GSTR-1 Data",
+        text: "Select which month's GSTR-1 data to delete:",
+        icon: "warning",
+        input: "select",
+        inputOptions,
+        showCancelButton: true,
+        confirmButtonColor: "#dc2626",
+        confirmButtonText: "Yes, Delete",
+        cancelButtonText: "Cancel",
+      });
+      if (!confirm.isConfirmed || !confirm.value) return;
+      const selected = String(confirm.value);
+      setIsDeletingGstr1(true);
+      const toDelete =
+        selected === "ALL"
+          ? imports
+          : imports.filter((imp) => String(imp.return_period || "") === selected);
+      await Promise.all(toDelete.map((imp) => deleteGstr1Import(Number(imp.id), companyId)));
+      if (selected === "ALL") {
+        clearReportData("books-vs-gstr1", String(companyId));
+        setReportData(null);
+      }
+      await fetchGstr1FromDb();
+      Swal.fire({
+        icon: "success",
+        title: "Deleted",
+        text:
+          selected === "ALL"
+            ? "All GSTR-1 data deleted successfully."
+            : `${inputOptions[selected] || selected} GSTR-1 data deleted successfully.`,
+      });
+    } catch (err: any) {
+      console.error("Error deleting GSTR-1 data:", err);
+      Swal.fire({
+        icon: "error",
+        title: "Delete Failed",
+        text: err?.response?.data?.message || err?.response?.data?.error || "Failed to delete GSTR-1 data",
+      });
+    } finally {
+      setIsDeletingGstr1(false);
+    }
+  };
+
   // Load imported GSTR-1 comparison data
   useEffect(() => {
     const data = getReportData("books-vs-gstr1");
     setReportData(data);
-    if (activeCompanyId) {
-      fetchLatestGstr1FromDatabase(activeCompanyId)
-        .then((dbData) => {
-          if (dbData) setScannedGstr1Data(dbData);
-        })
-        .catch((err) => console.error("Error fetching persisted GSTR-1:", err));
-    }
-  }, []);
+    fetchGstr1FromDb();
+  }, [fetchGstr1FromDb]);
 
   // Fetch actual Books Sales records from backend API
   const fetchBooksSales = useCallback(
@@ -728,8 +801,11 @@ const BooksVsGstr1Report: React.FC = () => {
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => fetchBooksSales(fromDate, toDate)}
-            title="Refresh Books Data"
+            onClick={() => {
+              fetchBooksSales(fromDate, toDate);
+              fetchGstr1FromDb();
+            }}
+            title="Refresh Books & GSTR-1 Data"
             className={`p-2 rounded-lg border transition-colors flex items-center gap-1.5 text-sm ${
               theme === "dark"
                 ? "bg-gray-800 hover:bg-gray-700 text-gray-200 border-gray-700"
@@ -739,6 +815,16 @@ const BooksVsGstr1Report: React.FC = () => {
             <RefreshCw size={16} className={isLoadingBooks ? "animate-spin" : ""} />
             <span className="hidden sm:inline">Refresh</span>
           </button>
+          {(scannedGstr1Data || reportData) && (
+            <button
+              onClick={handleDeleteGstr1}
+              disabled={isDeletingGstr1}
+              className="px-4 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-sm font-medium rounded-lg shadow-sm transition-colors flex items-center gap-2"
+            >
+              <Trash2 size={16} />
+              {isDeletingGstr1 ? "Deleting..." : "Delete GSTR-1"}
+            </button>
+          )}
         </div>
       </div>
 

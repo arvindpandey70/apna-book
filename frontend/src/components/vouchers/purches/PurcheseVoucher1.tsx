@@ -2252,6 +2252,7 @@ const PurchaseVoucher: React.FC = () => {
   const [partySearchTerm, setPartySearchTerm] = useState<string>("");
   const [isPartyDropdownOpen, setIsPartyDropdownOpen] = useState<boolean>(false);
   const [partyHighlightedIndex, setPartyHighlightedIndex] = useState<number>(0);
+  const [partyCreditAmountInput, setPartyCreditAmountInput] = useState<string>("");
   const partyComboboxRef = useRef<HTMLDivElement>(null);
 
   const selectedPartyObj = useMemo(() => {
@@ -2725,6 +2726,7 @@ const PurchaseVoucher: React.FC = () => {
 
       // Every Dr equal + every Cr equal (Total Dr === Total Cr)
       if (name === "amount" || name === "type") {
+        setPartyCreditAmountInput("");
         equalizeEntriesFromEdit(updatedEntries as any, index, name);
       }
 
@@ -3851,7 +3853,175 @@ const PurchaseVoucher: React.FC = () => {
     );
   });
 
+  const partyCombobox = (
+    <div ref={partyComboboxRef} className={`relative ${formData.mode === "item-invoice" ? "md:col-span-2" : ""}`}>
+      {formData.mode === "item-invoice" && (
+        <label className="block text-[11px] font-bold uppercase tracking-wider mb-1 opacity-60" htmlFor="partyId">
+          Party / Supplier Name (Cr)
+        </label>
+      )}
+      <div className="relative">
+        <input
+          type="text"
+          id="partyId"
+          name="partyIdInput"
+          autoComplete="off"
+          value={partySearchTerm}
+          onChange={(e) => {
+            const val = e.target.value;
+            setPartySearchTerm(val);
+            setIsPartyDropdownOpen(true);
+            setPartyHighlightedIndex(0);
+            if (!val) {
+              handlePartyChange({
+                target: { name: "partyId", value: "" },
+              } as any);
+              setUnmappedPartyName(null);
+            }
+          }}
+          onFocus={() => setIsPartyDropdownOpen(true)}
+          onClick={() => setIsPartyDropdownOpen(true)}
+          onKeyDown={handlePartyKeyDown}
+          placeholder="-- Select or Search Party --"
+          className={`${getInputClasses(theme, !!errors.partyId)} font-semibold pr-14`}
+        />
+        <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 text-gray-400">
+          {partySearchTerm && (
+            <button
+              type="button"
+              onClick={() => {
+                setPartySearchTerm("");
+                handlePartyChange({
+                  target: { name: "partyId", value: "" },
+                } as any);
+                setUnmappedPartyName(null);
+                setIsPartyDropdownOpen(true);
+              }}
+              className="p-1 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
+              title="Clear"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setIsPartyDropdownOpen(!isPartyDropdownOpen)}
+            className="p-1 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
+            title="Toggle Dropdown"
+          >
+            <ChevronDown
+              className={`w-4 h-4 transition-transform duration-200 ${
+                isPartyDropdownOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+        </div>
+      </div>
 
+      {/* Dropdown Menu */}
+      {isPartyDropdownOpen && (
+        <div
+          className={`absolute z-50 left-0 right-0 mt-1 max-h-60 overflow-y-auto rounded-md border shadow-lg ${
+            theme === "dark"
+              ? "bg-gray-800 border-gray-700 text-gray-100"
+              : "bg-white border-gray-200 text-gray-800"
+          }`}
+        >
+          {filteredPartyLedgers.length === 0 ? (
+            <div className="p-3 text-sm opacity-60 text-center">
+              No matching party ledgers found
+            </div>
+          ) : (
+            filteredPartyLedgers.map((ledger, index) => {
+              const isSelected = String(ledger.id) === String(formData.partyId);
+              const isHighlighted = index === partyHighlightedIndex;
+              const groupName =
+                ledger.groupName ||
+                ledger.group_name ||
+                (ledger.group && ledger.group.name);
+
+              return (
+                <div
+                  key={ledger.id}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    handleSelectParty(ledger);
+                  }}
+                  onMouseEnter={() => setPartyHighlightedIndex(index)}
+                  className={`px-3 py-2 text-sm cursor-pointer flex items-center justify-between transition-colors ${
+                    isSelected
+                      ? theme === "dark"
+                        ? "bg-blue-950/60 text-blue-400 font-semibold"
+                        : "bg-blue-50 text-blue-700 font-semibold"
+                      : isHighlighted
+                      ? theme === "dark"
+                        ? "bg-gray-700 text-white"
+                        : "bg-gray-100 text-gray-900"
+                      : ""
+                  }`}
+                >
+                  <div className="flex flex-col">
+                    <span className="font-medium">{ledger.name}</span>
+                    <div className="flex items-center gap-2 text-[11px] opacity-70">
+                      {groupName && <span>{groupName}</span>}
+                      {ledger.gstNumber && <span>• GST: {ledger.gstNumber}</span>}
+                    </div>
+                  </div>
+                  {isSelected && (
+                    <span className="text-xs bg-blue-600 text-white px-2 py-0.5 rounded-full font-medium">
+                      Selected
+                    </span>
+                  )}
+                </div>
+              );
+            })
+          )}
+
+          {/* + Create New Ledger */}
+          <div
+            onMouseDown={(e) => {
+              e.preventDefault();
+              handlePartyChange({
+                target: { name: "partyId", value: "add-new" },
+              } as any);
+              setIsPartyDropdownOpen(false);
+            }}
+            onMouseEnter={() => setPartyHighlightedIndex(filteredPartyLedgers.length)}
+            className={`px-3 py-2 text-sm cursor-pointer font-bold border-t flex items-center gap-1.5 ${
+              theme === "dark"
+                ? "border-gray-700 text-blue-400 hover:bg-gray-700"
+                : "border-gray-100 text-blue-600 hover:bg-blue-50"
+            } ${
+              partyHighlightedIndex === filteredPartyLedgers.length
+                ? theme === "dark"
+                  ? "bg-gray-700"
+                  : "bg-blue-50"
+                : ""
+            }`}
+          >
+            <Plus className="w-4 h-4" />
+            <span>+ Create New Ledger</span>
+          </div>
+        </div>
+      )}
+
+      {unmappedPartyName && (
+        <div className="mt-1 text-xs text-orange-600 font-medium">
+          Extracted Party: <b>{unmappedPartyName}</b> (Not found in masters)
+        </div>
+      )}
+      {selectedPartyLedger && (() => {
+        const partyState = selectedPartyLedger.state || selectedPartyLedger.state_name || selectedPartyLedger.State || "N/A";
+        return (
+          <div className={`mt-1.5 text-[10px] font-bold flex items-center gap-1.5 px-2 py-0.5 rounded-full w-fit ${isRegularCharge ? "bg-green-100 text-green-700 dark:bg-green-900/30" : "bg-orange-100 text-orange-700 dark:bg-orange-900/30"}`}>
+            <span className={`w-1.5 h-1.5 rounded-full ${isRegularCharge ? "bg-green-600" : "bg-orange-600 animate-pulse"}`}></span>
+            {isRegularCharge ? `REGULAR | GSTIN: ${selectedPartyLedger.gstNumber || "N/A"} | ${partyState}` : `REVERSE CHARGE | ${partyState}`}
+          </div>
+        );
+      })()}
+      {errors.partyId && <p className="text-red-500 text-xs mt-1">{errors.partyId}</p>}
+    </div>
+  );
 
   return (
     <div className="pt-[56px] px-4">
@@ -4094,174 +4264,11 @@ const PurchaseVoucher: React.FC = () => {
             </div>
 
             {/* Row 2: Party & Selection */}
+            {formData.mode === "item-invoice" && (
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-              <div ref={partyComboboxRef} className="relative md:col-span-2">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider mb-1 opacity-60" htmlFor="partyId">
-                    Party / Supplier Name (Cr)
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      id="partyId"
-                      name="partyIdInput"
-                      autoComplete="off"
-                      value={partySearchTerm}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setPartySearchTerm(val);
-                        setIsPartyDropdownOpen(true);
-                        setPartyHighlightedIndex(0);
-                        if (!val) {
-                          handlePartyChange({
-                            target: { name: "partyId", value: "" },
-                          } as any);
-                          setUnmappedPartyName(null);
-                        }
-                      }}
-                      onFocus={() => setIsPartyDropdownOpen(true)}
-                      onClick={() => setIsPartyDropdownOpen(true)}
-                      onKeyDown={handlePartyKeyDown}
-                      placeholder="-- Select or Search Party --"
-                      className={`${getInputClasses(theme, !!errors.partyId)} font-semibold pr-14`}
-                    />
-                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 text-gray-400">
-                      {partySearchTerm && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPartySearchTerm("");
-                            handlePartyChange({
-                              target: { name: "partyId", value: "" },
-                            } as any);
-                            setUnmappedPartyName(null);
-                            setIsPartyDropdownOpen(true);
-                          }}
-                          className="p-1 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
-                          title="Clear"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setIsPartyDropdownOpen(!isPartyDropdownOpen)}
-                        className="p-1 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
-                        title="Toggle Dropdown"
-                      >
-                        <ChevronDown
-                          className={`w-4 h-4 transition-transform duration-200 ${
-                            isPartyDropdownOpen ? "rotate-180" : ""
-                          }`}
-                        />
-                      </button>
-                    </div>
-                  </div>
+              {partyCombobox}
 
-                  {/* Dropdown Menu */}
-                  {isPartyDropdownOpen && (
-                    <div
-                      className={`absolute z-50 left-0 right-0 mt-1 max-h-60 overflow-y-auto rounded-md border shadow-lg ${
-                        theme === "dark"
-                          ? "bg-gray-800 border-gray-700 text-gray-100"
-                          : "bg-white border-gray-200 text-gray-800"
-                      }`}
-                    >
-                      {filteredPartyLedgers.length === 0 ? (
-                        <div className="p-3 text-sm opacity-60 text-center">
-                          No matching party ledgers found
-                        </div>
-                      ) : (
-                        filteredPartyLedgers.map((ledger, index) => {
-                          const isSelected = String(ledger.id) === String(formData.partyId);
-                          const isHighlighted = index === partyHighlightedIndex;
-                          const groupName =
-                            ledger.groupName ||
-                            ledger.group_name ||
-                            (ledger.group && ledger.group.name);
-
-                          return (
-                            <div
-                              key={ledger.id}
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                                handleSelectParty(ledger);
-                              }}
-                              onMouseEnter={() => setPartyHighlightedIndex(index)}
-                              className={`px-3 py-2 text-sm cursor-pointer flex items-center justify-between transition-colors ${
-                                isSelected
-                                  ? theme === "dark"
-                                    ? "bg-blue-950/60 text-blue-400 font-semibold"
-                                    : "bg-blue-50 text-blue-700 font-semibold"
-                                  : isHighlighted
-                                  ? theme === "dark"
-                                    ? "bg-gray-700 text-white"
-                                    : "bg-gray-100 text-gray-900"
-                                  : ""
-                              }`}
-                            >
-                              <div className="flex flex-col">
-                                <span className="font-medium">{ledger.name}</span>
-                                <div className="flex items-center gap-2 text-[11px] opacity-70">
-                                  {groupName && <span>{groupName}</span>}
-                                  {ledger.gstNumber && <span>• GST: {ledger.gstNumber}</span>}
-                                </div>
-                              </div>
-                              {isSelected && (
-                                <span className="text-xs bg-blue-600 text-white px-2 py-0.5 rounded-full font-medium">
-                                  Selected
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })
-                      )}
-
-                      {/* + Create New Ledger */}
-                      <div
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          handlePartyChange({
-                            target: { name: "partyId", value: "add-new" },
-                          } as any);
-                          setIsPartyDropdownOpen(false);
-                        }}
-                        onMouseEnter={() => setPartyHighlightedIndex(filteredPartyLedgers.length)}
-                        className={`px-3 py-2 text-sm cursor-pointer font-bold border-t flex items-center gap-1.5 ${
-                          theme === "dark"
-                            ? "border-gray-700 text-blue-400 hover:bg-gray-700"
-                            : "border-gray-100 text-blue-600 hover:bg-blue-50"
-                        } ${
-                          partyHighlightedIndex === filteredPartyLedgers.length
-                            ? theme === "dark"
-                              ? "bg-gray-700"
-                              : "bg-blue-50"
-                            : ""
-                        }`}
-                      >
-                        <Plus className="w-4 h-4" />
-                        <span>+ Create New Ledger</span>
-                      </div>
-                    </div>
-                  )}
-
-                  {unmappedPartyName && (
-                    <div className="mt-1 text-xs text-orange-600 font-medium">
-                      Extracted Party: <b>{unmappedPartyName}</b> (Not found in masters)
-                    </div>
-                  )}
-                  {selectedPartyLedger && (() => {
-                    const partyState = selectedPartyLedger.state || selectedPartyLedger.state_name || selectedPartyLedger.State || "N/A";
-                    return (
-                      <div className={`mt-1.5 text-[10px] font-bold flex items-center gap-1.5 px-2 py-0.5 rounded-full w-fit ${isRegularCharge ? "bg-green-100 text-green-700 dark:bg-green-900/30" : "bg-orange-100 text-orange-700 dark:bg-orange-900/30"}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${isRegularCharge ? "bg-green-600" : "bg-orange-600 animate-pulse"}`}></span>
-                        {isRegularCharge ? `REGULAR | GSTIN: ${selectedPartyLedger.gstNumber || "N/A"} | ${partyState}` : `REVERSE CHARGE | ${partyState}`}
-                      </div>
-                    );
-                  })()}
-                  {errors.partyId && <p className="text-red-500 text-xs mt-1">{errors.partyId}</p>}
-                </div>
-
-              {formData.mode === "item-invoice" && visibleColumns.godown && (
+              {visibleColumns.godown && (
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider mb-1 opacity-60">
                     Godown Tracking
@@ -4277,6 +4284,7 @@ const PurchaseVoucher: React.FC = () => {
                 </div>
               )}
             </div>
+            )}
 
             {/* Row 3: Receipt Details (Conditional with animation) */}
             {visibleColumns.showReceiptDetails && (
@@ -4380,7 +4388,7 @@ const PurchaseVoucher: React.FC = () => {
               </div>
             )}
 
-            <div className="overflow-x-auto">
+            <div className={formData.mode === "item-invoice" ? "overflow-x-auto" : "overflow-visible"}>
               {" "}
               {formData.mode === "item-invoice" ? (
                 <table className="w-full mb-4">
@@ -5201,6 +5209,54 @@ const PurchaseVoucher: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
+                    {!formData.entries.some(
+                      (e) => formData.partyId && String(e.ledgerId) === String(formData.partyId)
+                    ) && (
+                      <tr
+                        className={`${theme === "dark"
+                          ? "border-b border-gray-600"
+                          : "border-b border-gray-300"
+                          }`}
+                      >
+                        <td className="px-4 py-2">{partyCombobox}</td>
+                        <td className="px-4 py-2">
+                          <input
+                            title="Credit Amount"
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={partyCreditAmountInput !== "" ? partyCreditAmountInput : (partyCreditAmount ? String(partyCreditAmount) : "")}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val.includes(".") && (val.split(".")[1] || "").length > 2) return;
+                              setPartyCreditAmountInput(val);
+                              const nextVal = val === "" ? 0 : Number(val);
+                              setFormData((prev) => {
+                                const withParty = [
+                                  { id: "__party__", ledgerId: prev.partyId, amount: nextVal, type: "credit" as const },
+                                  ...prev.entries.map((ent) => ({ ...ent })),
+                                ];
+                                equalizeEntriesFromEdit(withParty as any, 0, "amount");
+                                return { ...prev, entries: withParty.slice(1) as VoucherEntryLine[] };
+                              });
+                            }}
+                            placeholder="0"
+                            className={getInputClasses(theme)}
+                          />
+                        </td>
+                        <td className="px-4 py-2">
+                          <select
+                            title="Credit"
+                            value="credit"
+                            disabled
+                            className={`${getSelectClasses(theme)} opacity-70 cursor-not-allowed`}
+                          >
+                            <option value="credit">Credit</option>
+                          </select>
+                        </td>
+                        <td className="px-4 py-2"></td>
+                      </tr>
+                    )}
                     {formData.entries.map((entry) => (
                       <tr
                         key={entry.id}
@@ -5327,24 +5383,6 @@ const PurchaseVoucher: React.FC = () => {
                         </td>
                       </tr>
                     ))}
-                    {selectedPartyObj && partyCreditAmount > 0 && (
-                      <tr
-                        className={`italic ${theme === "dark"
-                          ? "border-b border-gray-600 text-gray-300"
-                          : "border-b border-gray-300 text-gray-600"
-                          }`}
-                      >
-                        <td className="px-4 py-2">{selectedPartyObj.name} (Party)</td>
-                        <td className="px-4 py-2 text-right">
-                          {Number(partyCreditAmount).toLocaleString(undefined, {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          })}
-                        </td>
-                        <td className="px-4 py-2">Credit</td>
-                        <td className="px-4 py-2"></td>
-                      </tr>
-                    )}
                   </tbody>
                   <tfoot>
                     <tr

@@ -189,17 +189,17 @@ const PurchaseAddDetails: React.FC = () => {
 
             {/* Debit */}
             <div className="text-center font-mono text-lg">
-              {row.debit > 0 ? row.debit.toLocaleString() : ""}
+              {row.debit > 0 ? row.debit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ""}
             </div>
 
             {/* Credit */}
             <div className="text-center text-lg text-gray-400">
-              {row.debit > 0 ? "0" : ""}
+              {row.debit > 0 ? "0.00" : ""}
             </div>
 
             {/* Closing */}
             <div className="text-center font-mono text-lg">
-              {row.closing !== 0 ? row.closing.toLocaleString() : ""}
+              {row.closing !== 0 ? row.closing.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ""}
             </div>
           </div>
         );
@@ -211,14 +211,14 @@ const PurchaseAddDetails: React.FC = () => {
         <div className="text-center font-mono">
           {monthSummary
             .reduce((sum: number, r: any) => sum + r.debit, 0)
-            .toLocaleString()}
+            .toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
         </div>
 
-        <div className="text-center text-gray-400">0</div>
+        <div className="text-center text-gray-400">0.00</div>
 
         <div className="text-center font-mono">
           {monthSummary.length
-            ? monthSummary[monthSummary.length - 1].closing.toLocaleString()
+            ? monthSummary[monthSummary.length - 1].closing.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
             : ""}
         </div>
 

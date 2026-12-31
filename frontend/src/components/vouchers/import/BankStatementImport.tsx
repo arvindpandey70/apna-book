@@ -1409,6 +1409,20 @@ const BankStatementImport: React.FC = () => {
           rowString.includes("dr count") ||
           rowString.includes("cr count") ||
           rowString.includes("page no") ||
+          rowString.includes("system generated") ||
+          rowString.includes("computer generated") ||
+          rowString.includes("does not require any signature") ||
+          rowString.includes("discrepancy") ||
+          rowString.includes("helpline") ||
+          rowString.includes("toll free") ||
+          rowString.includes("relationship beyond banking") ||
+          rowString.includes("update your mobile") ||
+          rowString.includes("complaint cell") ||
+          rowString.includes("statement of account") ||
+          rowString.includes("generated on") ||
+          /^\s*page\s*(?:no\.?|number)?\s*[:\-]?\s*\d+/i.test(rowString) ||
+          /\bpage\s*(?:no\.?|number)?\s*[:\-]?\s*\d+(?:\s*(?:of|\/)\s*\d+)?\s*$/i.test(rowString.trim()) ||
+          /\*{3,}/.test(rowString) ||
           rowString.includes("in case your account") ||
           rowString.includes("letter of authority") ||
           rowString.includes("other account holder") ||

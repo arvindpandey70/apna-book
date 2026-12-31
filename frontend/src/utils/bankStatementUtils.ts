@@ -134,23 +134,56 @@ export const extractPartyName = (transactionDetails: string): string => {
     return repaired;
   };
 
-  // UPI/CR/<ref>/<name>/<bank>/<handle>/Paym
+  // Universal UPI (slash): UPI/(CR|DR|P2M|P2A)/<ref>/<name> and UPI/<ref>/(CR|DR|P2M|P2A)/<name>
   const upi = normalized.match(
-    /UPI\s*\/\s*(?:CR|DR)\s*\/\s*[^/\s]+\s*\/\s*([^/]+)/i
+    /UPI\s*\/\s*(?:(?:CR|DR|P2M|P2A)\s*\/\s*[^/\s]+|[^/\s]+\s*\/\s*(?:CR|DR|P2M|P2A))\s*\/\s*([^/]+)/i
   );
   if (upi?.[1]) {
     const name = finish(upi[1]);
     if (name) return name;
   }
 
-  // NEFT*IFSC*UTR*NAME*  and  NEFT/IFSC/UTR/NAME
+  // Universal UPI (dash): UPI-NAME-..., UPI-123456-NAME-..., UPI-DR-123456-NAME-...
+  const upiDash = normalized.match(
+    /\bUPI\s*-\s*(?:(?:CR|DR|P2M|P2A|\d{6,})\s*-\s*)*([A-Za-z][A-Za-z .&']*?)(?:\s*-|$)/i
+  );
+  if (upiDash?.[1]) {
+    const name = finish(upiDash[1]);
+    if (name) return name;
+  }
+
+  // Universal NEFT / RTGS / IMPS (4+ parts, optional IB/UNAWB prefix & CR/DR/P2A/P2M)
   const neft = normalized.match(
-    /(?:NEFT|IMPS)\s*[*\/]\s*[A-Z0-9]+\s*[*\/]\s*[A-Z0-9]+\s*[*\/]\s*([A-Za-z][^*/]*?)(?:\s*[*\/]|$)/i
+    /(?:IB|UNAWB)?(?:NEFT|IMPS|RTGS)\s*[*\/-]\s*(?:(?:CR|DR|P2A|P2M)\s*[*\/-]\s*(?:[A-Z]{4}0[A-Z0-9]{6}\s*[*\/-]\s*)?[A-Z0-9]+|[A-Z0-9]+\s*[*\/-]\s*[A-Z0-9]+)\s*[*\/-]\s*([A-Za-z][^*/-]*?)(?:\s*[*\/-]|$)/i
   );
   if (neft?.[1]) {
     const name = finish(neft[1]);
     if (name) return name;
   }
+
+  // Universal NACH / ECS / ACH debit/credit
+  const nach = normalized.match(
+    /\b(?:NACH|ECS|ACH)(?:\s+(?:DR|CR|D|C|INW|OUTW|DEBIT|CREDIT|RETURN|CHQ))*\s*[-:/]\s*([A-Za-z][A-Za-z0-9 .&']*?)(?:\s+\d+\s*$|\s*[-/]|$)/i
+  );
+  if (nach?.[1] && !/\d{6,}/.test(nach[1])) {
+    const name = finish(nach[1]);
+    if (name) return name;
+  }
+
+  // Universal POS / ATM card spend with masked card number
+  const pos = normalized.match(
+    /\b(?:POS|ATM\s*WDL)\s+[\dX*]{6,}\s+([A-Za-z][A-Za-z0-9 .&']*)/i
+  );
+  if (pos?.[1]) {
+    const name = finish(pos[1]);
+    if (name) return name;
+  }
+
+  // Common bank charges
+  if (/\bSMS\s*CHRG?S?/i.test(normalized)) return "SMS Charges";
+  if (/\bATM\s+(?:CARD\s+)?MAINT(?:ENANCE)?\s+CHARGE/i.test(normalized)) return "ATM Card Maint Charge";
+  if (/\bNACH\s+MANDATE\s+REG\s+CHG/i.test(normalized)) return "NACH Mandate Charge";
+  if (/\b(?:CONSOLIDATED\s+CHARGES|MIN(?:IMUM)?\s+BAL(?:ANCE)?\s+CHRG?S?)/i.test(normalized)) return "Bank Charges";
 
   // INB mp 0045... OF BARKATI TRADERS
   const inb = normalized.match(
@@ -170,9 +203,9 @@ export const extractPartyName = (transactionDetails: string): string => {
     if (name) return name;
   }
 
-  // TO CASH CHETLAL KUMHAR / BY CASH RAMESH KUMAR
+  // TO/BY CASH CHETLAL KUMHAR | BY CASH-4805-SELF | BY CASH-4741- MITHILESH KUMAR JHA
   const toByCash = normalized.match(
-    /\b(?:TO|BY)\s+CASH\s+([A-Za-z][A-Za-z .]{2,})/i
+    /\b(?:TO|BY)\s+CASH(?:\s*[-/]\s*\d+)?\s*[-/ ]\s*([A-Za-z][A-Za-z .&']{1,})/i
   );
   if (toByCash?.[1]) {
     const name = finish(toByCash[1]);
@@ -217,20 +250,39 @@ export const extractPartyName = (transactionDetails: string): string => {
     "NEFT",
     "RTGS",
     "IMPS",
+    "IBNEFT",
+    "IBRTGS",
+    "IMPSUAIB",
+    "UNAWB",
+    "UNAWBNEFT",
+    "UNAWBRTGS",
     "TRF",
     "CLG",
     "UPI",
     "INF",
+    "INFT",
     "FT",
     "ACH",
+    "NACH",
+    "ECS",
+    "MMT",
+    "BIL",
+    "ONL",
+    "INW",
+    "OUTW",
+    "EBANK",
+    "SOL",
     "DD",
     "INB",
     "MOB",
+    "MB",
     "POS",
     "ATM",
     "INT",
     "SK",
     "P2A",
+    "P2M",
+    "P2V",
     "WDL",
     "DEP",
     "TR",
@@ -305,7 +357,9 @@ export const extractPartyName = (transactionDetails: string): string => {
   const filteredSegments: string[] = [];
 
   for (const seg of segments) {
-    const cleanSeg = seg.trim();
+    let cleanSeg = seg.trim();
+    const uaibMatch = cleanSeg.match(/^UAIB([A-Za-z][A-Za-z .]{1,})$/);
+    if (uaibMatch?.[1]) cleanSeg = uaibMatch[1].trim();
     const upperSeg = cleanSeg.toUpperCase();
 
     // A. Check type codes and 4-letter IFSC bank codes (SBIN, UTIB, BKID)
@@ -385,6 +439,10 @@ export const extractPartyName = (transactionDetails: string): string => {
       return currScore > accScore ? curr : acc;
     }, filteredSegments[0]);
     return finish(best);
+  }
+
+  if (segments.length >= 2 && filteredSegments.length === 0) {
+    return "";
   }
 
   // Fallback: clean raw string directly

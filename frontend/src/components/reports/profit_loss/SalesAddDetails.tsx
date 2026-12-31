@@ -170,15 +170,15 @@ const SalesAddDetails: React.FC = () => {
             <div className="px-3">{row.month}</div>
 
             <div className="px-3 text-center font-mono">
-              {row.debit !== 0 ? row.debit.toLocaleString() : ""}
+              {row.debit !== 0 ? row.debit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ""}
             </div>
 
             <div className="px-3 text-center font-mono">
-              {row.credit !== 0 ? row.credit.toLocaleString() : ""}
+              {row.credit !== 0 ? row.credit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ""}
             </div>
 
             <div className="px-3 text-center font-mono">
-              {row.closing !== 0 ? row.closing.toLocaleString() : ""}
+              {row.closing !== 0 ? row.closing.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ""}
             </div>
           </div>
         ))}
@@ -187,18 +187,20 @@ const SalesAddDetails: React.FC = () => {
         <div className="grid grid-cols-4 font-bold bg-gray-100 py-3 border-t">
           <div className="px-3 text-lg">Grand Total</div>
           <div className="px-3 text-center font-mono">
-            {monthSummary.reduce((sum: number, r: any) => sum + r.debit, 0) || ""}
+            {monthSummary.reduce((sum: number, r: any) => sum + r.debit, 0)
+              ? monthSummary.reduce((sum: number, r: any) => sum + r.debit, 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+              : ""}
           </div>
           <div className="px-3 text-center font-mono text-lg">
             {monthSummary
               .reduce((sum: number, r: any) => sum + r.credit, 0)
-              .toLocaleString()}
+              .toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <div className="px-3 text-center font-mono text-lg">
             {monthSummary.length
               ? monthSummary[
                 monthSummary.length - 1
-              ].closing.toLocaleString()
+              ].closing.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
               : ""}
           </div>
         </div>

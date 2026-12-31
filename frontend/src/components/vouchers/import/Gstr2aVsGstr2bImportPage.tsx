@@ -67,7 +67,7 @@ const Gstr2aVsGstr2bImportPage: React.FC = () => {
         const data = await fetchLatestGstr2bFromDatabase(activeCompanyId);
         if (data) {
           setPersistedData(data);
-          setStagedData(data);
+          setStagedData(null);
           setPersistedImportId((data as any).id || null);
           setIsSaved(true);
           setRawJsonText(undefined);
@@ -134,13 +134,8 @@ const Gstr2aVsGstr2bImportPage: React.FC = () => {
       }, 200);
     } else {
       // Cleared file
-      if (persistedData) {
-        setStagedData(persistedData);
-        setIsSaved(true);
-      } else {
-        setStagedData(null);
-        setIsSaved(true);
-      }
+      setStagedData(null);
+      setIsSaved(true);
       setRawJsonText(undefined);
     }
   };
@@ -149,13 +144,8 @@ const Gstr2aVsGstr2bImportPage: React.FC = () => {
    * Cancel preview and revert to persisted state (or empty)
    */
   const handleCancelPreview = () => {
-    if (persistedData) {
-      setStagedData(persistedData);
-      setIsSaved(true);
-    } else {
-      setStagedData(null);
-      setIsSaved(true);
-    }
+    setStagedData(null);
+    setIsSaved(true);
     setRawJsonText(undefined);
     setErrorMessage(null);
   };
