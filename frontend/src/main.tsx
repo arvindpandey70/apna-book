@@ -4,6 +4,7 @@ import './index.css'
 import App from './App.tsx'
 import { Provider } from 'react-redux'
 import {store} from './store/store.ts'
+import axios from 'axios'
 
 const originalFetch = window.fetch.bind(window)
 window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
@@ -28,6 +29,25 @@ window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
   }
   return originalFetch(input, { ...(init || {}), headers })
 }
+
+axios.interceptors.request.use((config) => {
+  const url = String(config.url || '')
+  const apiBase = import.meta.env.VITE_API_URL || ''
+  const isApi =
+    (apiBase && url.startsWith(apiBase)) ||
+    url.startsWith('/api') ||
+    url.includes('/api/')
+  if (!isApi) return config
+
+  const token = localStorage.getItem('token')
+  if (!token) return config
+
+  config.headers = config.headers || {}
+  if (!config.headers.Authorization) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
