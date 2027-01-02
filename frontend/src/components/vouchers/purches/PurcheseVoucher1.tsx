@@ -309,6 +309,42 @@ const resolveEntryGstRate = (
 
 const roundMoney = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
+/** Visible accounting lines: ledger rows, plus the party row when it is shown in the table. */
+const accountingLineCount = (
+  entries: { ledgerId?: string }[],
+  partyId?: string,
+  partyAmount?: string | number
+) => {
+  const partyInEntries = !!(
+    partyId && entries.some((e) => String(e.ledgerId) === String(partyId))
+  );
+  const partyRowActive =
+    !partyInEntries && (!!partyId || Number(partyAmount) > 0);
+  return entries.length + (partyRowActive ? 1 : 0);
+};
+
+const partyRowCreditAmount = ({
+  partyId,
+  partyInEntries,
+  partyCreditAmountInput,
+  debitTotal,
+  creditTotal,
+  lineCount,
+}: {
+  partyId?: string;
+  partyInEntries: boolean;
+  partyCreditAmountInput: string;
+  debitTotal: number;
+  creditTotal: number;
+  lineCount: number;
+}) => {
+  if (partyInEntries) return 0;
+  if (partyCreditAmountInput !== "") return Number(partyCreditAmountInput) || 0;
+  if (!partyId) return 0;
+  if (lineCount !== 2) return 0;
+  return Math.max(debitTotal - creditTotal, 0);
+};
+
 const blankAccountingEntry = (): VoucherEntryLine => ({
   id: "e1",
   itemId: "",
@@ -2724,10 +2760,22 @@ const PurchaseVoucher: React.FC = () => {
         };
       }
 
-      // Every Dr equal + every Cr equal (Total Dr === Total Cr)
+      // Auto Debit = Credit only for the first pair. After 2 ledgers, every row stays independent.
       if (name === "amount" || name === "type") {
-        setPartyCreditAmountInput("");
-        equalizeEntriesFromEdit(updatedEntries as any, index, name);
+        if (accountingLineCount(updatedEntries, formData.partyId, partyCreditAmountInput) === 2) {
+          if (formData.partyId) {
+            setPartyCreditAmountInput("");
+          } else if (partyCreditAmountInput !== "") {
+            const debitSum = updatedEntries
+              .filter((e) => e.type === "debit")
+              .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+            const creditSum = updatedEntries
+              .filter((e) => e.type === "credit")
+              .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+            setPartyCreditAmountInput(String(Math.max(debitSum - creditSum, 0)));
+          }
+          equalizeEntriesFromEdit(updatedEntries as any, index, name);
+        }
       }
 
       setFormData((prev) => ({ ...prev, entries: updatedEntries }));
@@ -2791,6 +2839,35 @@ const PurchaseVoucher: React.FC = () => {
 
 
   const addEntry = () => {
+    if (formData.mode === "accounting-invoice") {
+      const prevCount = accountingLineCount(
+        formData.entries,
+        formData.partyId,
+        partyCreditAmountInput
+      );
+      const nextCount = accountingLineCount(
+        [...formData.entries, { ledgerId: "" }],
+        formData.partyId,
+        partyCreditAmountInput
+      );
+      if (prevCount === 2 && nextCount > 2 && formData.partyId) {
+        const debitSum = formData.entries
+          .filter((e) => e.type === "debit")
+          .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+        const creditSum = formData.entries
+          .filter((e) => e.type === "credit")
+          .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+        const derivedPartyAmt = Math.max(debitSum - creditSum, 0);
+        const frozenPartyAmt =
+          partyCreditAmountInput !== ""
+            ? partyCreditAmountInput
+            : derivedPartyAmt
+              ? String(derivedPartyAmt)
+              : "";
+        if (frozenPartyAmt !== "") setPartyCreditAmountInput(frozenPartyAmt);
+      }
+    }
+
     setFormData((prev) => {
       const newEntry = {
         id: `e${prev.entries.length + 1}`,
@@ -2811,13 +2888,15 @@ const PurchaseVoucher: React.FC = () => {
         purchaseLedgerId: "",
       } as any;
 
-      // Accounting mode: new Cr line + equal-split total Dr across all Cr
+      // Accounting mode: new Cr line. Auto-balance only when this creates the first pair.
       if (prev.mode === "accounting-invoice") {
         const entries = [
           ...prev.entries.map((e) => ({ ...e })),
           { ...newEntry, type: "credit" },
         ];
-        distributeDebitEquallyToCredits(entries as any);
+        if (accountingLineCount(entries, prev.partyId, partyCreditAmountInput) === 2) {
+          distributeDebitEquallyToCredits(entries as any);
+        }
         return { ...prev, entries };
       }
 
@@ -2860,7 +2939,10 @@ const PurchaseVoucher: React.FC = () => {
     if (formData.entries.length <= 1) return;
     const updatedEntries = formData.entries.map((e) => ({ ...e }));
     updatedEntries.splice(index, 1);
-    if (formData.mode === "accounting-invoice") {
+    if (
+      formData.mode === "accounting-invoice" &&
+      accountingLineCount(updatedEntries, formData.partyId, partyCreditAmountInput) === 2
+    ) {
       distributeDebitEquallyToCredits(updatedEntries as any);
     }
     setFormData((prev) => ({ ...prev, entries: updatedEntries }));
@@ -2914,9 +2996,18 @@ const PurchaseVoucher: React.FC = () => {
         const partyInEntries = formData.entries.some(
           (e) => formData.partyId && String(e.ledgerId) === String(formData.partyId)
         );
-        if (formData.partyId && !partyInEntries) {
-          creditTotal += Math.max(debitTotal - creditTotal, 0);
-        }
+        creditTotal += partyRowCreditAmount({
+          partyId: formData.partyId,
+          partyInEntries,
+          partyCreditAmountInput,
+          debitTotal,
+          creditTotal,
+          lineCount: accountingLineCount(
+            formData.entries,
+            formData.partyId,
+            partyCreditAmountInput
+          ),
+        });
 
         if (Math.abs(debitTotal - creditTotal) > 0.01) {
           newErrors.entries = "Debit and credit amounts must balance";
@@ -3068,10 +3159,18 @@ const PurchaseVoucher: React.FC = () => {
       const partyInEntries = formData.entries.some(
         (e) => formData.partyId && String(e.ledgerId) === String(formData.partyId)
       );
-      const partyCreditAmount =
-        formData.partyId && !partyInEntries
-          ? Math.max(debitTotal - creditTotal, 0)
-          : 0;
+      const partyCreditAmount = partyRowCreditAmount({
+        partyId: formData.partyId,
+        partyInEntries,
+        partyCreditAmountInput,
+        debitTotal,
+        creditTotal,
+        lineCount: accountingLineCount(
+          formData.entries,
+          formData.partyId,
+          partyCreditAmountInput
+        ),
+      });
       creditTotal += partyCreditAmount;
 
       const tdsRatePercent = extractGstPercent(
@@ -3104,6 +3203,7 @@ const PurchaseVoucher: React.FC = () => {
     formData.mode,
     formData.entries,
     formData.partyId,
+    partyCreditAmountInput,
     formData.tdsLedgerId,
     formData.discountAmount,
     formData.discountLedgerId,
@@ -5236,7 +5336,9 @@ const PurchaseVoucher: React.FC = () => {
                                   { id: "__party__", ledgerId: prev.partyId, amount: nextVal, type: "credit" as const },
                                   ...prev.entries.map((ent) => ({ ...ent })),
                                 ];
-                                equalizeEntriesFromEdit(withParty as any, 0, "amount");
+                                if (withParty.length === 2) {
+                                  equalizeEntriesFromEdit(withParty as any, 0, "amount");
+                                }
                                 return { ...prev, entries: withParty.slice(1) as VoucherEntryLine[] };
                               });
                             }}
@@ -5392,7 +5494,7 @@ const PurchaseVoucher: React.FC = () => {
                         }`}
                     >
                       <td className="px-4 py-2 text-right">Debit Total:</td>
-                      <td className="px-4 py-2 text-right">
+                      <td className={`px-4 py-2 text-right ${Math.abs(Number(debitTotal) - Number(creditTotal)) > 0.01 ? "text-red-500" : ""}`}>
                         {Number(debitTotal).toLocaleString(undefined, {
                           minimumFractionDigits: 2,
                           maximumFractionDigits: 2,
@@ -5408,7 +5510,7 @@ const PurchaseVoucher: React.FC = () => {
                         }`}
                     >
                       <td className="px-4 py-2 text-right">Credit Total:</td>
-                      <td className="px-4 py-2 text-right">
+                      <td className={`px-4 py-2 text-right ${Math.abs(Number(debitTotal) - Number(creditTotal)) > 0.01 ? "text-red-500" : ""}`}>
                         {Number(creditTotal).toLocaleString(undefined, {
                           minimumFractionDigits: 2,
                           maximumFractionDigits: 2,
@@ -5417,6 +5519,17 @@ const PurchaseVoucher: React.FC = () => {
                       <td className="px-4 py-2"></td>
                       <td className="px-4 py-2"></td>
                     </tr>
+                    {Math.abs(Number(debitTotal) - Number(creditTotal)) > 0.01 && (
+                      <tr>
+                        <td colSpan={4} className="px-4 py-2 text-right text-red-500 text-sm font-medium">
+                          Debit and Credit amounts must be equal. Difference:{" "}
+                          {Math.abs(Number(debitTotal) - Number(creditTotal)).toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </td>
+                      </tr>
+                    )}
 
 
                     {/* Grand Total (Accounting Mode) */}
@@ -5439,8 +5552,13 @@ const PurchaseVoucher: React.FC = () => {
                 </table>
               )}
             </div>
-            {errors.entries && (
-              <p className="text-red-500 text-xs mt-1">{errors.entries}</p>
+            {(errors.entries ||
+              (formData.mode === "accounting-invoice" &&
+                Math.abs(Number(debitTotal) - Number(creditTotal)) > 0.01)) && (
+              <p className="text-red-500 text-xs mt-1">
+                {errors.entries ||
+                  "Debit and Credit amounts must be equal"}
+              </p>
             )}
           </div>
 
