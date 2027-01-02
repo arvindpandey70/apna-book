@@ -5,7 +5,6 @@ import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   BookOpen,
-  Upload,
   Calendar,
   Search,
   RefreshCw,
@@ -662,13 +661,6 @@ const BooksVs2aReport: React.FC = () => {
             <RefreshCw size={16} className={isLoadingBooks ? "animate-spin" : ""} />
             <span className="hidden sm:inline">Refresh</span>
           </button>
-          <button
-            onClick={() => navigate("/app/vouchers/import/books-vs-2a")}
-            className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium rounded-lg shadow-sm transition-colors flex items-center gap-2"
-          >
-            <Upload size={16} />
-            Import / Update GSTR-2A
-          </button>
           {(dbGstr2aData || reportData) && (
             <button
               onClick={handleDeleteGstr2a}
@@ -1171,16 +1163,9 @@ const BooksVs2aReport: React.FC = () => {
                 <p className="text-sm font-medium text-gray-600 dark:text-gray-400">
                   No GSTR-2A statement records imported yet
                 </p>
-                <p className="text-xs text-gray-400 mt-1 max-w-xs mb-4">
-                  Import your supplier-filed GSTR-2A statement spreadsheet to match with accounting books
+                <p className="text-xs text-gray-400 mt-1 max-w-xs">
+                  Import GSTR-2A from Vouchers → Report Data Imports, then return here to compare.
                 </p>
-                <button
-                  onClick={() => navigate("/app/vouchers/import/books-vs-2a")}
-                  className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded text-xs font-medium inline-flex items-center gap-1.5"
-                >
-                  <Upload size={14} />
-                  Import GSTR-2A Data
-                </button>
               </div>
             ) : (
               <MonthWiseSummary

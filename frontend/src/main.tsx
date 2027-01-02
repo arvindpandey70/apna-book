@@ -5,9 +5,10 @@ import App from './App.tsx'
 import { Provider } from 'react-redux'
 import {store} from './store/store.ts'
 import axios from 'axios'
+import { handleUnauthorizedSession } from './utils/authToken'
 
 const originalFetch = window.fetch.bind(window)
-window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url =
     typeof input === 'string'
       ? input
@@ -27,7 +28,11 @@ window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
   if (!headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`)
   }
-  return originalFetch(input, { ...(init || {}), headers })
+  const response = await originalFetch(input, { ...(init || {}), headers })
+  if (response.status === 401 && !url.includes('/api/login')) {
+    handleUnauthorizedSession()
+  }
+  return response
 }
 
 axios.interceptors.request.use((config) => {
@@ -48,6 +53,17 @@ axios.interceptors.request.use((config) => {
   }
   return config
 })
+
+axios.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const url = String(error?.config?.url || '')
+    if (error?.response?.status === 401 && !url.includes('/login')) {
+      handleUnauthorizedSession()
+    }
+    return Promise.reject(error)
+  }
+)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

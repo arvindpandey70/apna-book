@@ -29,6 +29,7 @@ import {
   fetchLatestGstr2bFromDatabase,
   deleteGstr2bImport,
 } from "../../../services/gstr2bImportService";
+import { getApiErrorMessage } from "../../../utils/authToken";
 
 const Gstr2aVsGstr2bImportPage: React.FC = () => {
   const navigate = useNavigate();
@@ -215,10 +216,10 @@ const Gstr2aVsGstr2bImportPage: React.FC = () => {
       });
     } catch (err: any) {
       console.error("Database Persistence Error:", err);
-      const errMsg =
-        err?.response?.data?.message ||
-        err?.message ||
-        "An unexpected error occurred while saving GSTR-2B data to the database.";
+      const errMsg = getApiErrorMessage(
+        err,
+        "An unexpected error occurred while saving GSTR-2B data to the database."
+      );
       setErrorMessage(errMsg);
       Swal.fire({
         icon: "error",

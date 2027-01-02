@@ -4,12 +4,10 @@ import { useCompany } from "../../context/CompanyContext";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
-  Upload,
   Search,
   Download,
   RefreshCw,
   Printer,
-  X,
   PieChart,
   Calendar,
   ChevronDown,
@@ -25,18 +23,14 @@ import Swal from "sweetalert2";
 import {
   fetchLatestGstr2bFromDatabase,
   listGstr2bImports,
-  saveGstr2bToDatabase,
   deleteGstr2bImport,
   type ParsedGstr2bData,
   type Gstr2bB2bInvoiceRow,
 } from "../../services/gstr2bImportService";
-import { parseGstr2bJson } from "../vouchers/import/gstr2b-scanner/Gstr2bJsonScanner";
 import {
   fetchLatestGstr2aFromDatabase,
   listGstr2aImports,
-  saveGstr2aToDatabase,
   deleteGstr2aFromDatabase,
-  parseGstr2aJson,
   type ParsedGstr2aData,
   type Gstr2aB2bInvoiceRow,
 } from "../../services/gstr2aImportService";
@@ -113,54 +107,6 @@ function map2bRow(r: Gstr2bB2bInvoiceRow): SplitDoc {
     val: r.val,
     itcavl: r.itcavl || "Y",
   };
-}
-
-function parseExcelSheetToInvoices(rows: Array<Record<string, unknown>>) {
-  if (!rows || rows.length === 0) return [];
-  const keys = Object.keys(rows[0] || {});
-  const findKey = (patterns: RegExp[]) =>
-    keys.find((k) => patterns.some((p) => p.test(k.trim())));
-
-  const ctinKey = findKey([/gstin/i, /ctin/i, /supplier\s*gst/i]);
-  const nameKey = findKey([/supplier\s*name/i, /trade\s*name/i, /party\s*name/i, /trdnm/i, /name/i]);
-  const inumKey = findKey([/invoice\s*no/i, /invoice\s*number/i, /inv\s*no/i, /inum/i, /doc\s*no/i]);
-  const idtKey = findKey([/invoice\s*date/i, /inv\s*date/i, /date/i, /idt/i]);
-  const txvalKey = findKey([/taxable/i, /txval/i, /basic\s*value/i]);
-  const igstKey = findKey([/igst/i, /iamt/i, /integrated/i]);
-  const cgstKey = findKey([/cgst/i, /camt/i, /central/i]);
-  const sgstKey = findKey([/sgst/i, /samt/i, /state/i, /utgst/i]);
-  const cessKey = findKey([/cess/i, /csamt/i]);
-  const valKey = findKey([/invoice\s*val/i, /total\s*val/i, /grand\s*total/i, /^val$/i]);
-  const itcKey = findKey([/itc\s*avail/i, /itcavl/i, /eligible/i]);
-
-  return rows
-    .filter((r) => (inumKey ? Boolean(r[inumKey]) : Boolean(ctinKey && r[ctinKey])))
-    .map((r, idx) => {
-      const txval = Number(txvalKey ? r[txvalKey] : 0) || 0;
-      const iamt = Number(igstKey ? r[igstKey] : 0) || 0;
-      const camt = Number(cgstKey ? r[cgstKey] : 0) || 0;
-      const samt = Number(sgstKey ? r[sgstKey] : 0) || 0;
-      const csamt = Number(cessKey ? r[cessKey] : 0) || 0;
-      const val =
-        valKey && r[valKey] !== undefined && r[valKey] !== ""
-          ? Number(r[valKey]) || 0
-          : txval + iamt + camt + samt + csamt;
-
-      return {
-        sno: idx + 1,
-        ctin: String(ctinKey ? r[ctinKey] || "" : "").trim(),
-        trdnm: String(nameKey ? r[nameKey] || "" : "").trim(),
-        inum: String(inumKey ? r[inumKey] || "" : "").trim(),
-        idt: String(idtKey ? r[idtKey] || "" : "").trim(),
-        txval,
-        iamt,
-        camt,
-        samt,
-        csamt,
-        val,
-        itcavl: itcKey && String(r[itcKey] || "").toUpperCase().startsWith("N") ? "N" : "Y",
-      };
-    });
 }
 
 const Gstr2aVsGstr2bReport: React.FC = () => {
@@ -366,10 +312,6 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
       setToDate("");
     }
   };
-
-  const [uploadTarget, setUploadTarget] = useState<"2a" | "2b" | null>(null);
-  const [uploading, setUploading] = useState<boolean>(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadAllData = useCallback(async () => {
     setLoading(true);
@@ -599,179 +541,9 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
     }
   };
 
-  // Upload handler (JSON / Excel / CSV)
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !uploadTarget) return;
-
-    setUploading(true);
-    try {
-      const isJson = file.name.toLowerCase().endsWith(".json");
-
-      if (uploadTarget === "2a") {
-        let parsed: ParsedGstr2aData;
-        let rawObj: unknown = null;
-
-        if (isJson) {
-          const text = await file.text();
-          rawObj = JSON.parse(text);
-          parsed = parseGstr2aJson(text, file.name, file.size);
-        } else {
-          const buf = await file.arrayBuffer();
-          const wb = XLSX.read(buf, { type: "array" });
-          const ws = wb.Sheets[wb.SheetNames[0]];
-          const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws);
-          const mapped = parseExcelSheetToInvoices(rows);
-          if (mapped.length === 0) {
-            throw new Error(
-              "No valid rows found in Excel/CSV. Ensure Supplier GSTIN, Invoice Number, Taxable Value columns exist."
-            );
-          }
-          parsed = {
-            metadata: { gstin: companyInfo?.gstNumber || "", fp: "" },
-            b2bInvoices: mapped.map((m) => ({
-              sno: m.sno,
-              ctin: m.ctin,
-              trdnm: m.trdnm,
-              cfs: "Y",
-              inum: m.inum,
-              idt: m.idt,
-              inv_typ: "R",
-              pos: "-",
-              rchrg: "N",
-              txval: m.txval,
-              camt: m.camt,
-              samt: m.samt,
-              iamt: m.iamt,
-              csamt: m.csamt,
-              val: m.val,
-            })),
-            cdnrNotes: [],
-            totalB2bTaxable: mapped.reduce((s, r) => s + r.txval, 0),
-            totalB2bTax: mapped.reduce((s, r) => s + r.iamt + r.camt + r.samt + r.csamt, 0),
-            totalB2bVal: mapped.reduce((s, r) => s + r.val, 0),
-            totalCdnrTaxable: 0,
-            totalCdnrTax: 0,
-            totalCdnrVal: 0,
-            fileName: file.name,
-            fileSizeBytes: file.size,
-            scannedAt: new Date().toLocaleTimeString("en-IN"),
-          };
-        }
-
-        if (targetCompanyId) {
-          try {
-            await saveGstr2aToDatabase(parsed, targetCompanyId, {
-              ownerType: "company",
-              rawJson: rawObj,
-            });
-            await loadAllData();
-          } catch (saveErr) {
-            console.warn("Could not persist GSTR-2A to backend, kept in UI:", saveErr);
-            setData2a(parsed);
-          }
-        } else {
-          setData2a(parsed);
-        }
-        Swal.fire({
-          icon: "success",
-          title: "GSTR-2A Loaded",
-          text: `Loaded ${parsed.b2bInvoices.length} invoice(s) into Left 50% Partition.`,
-          timer: 2000,
-          showConfirmButton: false,
-        });
-      } else {
-        let parsed: ParsedGstr2bData;
-        let rawObj: unknown = null;
-
-        if (isJson) {
-          const text = await file.text();
-          rawObj = JSON.parse(text);
-          parsed = parseGstr2bJson(text);
-          parsed.fileName = file.name;
-          parsed.fileSizeBytes = file.size;
-        } else {
-          const buf = await file.arrayBuffer();
-          const wb = XLSX.read(buf, { type: "array" });
-          const ws = wb.Sheets[wb.SheetNames[0]];
-          const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws);
-          const mapped = parseExcelSheetToInvoices(rows);
-          if (mapped.length === 0) {
-            throw new Error(
-              "No valid rows found in Excel/CSV. Ensure Supplier GSTIN, Invoice Number, Taxable Value columns exist."
-            );
-          }
-          parsed = {
-            metadata: { gstin: companyInfo?.gstNumber || "", rtnprd: "" },
-            b2bInvoices: mapped.map((m) => ({
-              sno: m.sno,
-              ctin: m.ctin,
-              trdnm: m.trdnm,
-              inum: m.inum,
-              idt: m.idt,
-              inv_typ: "R",
-              pos: "-",
-              rev: "N",
-              itcavl: m.itcavl,
-              txval: m.txval,
-              camt: m.camt,
-              samt: m.samt,
-              iamt: m.iamt,
-              csamt: m.csamt,
-              val: m.val,
-            })),
-            cdnrNotes: [],
-            totalB2bTaxable: mapped.reduce((s, r) => s + r.txval, 0),
-            totalB2bTax: mapped.reduce((s, r) => s + r.iamt + r.camt + r.samt + r.csamt, 0),
-            totalB2bVal: mapped.reduce((s, r) => s + r.val, 0),
-            totalCdnrTaxable: 0,
-            totalCdnrTax: 0,
-            totalCdnrVal: 0,
-            itcAvailableTax: mapped
-              .filter((m) => m.itcavl !== "N")
-              .reduce((s, r) => s + r.iamt + r.camt + r.samt + r.csamt, 0),
-            fileName: file.name,
-            fileSizeBytes: file.size,
-            scannedAt: new Date().toLocaleTimeString("en-IN"),
-          };
-        }
-
-        if (targetCompanyId) {
-          try {
-            await saveGstr2bToDatabase(parsed, targetCompanyId, {
-              ownerType: "company",
-              rawJson: rawObj,
-            });
-            await loadAllData();
-          } catch (saveErr) {
-            console.warn("Could not persist GSTR-2B to backend, kept in UI:", saveErr);
-            setData2b(parsed);
-          }
-        } else {
-          setData2b(parsed);
-        }
-        Swal.fire({
-          icon: "success",
-          title: "GSTR-2B Loaded",
-          text: `Loaded ${parsed.b2bInvoices.length} invoice(s) into Right 50% Partition.`,
-          timer: 2000,
-          showConfirmButton: false,
-        });
-      }
-
-      setUploadTarget(null);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to parse uploaded file.";
-      Swal.fire("Upload Failed", msg, "error");
-    } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    }
-  };
-
   const handleExportExcel = () => {
     if (filtered2aList.length === 0 && filtered2bList.length === 0) {
-      Swal.fire("No Data", "Upload GSTR-2A or GSTR-2B data first to export.", "info");
+      Swal.fire("No Data", "Import GSTR-2A or GSTR-2B from Vouchers → Report Data Imports first to export.", "info");
       return;
     }
 
@@ -827,14 +599,6 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
         isDark ? "bg-gray-900 text-gray-100" : "bg-gray-50 text-gray-900"
       } print:pt-0 print:bg-white print:text-black`}
     >
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".json,.xlsx,.xls,.csv"
-        className="hidden"
-        onChange={handleFileUpload}
-      />
-
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 py-4 border-b border-gray-200 dark:border-gray-800 mb-6 print:hidden">
         <div className="flex items-start sm:items-center gap-3">
@@ -866,22 +630,6 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
           >
             <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
             Refresh
-          </button>
-          <button
-            type="button"
-            onClick={() => setUploadTarget("2a")}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition"
-          >
-            <Upload size={15} />
-            Upload GSTR-2A
-          </button>
-          <button
-            type="button"
-            onClick={() => setUploadTarget("2b")}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg bg-green-600 hover:bg-green-700 text-white shadow-sm transition"
-          >
-            <Upload size={15} />
-            Upload GSTR-2B
           </button>
           {data2a && (
             <button
@@ -1366,52 +1114,6 @@ const Gstr2aVsGstr2bReport: React.FC = () => {
           </div>
         </div>
         </MonthDrillScope>
-      )}
-
-      {/* Upload Modal for 2A / 2B */}
-      {uploadTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div
-            className={`w-full max-w-md rounded-2xl border shadow-2xl overflow-hidden ${
-              isDark ? "bg-gray-800 border-gray-700 text-gray-100" : "bg-white border-gray-200 text-gray-900"
-            }`}
-          >
-            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-              <h3 className="text-lg font-bold">
-                Upload {uploadTarget === "2a" ? "GSTR-2A" : "GSTR-2B"} Return
-              </h3>
-              <button
-                type="button"
-                onClick={() => setUploadTarget(null)}
-                className="p-1 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="p-6 space-y-4">
-              <p className="text-xs opacity-75">
-                Select the GST Portal <strong>.json</strong> file or an <strong>.xlsx / .csv</strong> export containing Supplier GSTIN, Invoice Number, Date, Taxable Value, and Tax columns.
-              </p>
-              <button
-                type="button"
-                disabled={uploading}
-                onClick={() => fileInputRef.current?.click()}
-                className={`w-full py-8 px-4 rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-2 transition ${
-                  uploadTarget === "2a"
-                    ? "border-blue-400 hover:bg-blue-500/10 text-blue-600 dark:text-blue-400"
-                    : "border-green-400 hover:bg-green-500/10 text-green-600 dark:text-green-400"
-                }`}
-              >
-                <Upload size={28} />
-                <span className="text-sm font-semibold">
-                  {uploading
-                    ? "Parsing & Saving..."
-                    : `Choose ${uploadTarget === "2a" ? "GSTR-2A" : "GSTR-2B"} JSON / Excel File`}
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
       )}
     </div>
   );

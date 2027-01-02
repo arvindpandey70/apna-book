@@ -4,7 +4,6 @@ import { useCompany } from "../../context/CompanyContext";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
-  Upload,
   FileText,
   Layers,
   Calendar,
@@ -1243,7 +1242,7 @@ const BooksVsGstr1Report: React.FC = () => {
           <div className="flex items-center gap-2">
             <FileText size={18} className="text-blue-600" />
             <span>
-              <strong>GSTR-1 Upload Ready:</strong> Select and scan your official GSTR-1 JSON file in the right partition below to compare B2B invoices and B2C summaries against Books sales.
+              <strong>GSTR-1 data pending:</strong> Import GSTR-1 JSON from Vouchers → Report Data Imports, then return here to compare B2B invoices and B2C summaries against Books sales.
             </span>
           </div>
           <span className="font-semibold uppercase tracking-wider text-[10px] px-2 py-0.5 rounded bg-white/60 dark:bg-gray-800">
@@ -1428,7 +1427,7 @@ const BooksVsGstr1Report: React.FC = () => {
                       : "bg-gray-100 text-gray-700 hover:bg-gray-200"
                   }`}
                 >
-                  ⚡ GST JSON Scanner
+                  ⚡ GSTR-1 Return
                 </button>
                 <button
                   onClick={() => setRightPartitionView("spreadsheet")}
@@ -1450,7 +1449,7 @@ const BooksVsGstr1Report: React.FC = () => {
             <GstJsonScanner
               initialData={scannedGstr1Data}
               isSavedInDb={!!scannedGstr1Data}
-              onDataLoaded={(data) => setScannedGstr1Data(data)}
+              allowUpload={false}
               fromDate={fromDate}
               toDate={toDate}
               searchTerm={searchTerm}

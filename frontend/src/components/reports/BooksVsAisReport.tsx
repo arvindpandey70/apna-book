@@ -12,7 +12,6 @@ import {
   ExternalLink,
   AlertTriangle,
   Loader2,
-  Upload,
 } from "lucide-react";
 import AisManualPanel from "./AisManualPanel";
 import MonthWiseSummary, { useMonthDrill, MonthDrillScope } from "./MonthWiseSummary";
@@ -644,13 +643,6 @@ const BooksVsAisReport: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => navigate("/app/vouchers/import/books-vs-ais")}
-            className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-medium flex items-center gap-1.5"
-          >
-            <Upload size={14} /> AIS Import
-          </button>
-          <button
-            type="button"
             onClick={() => navigate("/app/reports")}
             className={`px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 ${cardBg} hover:opacity-80`}
           >
@@ -844,13 +836,9 @@ const BooksVsAisReport: React.FC = () => {
                 {fmtMoney(variance)}
               </strong>
             </span>
-            <button
-              type="button"
-              onClick={() => navigate("/app/vouchers/import/books-vs-ais")}
-              className="text-teal-700 dark:text-teal-300 hover:underline font-medium inline-flex items-center gap-1"
-            >
-              Add from Import Page <ExternalLink size={11} />
-            </button>
+            <span className="text-gray-500 dark:text-gray-400">
+              Add AIS entries from Vouchers → Report Data Imports
+            </span>
           </div>
         </div>
       </div>
@@ -969,13 +957,6 @@ const BooksVsAisReport: React.FC = () => {
             <span className="text-sm font-semibold text-teal-900 dark:text-teal-200 flex items-center gap-1.5">
               📊 VS AIS Matching ({filteredAisEntries.length})
             </span>
-            <button
-              type="button"
-              onClick={() => navigate("/app/vouchers/import/books-vs-ais")}
-              className="text-[11px] font-medium px-2 py-0.5 rounded bg-teal-100 dark:bg-teal-900 text-teal-800 dark:text-teal-200 hover:opacity-80 inline-flex items-center gap-1"
-            >
-              AIS Import Page <ExternalLink size={10} />
-            </button>
           </div>
           <AisManualPanel
             companyId={companyId}
@@ -987,6 +968,7 @@ const BooksVsAisReport: React.FC = () => {
             searchTerm={searchTerm}
             onEntriesChanged={loadAisEntries}
             monthWise
+            allowCreate={false}
           />
         </div>
       </div>

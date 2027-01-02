@@ -950,7 +950,7 @@ const BooksVs2bReport: React.FC = () => {
                   {filteredGstr2bB2bInvoices.length} B2B + {filteredGstr2bCdnrNotes.length} CDNR (JSON Scanned)
                 </span>
               ) : (
-                "Awaiting GSTR-2B JSON"
+                "GSTR-2B data pending"
               )}
             </span>
           </div>
@@ -1015,7 +1015,7 @@ const BooksVs2bReport: React.FC = () => {
           <div className="flex items-center gap-2">
             <FileText size={18} className="text-blue-600" />
             <span>
-              <strong>GSTR-2B Upload Ready:</strong> Select and scan your official GSTR-2B JSON file in the right partition below to compare B2B invoices and CDNR notes against Books purchases.
+              <strong>GSTR-2B data pending:</strong> Import GSTR-2B JSON from Vouchers → Report Data Imports, then return here to compare B2B invoices and CDNR notes against Books purchases.
             </span>
           </div>
           <span className="font-semibold uppercase tracking-wider text-[10px] px-2 py-0.5 rounded bg-white/60 dark:bg-gray-800">
@@ -1181,7 +1181,7 @@ const BooksVs2bReport: React.FC = () => {
           <Gstr2bJsonScanner
             initialData={scannedGstr2bData}
             isSavedInDb={!!scannedGstr2bData}
-            onDataLoaded={(data) => setScannedGstr2bData(data)}
+            allowUpload={false}
             fromDate={fromDate}
             toDate={toDate}
             searchTerm={searchTerm}

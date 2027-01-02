@@ -17,6 +17,8 @@ interface AisManualPanelProps {
   searchTerm?: string;
   onEntriesChanged: () => Promise<void> | void;
   monthWise?: boolean;
+  allowCreate?: boolean;
+  allowDelete?: boolean;
 }
 
 const fmtMoney = (v: number) =>
@@ -46,6 +48,8 @@ const AisManualPanel: React.FC<AisManualPanelProps> = ({
   searchTerm = "",
   onEntriesChanged,
   monthWise = false,
+  allowCreate = true,
+  allowDelete = true,
 }) => {
   const [narration, setNarration] = useState("");
   const [amount, setAmount] = useState("");
@@ -131,6 +135,7 @@ const AisManualPanel: React.FC<AisManualPanelProps> = ({
   return (
     <div className="flex flex-col flex-1 min-h-0">
       {/* Manual Entry Form: Narration + Amount + Save */}
+      {allowCreate && (
       <form
         onSubmit={handleSave}
         className={`p-3 border-b ${
@@ -204,6 +209,7 @@ const AisManualPanel: React.FC<AisManualPanelProps> = ({
           </div>
         )}
       </form>
+      )}
 
       {/* Entries Table */}
       <div className="overflow-x-auto max-h-[450px] flex-1">
@@ -248,7 +254,9 @@ const AisManualPanel: React.FC<AisManualPanelProps> = ({
                 <td colSpan={5} className="px-3 py-8 text-center text-gray-500">
                   {drill?.month
                     ? `No entries found for ${drill.month}`
-                    : "No manual AIS entries added yet. Enter Narration and Amount above and click Save."}
+                    : allowCreate
+                    ? "No manual AIS entries added yet. Enter Narration and Amount above and click Save."
+                    : "No AIS entries imported yet. Add them from Vouchers → Report Data Imports."}
                 </td>
               </tr>
             ) : (
@@ -268,6 +276,7 @@ const AisManualPanel: React.FC<AisManualPanelProps> = ({
                     {fmtMoney(entry.amount)}
                   </td>
                   <td className="px-2.5 py-2 text-center">
+                    {allowDelete && (
                     <button
                       type="button"
                       onClick={() => handleDelete(entry.id)}
@@ -281,6 +290,7 @@ const AisManualPanel: React.FC<AisManualPanelProps> = ({
                         <Trash2 size={13} />
                       )}
                     </button>
+                    )}
                   </td>
                 </tr>
               ))

@@ -5,13 +5,11 @@ import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   BarChart2,
-  Upload,
   Search,
   Download,
   RefreshCw,
   FileText,
   CheckCircle2,
-  AlertTriangle,
   Calendar,
   ChevronDown,
   ChevronLeft,
@@ -20,8 +18,6 @@ import {
   Filter,
   Columns,
   Eye,
-  X,
-  FileSpreadsheet,
   Building2,
 } from "lucide-react";
 import * as XLSX from "xlsx-js-style";
@@ -29,12 +25,10 @@ import {
   fetchLatestGstr1FromDatabase,
   fetchGstr1Invoices,
   fetchGstr1Periods,
-  saveGstr1ToDatabase,
 } from "../../services/gstr1ImportService";
 import {
   type GstB2bInvoiceRow,
   type GstB2cSummaryRow,
-  type ParsedGstr1Data,
   isDateInRange,
   isPeriodInRange,
 } from "./gst-scanner/GstJsonScanner";
@@ -366,11 +360,6 @@ const Gstr1VsGstr3bReport: React.FC = () => {
       setToDate(range.to);
     }
   };
-
-  // Upload Modal State
-  const [isUploadModalOpen, setIsUploadModalOpen] = useState<boolean>(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [isUploading, setIsUploading] = useState<boolean>(false);
 
   // Currency Formatter
   const formatCurrency = (val: number | string | undefined | null): string => {
@@ -733,136 +722,6 @@ const Gstr1VsGstr3bReport: React.FC = () => {
     XLSX.writeFile(wb, fileName);
   };
 
-  /**
-   * Quick JSON Return File Upload Handler
-   */
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setIsUploading(true);
-    setUploadError(null);
-
-    try {
-      const text = await file.text();
-      const json = JSON.parse(text);
-
-      const parsedInvoices: GstB2bInvoiceRow[] = [];
-      const parsedB2c: GstB2cSummaryRow[] = [];
-
-      // Extract B2B
-      const b2bList = Array.isArray(json?.b2b) ? json.b2b : Array.isArray(json?.data?.b2b) ? json.data.b2b : [];
-      let snoCounter = 1;
-      for (const group of b2bList) {
-        const ctin = String(group.ctin || "").trim();
-        const invList = Array.isArray(group.inv) ? group.inv : [];
-        for (const inv of invList) {
-          const inum = String(inv.inum || "").trim();
-          const idt = String(inv.idt || "").trim();
-          const inv_typ = String(inv.inv_typ || "R").trim();
-          const pos = String(inv.pos || "").trim();
-          const val = inv.val !== undefined && inv.val !== null ? Number(inv.val) : null;
-
-          let txvalSum = 0;
-          let camtSum = 0;
-          let samtSum = 0;
-          let iamtSum = 0;
-          let csamtSum = 0;
-          let rtVal = "";
-
-          const itms = Array.isArray(inv.itms) ? inv.itms : [];
-          for (const itm of itms) {
-            const idet = itm.itm_det || itm;
-            txvalSum += Number(idet.txval || 0);
-            camtSum += Number(idet.camt || 0);
-            samtSum += Number(idet.samt || 0);
-            iamtSum += Number(idet.iamt || 0);
-            csamtSum += Number(idet.csamt || 0);
-            if (!rtVal && idet.rt !== undefined) {
-              rtVal = `${idet.rt}%`;
-            }
-          }
-
-          parsedInvoices.push({
-            sno: snoCounter++,
-            ctin,
-            inum,
-            idt,
-            inv_typ,
-            pos,
-            rt: rtVal || "-",
-            txval: txvalSum,
-            camt: camtSum,
-            samt: samtSum,
-            iamt: iamtSum,
-            csamt: csamtSum,
-            val,
-          });
-        }
-      }
-
-      // Extract B2C summaries
-      const b2csList = Array.isArray(json?.b2cs) ? json.b2cs : Array.isArray(json?.data?.b2cs) ? json.data.b2cs : [];
-      let b2cSno = 1;
-      for (const item of b2csList) {
-        parsedB2c.push({
-          sno: b2cSno++,
-          pos: String(item.pos || "-"),
-          sply_ty: String(item.sply_ty || "-"),
-          typ: String(item.typ || "-"),
-          rt: item.rt !== undefined ? `${item.rt}%` : "-",
-          txval: Number(item.txval || 0),
-          camt: Number(item.camt || 0),
-          samt: Number(item.samt || 0),
-          iamt: Number(item.iamt || 0),
-          csamt: Number(item.csamt || 0),
-          flag: String(item.flag || "-"),
-        });
-      }
-
-      const totalB2bTaxable = parsedInvoices.reduce((acc, r) => acc + r.txval, 0);
-      const totalB2bTax = parsedInvoices.reduce((acc, r) => acc + r.camt + r.samt + r.iamt, 0);
-      const totalB2bVal = parsedInvoices.reduce(
-        (acc, r) => acc + (r.val !== null ? r.val : r.txval + r.camt + r.samt + r.iamt),
-        0
-      );
-
-      const parsedPayload: ParsedGstr1Data = {
-        metadata: {
-          gstin: json.gstin || json?.data?.gstin || "",
-          fp: json.fp || json?.data?.fp || "",
-          filing_typ: json.filing_typ || "",
-          fil_dt: json.fil_dt || "",
-          gt: Number(json.gt || 0),
-          cur_gt: Number(json.cur_gt || 0),
-          version: json.version || "",
-          hash: json.hash || "",
-        },
-        b2bInvoices: parsedInvoices,
-        b2cSummaries: parsedB2c,
-        totalB2bTaxable,
-        totalB2bTax,
-        totalB2bVal,
-        totalB2cTaxable: parsedB2c.reduce((acc, r) => acc + r.txval, 0),
-        totalB2cTax: parsedB2c.reduce((acc, r) => acc + r.camt + r.samt + r.iamt, 0),
-        fileName: file.name,
-        fileSizeBytes: file.size,
-        scannedAt: new Date().toLocaleTimeString(),
-      };
-
-      // Save to database
-      await saveGstr1ToDatabase(parsedPayload, targetCompanyId);
-
-      setIsUploadModalOpen(false);
-      await loadGstr1Data();
-    } catch (err: any) {
-      console.error("Failed to parse/upload GSTR-1 file:", err);
-      setUploadError(err?.message || "Invalid GSTR-1 JSON file structure");
-    } finally {
-      setIsUploading(false);
-    }
-  };
-
   return (
     <div
       className={`pt-[56px] px-4 min-h-[calc(100vh-64px)] pb-12 ${
@@ -927,21 +786,6 @@ const Gstr1VsGstr3bReport: React.FC = () => {
             Export Excel
           </button>
 
-          <button
-            onClick={() => setIsUploadModalOpen(true)}
-            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
-          >
-            <Upload size={15} />
-            Quick Upload JSON
-          </button>
-
-          <button
-            onClick={() => navigate("/app/vouchers/import?type=gstr1-vs-gstr3b")}
-            className="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
-          >
-            <Upload size={15} />
-            Import Center
-          </button>
         </div>
       </div>
 
@@ -1507,7 +1351,7 @@ const Gstr1VsGstr3bReport: React.FC = () => {
                     <p className="text-xs mt-1 max-w-sm mx-auto">
                       {searchTerm
                         ? `No invoices match "${searchTerm}". Clear search to view all.`
-                        : "No GSTR-1 return data found for this company in the database. Use 'Quick Upload JSON' or 'Import Center' to import your return."}
+                        : "No GSTR-1 return data found for this company in the database. Import GSTR-1 from Vouchers → Report Data Imports."}
                     </p>
                   </div>
                 ) : (
@@ -1609,68 +1453,6 @@ const Gstr1VsGstr3bReport: React.FC = () => {
         )}
       </div>
       </MonthDrillScope>
-
-      {/* QUICK JSON UPLOAD MODAL */}
-      {isUploadModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div
-            className={`w-full max-w-lg rounded-2xl border p-6 shadow-2xl relative ${
-              theme === "dark" ? "bg-gray-850 border-gray-700 text-white" : "bg-white border-gray-200 text-gray-900"
-            }`}
-          >
-            <button
-              onClick={() => setIsUploadModalOpen(false)}
-              className="absolute right-4 top-4 p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-400 hover:text-gray-600"
-            >
-              <X size={18} />
-            </button>
-
-            <div className="flex items-center gap-3 mb-4">
-              <div className="p-2.5 bg-blue-100 dark:bg-blue-900/50 rounded-xl text-blue-600 dark:text-blue-400">
-                <Upload size={22} />
-              </div>
-              <div>
-                <h3 className="text-lg font-bold">Upload GSTR-1 Return JSON</h3>
-                <p className="text-xs text-gray-500">
-                  Import official GST Portal offline JSON return for active company
-                </p>
-              </div>
-            </div>
-
-            {uploadError && (
-              <div className="mb-4 p-3 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
-                <AlertTriangle size={16} />
-                <span>{uploadError}</span>
-              </div>
-            )}
-
-            <div className="border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-xl p-8 text-center hover:border-blue-500 transition-colors">
-              <FileSpreadsheet className="mx-auto mb-3 text-blue-500" size={44} />
-              <p className="font-semibold text-sm mb-1">Select GSTR-1 JSON Return File</p>
-              <p className="text-xs text-gray-500 mb-4">
-                Accepts returns_*.json downloaded from the GST portal
-              </p>
-              <label className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg cursor-pointer shadow-xs transition-colors">
-                <Upload size={14} />
-                Browse File
-                <input
-                  type="file"
-                  accept=".json,application/json"
-                  onChange={handleFileUpload}
-                  disabled={isUploading}
-                  className="hidden"
-                />
-              </label>
-              {isUploading && (
-                <div className="mt-4 flex items-center justify-center gap-2 text-xs text-blue-600 font-semibold">
-                  <RefreshCw size={14} className="animate-spin" />
-                  Parsing and persisting invoices to database...
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

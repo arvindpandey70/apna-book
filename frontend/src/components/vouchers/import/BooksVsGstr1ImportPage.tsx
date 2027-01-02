@@ -28,6 +28,7 @@ import {
   fetchLatestGstr1FromDatabase,
   deleteGstr1Import,
 } from "../../../services/gstr1ImportService";
+import { getApiErrorMessage } from "../../../utils/authToken";
 
 const BooksVsGstr1ImportPage: React.FC = () => {
   const navigate = useNavigate();
@@ -219,10 +220,10 @@ const BooksVsGstr1ImportPage: React.FC = () => {
       });
     } catch (err: any) {
       console.error("Database Persistence Error:", err);
-      const errMsg =
-        err?.response?.data?.message ||
-        err?.message ||
-        "An unexpected error occurred while saving GSTR-1 data to the database.";
+      const errMsg = getApiErrorMessage(
+        err,
+        "An unexpected error occurred while saving GSTR-1 data to the database."
+      );
       setErrorMessage(errMsg);
       Swal.fire({
         icon: "error",

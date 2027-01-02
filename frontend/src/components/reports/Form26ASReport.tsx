@@ -4,7 +4,6 @@ import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   ShieldCheck,
-  Upload,
   Search,
   BookOpen,
   AlertTriangle,
@@ -320,13 +319,6 @@ const Form26ASReport: React.FC = () => {
           </div>
         </div>
 
-        <button
-          onClick={() => navigate("/app/vouchers/import/ats-168")}
-          className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-lg flex items-center gap-1.5 shrink-0"
-        >
-          <Upload size={15} />
-          Import ATS 168
-        </button>
       </div>
 
       {/* Filters */}
@@ -476,14 +468,7 @@ const Form26ASReport: React.FC = () => {
           <div className="overflow-x-auto max-h-[480px] flex-1">
             {(drill.month ? as26Rows : filteredAs26).length === 0 && (
               <div className="px-3 pt-4 text-center text-xs text-gray-500">
-                <p className="mb-2">No ATS 168 data found for this period.</p>
-                <button
-                  onClick={() => navigate("/app/vouchers/import/ats-168")}
-                  className="px-3 py-1.5 mb-3 bg-purple-600 hover:bg-purple-700 text-white text-xs rounded-lg inline-flex items-center gap-1"
-                >
-                  <Upload size={12} />
-                  Import ATS 168 File
-                </button>
+                <p className="mb-2">No ATS 168 data found for this period. Import it from Vouchers → Report Data Imports.</p>
               </div>
             )}
             <MonthWiseSummary
