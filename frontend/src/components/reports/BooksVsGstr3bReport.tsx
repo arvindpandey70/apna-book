@@ -5,7 +5,6 @@ import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   FileText,
-  Upload,
   Calendar,
   Search,
   RefreshCw,
@@ -693,13 +692,6 @@ const BooksVsGstr3bReport: React.FC = () => {
             <RefreshCw size={16} className={isLoadingBooks || isLoadingGstr3b ? "animate-spin" : ""} />
             <span className="hidden sm:inline">Refresh</span>
           </button>
-          <button
-            onClick={() => navigate("/app/vouchers/import?type=books-vs-gstr3b")}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-lg shadow-sm transition-colors flex items-center gap-2"
-          >
-            <Upload size={16} />
-            Import / Update GSTR-3B
-          </button>
         </div>
       </div>
 
@@ -1196,16 +1188,9 @@ const BooksVsGstr3bReport: React.FC = () => {
                 <p className="text-sm font-medium text-gray-600 dark:text-gray-400">
                   No GSTR-3B return records imported yet
                 </p>
-                <p className="text-xs text-gray-400 mt-1 max-w-xs mb-4">
-                  Import your filed GSTR-3B returns spreadsheet to compare against accounting books
+                <p className="text-xs text-gray-400 mt-1 max-w-xs">
+                  Import GSTR-3B from Vouchers → Report Data Imports, then return here to compare.
                 </p>
-                <button
-                  onClick={() => navigate("/app/vouchers/import?type=books-vs-gstr3b")}
-                  className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-xs font-medium inline-flex items-center gap-1.5"
-                >
-                  <Upload size={14} />
-                  Import GSTR-3B Data
-                </button>
               </div>
             ) : (
               <MonthWiseSummary entries={gstr3bMonthEntries} />

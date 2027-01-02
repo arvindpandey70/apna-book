@@ -5,6 +5,7 @@ import { useAppContext } from "../../../context/AppContext";
 import { useCompany } from "../../../context/CompanyContext";
 import { saveGstr1ToDatabase } from "../../../services/gstr1ImportService";
 import type { GstB2bInvoiceRow, GstB2cSummaryRow, ParsedGstr1Data } from "../../reports/gst-scanner/GstJsonScanner";
+import { getApiErrorMessage } from "../../../utils/authToken";
 
 const Gstr1VsGstr3bImportPage: React.FC = () => {
   const navigate = useNavigate();
@@ -134,7 +135,7 @@ const Gstr1VsGstr3bImportPage: React.FC = () => {
       setSuccessMessage(`Successfully imported ${parsedInvoices.length} B2B invoices and ${parsedB2c.length} B2C summaries from ${file.name}.`);
     } catch (err: any) {
       console.error("GSTR-1 upload failed:", err);
-      setErrorMessage(err?.message || "Failed to process GSTR-1 JSON file");
+      setErrorMessage(getApiErrorMessage(err, "Failed to process GSTR-1 JSON file"));
     } finally {
       setIsUploading(false);
     }

@@ -23,6 +23,7 @@ import {
   fetchLatestGstr2aFromDatabase,
   type ParsedGstr2aData,
 } from "../../../services/gstr2aImportService";
+import { getApiErrorMessage } from "../../../utils/authToken";
 
 const formatCurrency = (val: number | null | undefined): string => {
   const num = Number(val || 0);
@@ -163,7 +164,7 @@ const BooksVs2aImportPage: React.FC = () => {
         setErrorMessage(res.message || "Failed to save GSTR-2A data");
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Error saving GSTR-2A data";
+      const msg = getApiErrorMessage(err, "Error saving GSTR-2A data");
       setErrorMessage(msg);
     } finally {
       setIsSaving(false);

@@ -82,6 +82,7 @@ export interface GstJsonScannerProps {
   onClearFile?: () => void;
   isSavedInDb?: boolean;
   monthWise?: boolean;
+  allowUpload?: boolean;
 }
 
 // Normalizes date strings (YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY, ISO timestamps) to "YYYY-MM-DD"
@@ -441,6 +442,7 @@ export const GstJsonScanner: React.FC<GstJsonScannerProps> = ({
   onClearFile,
   isSavedInDb = false,
   monthWise = false,
+  allowUpload = true,
 }) => {
   const { theme } = useAppContext();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -741,8 +743,27 @@ export const GstJsonScanner: React.FC<GstJsonScannerProps> = ({
         </div>
       )}
 
+      {/* Empty state when upload is disabled (comparison reports) */}
+      {!parsedData && !isLoadingInitial && !allowUpload && (
+        <div
+          className={`p-10 rounded-xl border flex flex-col items-center justify-center space-y-2 text-center ${
+            theme === "dark"
+              ? "bg-gray-800/90 border-gray-700"
+              : "bg-white border-gray-200 shadow-sm"
+          }`}
+        >
+          <FileJson size={28} className="text-gray-400" />
+          <p className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+            No GSTR-1 data imported yet
+          </p>
+          <p className="text-xs text-gray-500 dark:text-gray-400 max-w-sm">
+            Import GSTR-1 JSON from Vouchers → Report Data Imports, then return here to compare.
+          </p>
+        </div>
+      )}
+
       {/* Upload and Scan Control Card - Shown only before scanning and when not loading initial */}
-      {!parsedData && !isLoadingInitial && (
+      {!parsedData && !isLoadingInitial && allowUpload && (
         <div
           className={`p-4 rounded-xl border transition-all ${
             theme === "dark"
@@ -865,6 +886,7 @@ export const GstJsonScanner: React.FC<GstJsonScannerProps> = ({
               >
                 {parsedData.fileName}
               </span>
+              {allowUpload && (
               <button
                 onClick={handleClearFile}
                 className="text-xs px-2.5 py-1 rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 flex items-center gap-1.5 transition-colors font-medium cursor-pointer"
@@ -873,6 +895,7 @@ export const GstJsonScanner: React.FC<GstJsonScannerProps> = ({
                 <Upload size={12} />
                 <span>Upload New JSON</span>
               </button>
+              )}
             </div>
           </div>
 

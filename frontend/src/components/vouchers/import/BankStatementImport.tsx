@@ -186,6 +186,8 @@ const BankStatementImport: React.FC = () => {
     localStorage.getItem(
       ownerType === "employee" ? "employee_id" : "user_id"
     ) || "";
+  const token = localStorage.getItem("token");
+  const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
 
   // Always open this page from the top (route changes keep previous scroll)
   useLayoutEffect(() => {
@@ -1983,7 +1985,8 @@ const BankStatementImport: React.FC = () => {
                 ownerType,
                 ownerId,
                 reuseIfExists: true,
-              }
+              },
+              { headers: authHeaders }
             );
 
             resolvedLedger = createRes.data?.ledger;
@@ -2141,7 +2144,8 @@ const BankStatementImport: React.FC = () => {
         try {
           const res = await axios.post(
             `${import.meta.env.VITE_API_URL}${endpoint}`,
-            payload
+            payload,
+            { headers: authHeaders }
           );
           const resData = res.data as any;
           if (resData.success) {
@@ -2332,7 +2336,8 @@ const BankStatementImport: React.FC = () => {
       try {
         const res = await axios.post(
           `${import.meta.env.VITE_API_URL}${endpoint}`,
-          payload
+          payload,
+          { headers: authHeaders }
         );
         const resData = res.data as any;
         updatedRows[i] = {

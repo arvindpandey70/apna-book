@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { handleUnauthorizedSession } from '../utils/authToken';
 
 const baseUrl = import.meta.env.VITE_API_URL || 'https://apna-book.onrender.com';
 
@@ -19,6 +20,16 @@ axiosInstance.interceptors.request.use(
     return config;
   },
   (error) => {
+    return Promise.reject(error);
+  }
+);
+
+axiosInstance.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error?.response?.status === 401) {
+      handleUnauthorizedSession();
+    }
     return Promise.reject(error);
   }
 );

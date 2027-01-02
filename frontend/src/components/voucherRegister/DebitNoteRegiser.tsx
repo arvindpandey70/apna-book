@@ -695,7 +695,7 @@ const DebitNoteRegiser: React.FC = () => {
             </button>
             <h1 className="text-2xl font-bold text-gray-900 flex items-center">
               <CreditCard className="mr-3 text-red-600" size={28} />
-              Debit Note Register
+              Debit Note from Creditor Register
             </h1>
           </div>
           <div className="flex items-center gap-2">

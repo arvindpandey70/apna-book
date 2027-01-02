@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
+import { clearAuthSession, isAuthTokenExpired } from "../../utils/authToken";
 
 interface User {
   id: string;
@@ -68,7 +69,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const refreshModulePermissions = async () => {
     const token = localStorage.getItem("token");
-    if (!token) {
+    if (!token || isAuthTokenExpired(token)) {
       setModulePermissions({});
       setModulePermissionsLoaded(true);
       return;
@@ -107,9 +108,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       const savedUser = localStorage.getItem("user");
       const savedUserType = localStorage.getItem("userType");
+      const savedToken = localStorage.getItem("token");
 
       console.log(savedUser);
-      if (savedUser) {
+      if (!savedToken || isAuthTokenExpired(savedToken)) {
+        clearAuthSession();
+        setUser(null);
+      } else if (savedUser) {
         const parsedUser = JSON.parse(savedUser);
         if (!parsedUser.userType && savedUserType) {
           parsedUser.userType = savedUserType;

@@ -193,7 +193,7 @@ const VouchersIndex: React.FC = () => {
         {
           id: "debit-note",
           icon: <FilePlus size={20} />,
-          name: "Debit Note",
+          name: "Debit Note from Creditor",
           path: "/app/vouchers/debit-note/create",
           color:
             theme === "dark"
@@ -206,7 +206,7 @@ const VouchersIndex: React.FC = () => {
         {
           id: "credit-note",
           icon: <FileMinus size={20} />,
-          name: "Credit Note",
+          name: "Credit Note from Creditor",
           path: "/app/vouchers/credit-note/create",
           color:
             theme === "dark"
@@ -214,6 +214,32 @@ const VouchersIndex: React.FC = () => {
               : "bg-teal-50 hover:bg-teal-100",
           iconBg: theme === "dark" ? "bg-teal-800/70" : "bg-teal-100",
           description: "Credit adjustments",
+          category: "trading",
+        },
+        {
+          id: "debit-note-debtor",
+          icon: <FilePlus size={20} />,
+          name: "Debit Note to Debtor",
+          path: "/app/vouchers/debit-note-to-debtor/create",
+          color:
+            theme === "dark"
+              ? "bg-rose-900/50 hover:bg-rose-800/50"
+              : "bg-rose-50 hover:bg-rose-100",
+          iconBg: theme === "dark" ? "bg-rose-800/70" : "bg-rose-100",
+          description: "Debit adjustments for debtors",
+          category: "trading",
+        },
+        {
+          id: "credit-note-debtor",
+          icon: <FileMinus size={20} />,
+          name: "Credit Note to Debtor",
+          path: "/app/vouchers/credit-note-to-debtor/create",
+          color:
+            theme === "dark"
+              ? "bg-teal-900/50 hover:bg-teal-800/50"
+              : "bg-teal-50 hover:bg-teal-100",
+          iconBg: theme === "dark" ? "bg-teal-800/70" : "bg-teal-100",
+          description: "Credit adjustments for debtors",
           category: "trading",
         },
 
@@ -332,27 +358,53 @@ const VouchersIndex: React.FC = () => {
         {
           id: "credit-debit-import",
           icon: <FileText size={20} />,
-          name: "Credit Note Import",
+          name: "Credit Note from Creditor Import",
           path: "/app/vouchers/import?type=credit-note",
           color:
             theme === "dark"
               ? "bg-amber-900/50 hover:bg-amber-800/50"
               : "bg-amber-50 hover:bg-amber-100",
           iconBg: theme === "dark" ? "bg-amber-800/70" : "bg-amber-100",
-          description: "Import Credit Notes",
+          description: "Import Credit Notes from Creditor",
           category: "import",
         },
         {
           id: "debit-note-import",
           icon: <FileText size={20} />,
-          name: "Debit Note Import",
+          name: "Debit Note from Creditor Import",
           path: "/app/vouchers/import?type=debit-note",
           color:
             theme === "dark"
               ? "bg-amber-900/50 hover:bg-amber-800/50"
               : "bg-amber-50 hover:bg-amber-100",
           iconBg: theme === "dark" ? "bg-amber-800/70" : "bg-amber-100",
-          description: "Import Debit Notes",
+          description: "Import Debit Notes from Creditor",
+          category: "import",
+        },
+        {
+          id: "credit-note-debtor-import",
+          icon: <FileText size={20} />,
+          name: "Credit Note to Debtor Import",
+          path: "/app/vouchers/import?type=credit-note-debtor",
+          color:
+            theme === "dark"
+              ? "bg-amber-900/50 hover:bg-amber-800/50"
+              : "bg-amber-50 hover:bg-amber-100",
+          iconBg: theme === "dark" ? "bg-amber-800/70" : "bg-amber-100",
+          description: "Import Credit Notes to Debtor",
+          category: "import",
+        },
+        {
+          id: "debit-note-debtor-import",
+          icon: <FileText size={20} />,
+          name: "Debit Note to Debtor Import",
+          path: "/app/vouchers/import?type=debit-note-debtor",
+          color:
+            theme === "dark"
+              ? "bg-amber-900/50 hover:bg-amber-800/50"
+              : "bg-amber-50 hover:bg-amber-100",
+          iconBg: theme === "dark" ? "bg-amber-800/70" : "bg-amber-100",
+          description: "Import Debit Notes to Debtor",
           category: "import",
         },
       ],
