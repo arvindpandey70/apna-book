@@ -193,7 +193,7 @@ const VouchersIndex: React.FC = () => {
         {
           id: "debit-note",
           icon: <FilePlus size={20} />,
-          name: "Debit Note",
+          name: "Debit Note from Creditor",
           path: "/app/vouchers/debit-note/create",
           color:
             theme === "dark"
@@ -206,7 +206,7 @@ const VouchersIndex: React.FC = () => {
         {
           id: "credit-note",
           icon: <FileMinus size={20} />,
-          name: "Credit Note",
+          name: "Credit Note from Creditor",
           path: "/app/vouchers/credit-note/create",
           color:
             theme === "dark"

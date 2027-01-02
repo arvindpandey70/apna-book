@@ -218,7 +218,7 @@ const VoucherRegisterIndex: React.FC = () => {
         {
           id: 'debit-note-register',
           icon: <FilePlus size={20} />,
-          name: 'Debit Note Register',
+          name: 'Debit Note from Creditor Register',
           path: '/app/voucher-register/debit-note',
           color: theme === 'dark' ? 'bg-rose-900/50 hover:bg-rose-800/50' : 'bg-rose-50 hover:bg-rose-100',
           iconBg: theme === 'dark' ? 'bg-rose-800/70' : 'bg-rose-100',
@@ -229,7 +229,7 @@ const VoucherRegisterIndex: React.FC = () => {
         {
           id: 'credit-note-register',
           icon: <FileMinus size={20} />,
-          name: 'Credit Note Register',
+          name: 'Credit Note from Creditor Register',
           path: '/app/voucher-register/credit-note',
           color: theme === 'dark' ? 'bg-teal-900/50 hover:bg-teal-800/50' : 'bg-teal-50 hover:bg-teal-100',
           iconBg: theme === 'dark' ? 'bg-teal-800/70' : 'bg-teal-100',
