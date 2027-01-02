@@ -149,9 +149,9 @@ const VoucherImport: React.FC = () => {
       ],
     },
     {
-      name: "Credit Note Template",
+      name: "Credit Note from Creditor Template",
       type: "credit-note",
-      description: "Import credit note vouchers (Accounting Invoice mode)",
+      description: "Import credit note from creditor vouchers (Accounting Invoice mode)",
       fields: [
         "Sr No",
         "Date",
@@ -184,9 +184,79 @@ const VoucherImport: React.FC = () => {
       ],
     },
     {
-      name: "Debit Note Template",
+      name: "Debit Note from Creditor Template",
       type: "debit-note",
-      description: "Import debit note vouchers (Accounting Invoice mode)",
+      description: "Import debit note from creditor vouchers (Accounting Invoice mode)",
+      fields: [
+        "Sr No",
+        "Date",
+        "Ledger Name",
+        "Dr/Cr",
+        "Amount",
+        "Narration"
+      ],
+      sampleData: [
+        {
+          "Sr No": 1,
+          Date: "2026-07-14",
+          "Ledger Name": "Purchase Return",
+          "Dr/Cr": "Cr",
+          Amount: 1000,
+          Narration: "import"
+        },
+        {
+          "Ledger Name": "axis bank",
+          "Dr/Cr": "Dr",
+          Amount: 500,
+          Narration: ""
+        },
+        {
+          "Ledger Name": "Aman",
+          "Dr/Cr": "Dr",
+          Amount: 500,
+          Narration: ""
+        }
+      ],
+    },
+    {
+      name: "Credit Note to Debtor Template",
+      type: "credit-note-debtor",
+      description: "Import credit note to debtor vouchers (Accounting Invoice mode)",
+      fields: [
+        "Sr No",
+        "Date",
+        "Ledger Name",
+        "Dr/Cr",
+        "Amount",
+        "Narration"
+      ],
+      sampleData: [
+        {
+          "Sr No": 1,
+          Date: "2026-07-14",
+          "Ledger Name": "Ayush",
+          "Dr/Cr": "Dr",
+          Amount: 1000,
+          Narration: "import"
+        },
+        {
+          "Ledger Name": "axis bank",
+          "Dr/Cr": "Cr",
+          Amount: 500,
+          Narration: ""
+        },
+        {
+          "Ledger Name": "Aman",
+          "Dr/Cr": "Cr",
+          Amount: 500,
+          Narration: ""
+        }
+      ],
+    },
+    {
+      name: "Debit Note to Debtor Template",
+      type: "debit-note-debtor",
+      description: "Import debit note to debtor vouchers (Accounting Invoice mode)",
       fields: [
         "Sr No",
         "Date",
@@ -219,6 +289,32 @@ const VoucherImport: React.FC = () => {
       ],
     },
   ];
+
+  const noteImportConfig: Record<
+    string,
+    { routeName: string; numberKey: "Credit Note No." | "Debit Note No."; endpoint: string }
+  > = {
+    "credit-note": {
+      routeName: "CreditNotevoucher",
+      numberKey: "Credit Note No.",
+      endpoint: "/api/credit_note_import",
+    },
+    "debit-note": {
+      routeName: "DebitNotevoucher",
+      numberKey: "Debit Note No.",
+      endpoint: "/api/debit_note_import",
+    },
+    "credit-note-debtor": {
+      routeName: "CreditNoteDebtorVoucher",
+      numberKey: "Credit Note No.",
+      endpoint: "/api/credit_note_debtor_import",
+    },
+    "debit-note-debtor": {
+      routeName: "DebitNoteDebtorVoucher",
+      numberKey: "Debit Note No.",
+      endpoint: "/api/debit_note_debtor_import",
+    },
+  };
 
   const handleDrag = (e: React.DragEvent) => {
     e.preventDefault();
@@ -319,15 +415,15 @@ const VoucherImport: React.FC = () => {
       });
 
       // 🔹 Auto-generate Credit/Debit Note Numbers for Preview
-      if ((selectedTemplate === "credit-note" || selectedTemplate === "debit-note") && formattedData.length > 0) {
+      if (noteImportConfig[selectedTemplate] && formattedData.length > 0) {
         try {
           const companyId = localStorage.getItem("company_id") || "";
           const ownerType = localStorage.getItem("supplier") || "";
           const ownerId = localStorage.getItem(ownerType === "employee" ? "employee_id" : "user_id") || "";
           const sampleDate = formattedData[0]?.Date || new Date().toISOString().split("T")[0];
+          const noteConfig = noteImportConfig[selectedTemplate];
 
-          const routeName = selectedTemplate === "credit-note" ? "CreditNotevoucher" : "DebitNotevoucher";
-          const res = await fetch(`${import.meta.env.VITE_API_URL}/api/${routeName}/next-number?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}&date=${sampleDate}`);
+          const res = await fetch(`${import.meta.env.VITE_API_URL}/api/${noteConfig.routeName}/next-number?company_id=${companyId}&owner_type=${ownerType}&owner_id=${ownerId}&date=${sampleDate}`);
           const result = await res.json();
           
           if (result.success && result.voucherNumber) {
@@ -349,7 +445,7 @@ const VoucherImport: React.FC = () => {
                 currentSeqOffset++;
               }
               return {
-                [selectedTemplate === "credit-note" ? "Credit Note No." : "Debit Note No."]: groupToSeqMap[groupKey],
+                [noteConfig.numberKey]: groupToSeqMap[groupKey],
                 ...row,
               };
             });
@@ -433,10 +529,10 @@ const VoucherImport: React.FC = () => {
           endpoint = `${import.meta.env.VITE_API_URL}/api/receipt_import`;
           break;
         case "credit-note":
-          endpoint = `${import.meta.env.VITE_API_URL}/api/credit_note_import`;
-          break;
         case "debit-note":
-          endpoint = `${import.meta.env.VITE_API_URL}/api/debit_note_import`;
+        case "credit-note-debtor":
+        case "debit-note-debtor":
+          endpoint = `${import.meta.env.VITE_API_URL}${noteImportConfig[selectedTemplate].endpoint}`;
           break;
         default:
           Swal.fire("Error", "Invalid template selected", "error");
@@ -582,8 +678,10 @@ const VoucherImport: React.FC = () => {
               >
                 <option value="payment">Payment Voucher</option>
                 <option value="receipt">Receipt Voucher</option>
-                <option value="credit-note">Credit Note Voucher</option>
-                <option value="debit-note">Debit Note Voucher</option>
+                <option value="credit-note">Credit Note from Creditor</option>
+                <option value="debit-note">Debit Note from Creditor</option>
+                <option value="credit-note-debtor">Credit Note to Debtor</option>
+                <option value="debit-note-debtor">Debit Note to Debtor</option>
               </select>
             </div>
           )}
@@ -703,7 +801,7 @@ const VoucherImport: React.FC = () => {
                 {(() => {
                   const filtered = importedVouchers.filter((v) => v.status === "pending");
                   const uniqueGroups = new Set();
-                  filtered.forEach((v, i) => uniqueGroups.add(v["Credit Note No."] || v["Invoice number"] || v["Voucher No"] || v["Sr No"] || `row_${i}`));
+                  filtered.forEach((v, i) => uniqueGroups.add(v["Credit Note No."] || v["Debit Note No."] || v["Invoice number"] || v["Voucher No"] || v["Sr No"] || `row_${i}`));
                   return uniqueGroups.size;
                 })()}
               </div>
@@ -717,7 +815,7 @@ const VoucherImport: React.FC = () => {
                 {(() => {
                   const filtered = importedVouchers.filter((v) => v.status === "error");
                   const uniqueGroups = new Set();
-                  filtered.forEach((v, i) => uniqueGroups.add(v["Credit Note No."] || v["Invoice number"] || v["Voucher No"] || v["Sr No"] || `row_${i}`));
+                  filtered.forEach((v, i) => uniqueGroups.add(v["Credit Note No."] || v["Debit Note No."] || v["Invoice number"] || v["Voucher No"] || v["Sr No"] || `row_${i}`));
                   return uniqueGroups.size;
                 })()}
               </div>
@@ -731,7 +829,7 @@ const VoucherImport: React.FC = () => {
                 {(() => {
                   const filtered = importedVouchers.filter((v) => v.status === "imported");
                   const uniqueGroups = new Set();
-                  filtered.forEach((v, i) => uniqueGroups.add(v["Credit Note No."] || v["Invoice number"] || v["Voucher No"] || v["Sr No"] || `row_${i}`));
+                  filtered.forEach((v, i) => uniqueGroups.add(v["Credit Note No."] || v["Debit Note No."] || v["Invoice number"] || v["Voucher No"] || v["Sr No"] || `row_${i}`));
                   return uniqueGroups.size;
                 })()}
               </div>

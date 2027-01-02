@@ -84,6 +84,8 @@ const PaymentVoucher = lazy(() => import("./components/vouchers/payment/PaymentV
 const ContraVoucher = lazy(() => import("./components/vouchers/Contra/ContraVoucher"));
 const CreditNoteVoucher = lazy(() => import("./components/vouchers/creditnote/CreditNoteVoucher"));
 const DebitNoteVoucher = lazy(() => import("./components/vouchers/debitnote/DebitNoteVoucher"));
+const CreditNoteToDebtorVoucher = lazy(() => import("./components/vouchers/creditnote/CreditNoteToDebtorVoucher"));
+const DebitNoteToDebtorVoucher = lazy(() => import("./components/vouchers/debitnote/DebitNoteToDebtorVoucher"));
 const DeliveryNoteVoucher = lazy(() => import("./components/vouchers/deliverynote/DeliveryNoteVoucher"));
 const JournalVoucher = lazy(() => import("./components/vouchers/journal/JournalVoucher"));
 const SalesVoucher1 = lazy(() => import("./components/vouchers/sales/SalesVoucher1"));
@@ -114,6 +116,8 @@ const JournalRegister = lazy(() => import("./components/voucherRegister/JournalR
 const SalesRegister = lazy(() => import("./components/voucherRegister/salesVoucherRegister/SalesRegister"));
 const PurchaseRegister = lazy(() => import("./components/voucherRegister/purchaseVoucherRegister/PurchaseRegister"));
 const CreditNoteRegister = lazy(() => import("./components/voucherRegister/CreditNoteRegister"));
+const CreditNoteToDebtorRegister = lazy(() => import("./components/voucherRegister/CreditNoteToDebtorRegister"));
+const DebitNoteToDebtorRegister = lazy(() => import("./components/voucherRegister/DebitNoteToDebtorRegister"));
 const DebitNoteRegister = lazy(() => import("./components/voucherRegister/DebitNoteRegister"));
 const SalesOrderRegister = lazy(() => import("./components/voucherRegister/SalesOrderRegister"));
 const PurchaseReturnRegister = lazy(() => import("./components/voucherRegister/PurchaseReturnRegister"));
@@ -924,6 +928,46 @@ function App() {
                   }
                 />
                 <Route
+                  path="vouchers/credit-note-to-debtor/create"
+                  element={
+                    <RequireCompany>
+                      <RequireVoucherModule moduleId="credit-note-debtor">
+                      <CreditNoteToDebtorVoucher />
+                      </RequireVoucherModule>
+                    </RequireCompany>
+                  }
+                />
+                <Route
+                  path="vouchers/credit-note-to-debtor/edit/:id"
+                  element={
+                    <RequireCompany>
+                      <RequireVoucherModule moduleId="credit-note-debtor">
+                      <CreditNoteToDebtorVoucher />
+                      </RequireVoucherModule>
+                    </RequireCompany>
+                  }
+                />
+                <Route
+                  path="vouchers/debit-note-to-debtor/create"
+                  element={
+                    <RequireCompany>
+                      <RequireVoucherModule moduleId="debit-note-debtor">
+                      <DebitNoteToDebtorVoucher />
+                      </RequireVoucherModule>
+                    </RequireCompany>
+                  }
+                />
+                <Route
+                  path="vouchers/debit-note-to-debtor/edit/:id"
+                  element={
+                    <RequireCompany>
+                      <RequireVoucherModule moduleId="debit-note-debtor">
+                      <DebitNoteToDebtorVoucher />
+                      </RequireVoucherModule>
+                    </RequireCompany>
+                  }
+                />
+                <Route
                   path="vouchers/delivery-note/create"
                   element={
                     <RequireCompany>
@@ -1122,6 +1166,8 @@ function App() {
                           "import-vouchers",
                           "credit-debit-import",
                           "debit-note-import",
+                          "credit-note-debtor-import",
+                          "debit-note-debtor-import",
                         ]}
                       >
                         <VoucherImport />
@@ -1354,6 +1400,22 @@ function App() {
                   element={
                     <RequireCompany>
                       <CreditNoteRegister />
+                    </RequireCompany>
+                  }
+                />
+                <Route
+                  path="voucher-register/debit-note-to-debtor"
+                  element={
+                    <RequireCompany>
+                      <DebitNoteToDebtorRegister />
+                    </RequireCompany>
+                  }
+                />
+                <Route
+                  path="voucher-register/credit-note-to-debtor"
+                  element={
+                    <RequireCompany>
+                      <CreditNoteToDebtorRegister />
                     </RequireCompany>
                   }
                 />

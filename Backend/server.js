@@ -149,6 +149,12 @@ app.use("/api/DebitNoteVoucher", DebitNoteVoucher);
 const CreditNotevoucher = require("./routes/CreditNotevoucher");
 app.use("/api/CreditNotevoucher", CreditNotevoucher);
 
+const DebitNoteDebtorVoucher = require("./routes/DebitNoteDebtorVoucher");
+app.use("/api/DebitNoteDebtorVoucher", DebitNoteDebtorVoucher);
+
+const CreditNoteDebtorVoucher = require("./routes/CreditNoteDebtorVoucher");
+app.use("/api/CreditNoteDebtorVoucher", CreditNoteDebtorVoucher);
+
 const StockJournal = require("./routes/StockJournal");
 app.use("/api/StockJournal", StockJournal);
 

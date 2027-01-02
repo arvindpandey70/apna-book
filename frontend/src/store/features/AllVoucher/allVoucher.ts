@@ -13,6 +13,8 @@ export interface AllVoucherState {
     quotationVoucher: any[];
     debitNoteVoucher: any[];
     creditNoteVoucher: any[];
+    debitNoteDebtorVoucher: any[];
+    creditNoteDebtorVoucher: any[];
     stockJournalVoucher: any[];
     payrollVoucher: any[];
     deliveryNoteVoucher: any[];
@@ -32,6 +34,8 @@ export interface AllVoucherPayload {
     quotationVoucher: any[];
     debitNoteVoucher: any[];
     creditNoteVoucher: any[];
+    debitNoteDebtorVoucher: any[];
+    creditNoteDebtorVoucher: any[];
     stockJournalVoucher: any[];
     payrollVoucher: any[];
     deliveryNoteVoucher: any[];
@@ -49,6 +53,8 @@ const initialState: AllVoucherState = {
     quotationVoucher: [],
     debitNoteVoucher: [],
     creditNoteVoucher: [],
+    debitNoteDebtorVoucher: [],
+    creditNoteDebtorVoucher: [],
     stockJournalVoucher: [],
     payrollVoucher: [],
     deliveryNoteVoucher: [],
@@ -112,6 +118,8 @@ export const fetchAllVouchers = createAsyncThunk<AllVoucherPayload, FetchVoucher
                 quotationVoucher,
                 debitNoteVoucher,
                 creditNoteVoucher,
+                debitNoteDebtorVoucher,
+                creditNoteDebtorVoucher,
                 stockJournalVoucher,
                 payrollVoucher,
                 deliveryNoteVoucher,
@@ -127,6 +135,8 @@ export const fetchAllVouchers = createAsyncThunk<AllVoucherPayload, FetchVoucher
                 fetchSafe("/api/vouchers", { ...commonParams, voucherType: 'quotation' }),
                 fetchSafe("/api/DebitNoteVoucher", commonParams),
                 fetchSafe("/api/CreditNotevoucher", commonParams),
+                fetchSafe("/api/DebitNoteDebtorVoucher", commonParams),
+                fetchSafe("/api/CreditNoteDebtorVoucher", commonParams),
                 fetchSafe("/api/StockJournal", commonParams),
                 fetchSafe("/api/vouchers", { ...commonParams, voucherType: 'payroll' }),
                 fetchSafe("/api/vouchers", { ...commonParams, voucherType: 'delivery-note' }),
@@ -144,6 +154,8 @@ export const fetchAllVouchers = createAsyncThunk<AllVoucherPayload, FetchVoucher
                 quotationVoucher,
                 debitNoteVoucher,
                 creditNoteVoucher,
+                debitNoteDebtorVoucher,
+                creditNoteDebtorVoucher,
                 stockJournalVoucher,
                 payrollVoucher,
                 deliveryNoteVoucher,
@@ -179,6 +191,8 @@ export const allVoucherSlice = createSlice({
                 state.quotationVoucher = action.payload.quotationVoucher;
                 state.debitNoteVoucher = action.payload.debitNoteVoucher;
                 state.creditNoteVoucher = action.payload.creditNoteVoucher;
+                state.debitNoteDebtorVoucher = action.payload.debitNoteDebtorVoucher;
+                state.creditNoteDebtorVoucher = action.payload.creditNoteDebtorVoucher;
                 state.stockJournalVoucher = action.payload.stockJournalVoucher;
                 state.payrollVoucher = action.payload.payrollVoucher;
                 state.deliveryNoteVoucher = action.payload.deliveryNoteVoucher;

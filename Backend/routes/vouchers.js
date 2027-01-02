@@ -458,6 +458,18 @@ router.post("/bulk-delete", async (req, res) => {
       itemsTable = null;
       historyTable = null;
       numField = "number";
+    } else if (voucherType === "credit_note_debtor") {
+      mainTable = "credit_note_debtor_vouchers";
+      entriesTable = null;
+      itemsTable = null;
+      historyTable = null;
+      numField = "number";
+    } else if (voucherType === "debit_note_debtor") {
+      mainTable = "debit_note_debtor_vouchers";
+      entriesTable = null;
+      itemsTable = null;
+      historyTable = null;
+      numField = "number";
     } else if (voucherType === "delivery_note") {
       mainTable = "delivery_items";
       entriesTable = "delivery_entries";
@@ -604,6 +616,10 @@ router.post("/bulk-delete", async (req, res) => {
     } else if (voucherType === "debit_note") {
       await conn.query(`DELETE FROM debit_note_entries WHERE voucher_id IN (?)`, [ids]);
       await conn.query(`DELETE FROM debit_note_vouchers WHERE id IN (?)`, [ids]);
+    } else if (voucherType === "credit_note_debtor") {
+      await conn.query(`DELETE FROM credit_note_debtor_vouchers WHERE id IN (?)`, [ids]);
+    } else if (voucherType === "debit_note_debtor") {
+      await conn.query(`DELETE FROM debit_note_debtor_vouchers WHERE id IN (?)`, [ids]);
     } else if (voucherType === "delivery_note") {
       await conn.query(`DELETE FROM delivery_entries WHERE delivery_item_id IN (?)`, [ids]);
       await conn.query(`DELETE FROM delivery_items WHERE id IN (?)`, [ids]);

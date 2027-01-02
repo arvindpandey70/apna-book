@@ -84,6 +84,8 @@ const VoucherRegisterIndex: React.FC = () => {
       case 'quotation': return filterByFinancialYear(voucherState.quotationVoucher, 'date', selectedFinYear).length;
       case 'debit-note': return filterByFinancialYear(voucherState.debitNoteVoucher, 'date', selectedFinYear).length;
       case 'credit-note': return filterByFinancialYear(voucherState.creditNoteVoucher, 'date', selectedFinYear).length;
+      case 'debit-note-debtor': return filterByFinancialYear(voucherState.debitNoteDebtorVoucher, 'date', selectedFinYear).length;
+      case 'credit-note-debtor': return filterByFinancialYear(voucherState.creditNoteDebtorVoucher, 'date', selectedFinYear).length;
       case 'stock-journal': return filterByFinancialYear(voucherState.stockJournalVoucher, 'date', selectedFinYear).length;
       case 'delivery-note': return filterByFinancialYear(voucherState.deliveryNoteVoucher, 'date', selectedFinYear).length;
       default: return 0;
@@ -237,6 +239,28 @@ const VoucherRegisterIndex: React.FC = () => {
           category: 'trading',
           count: getVoucherCount('credit-note')
         },
+        {
+          id: 'debit-note-debtor-register',
+          icon: <FilePlus size={20} />,
+          name: 'Debit Note to Debtor Register',
+          path: '/app/voucher-register/debit-note-to-debtor',
+          color: theme === 'dark' ? 'bg-rose-900/50 hover:bg-rose-800/50' : 'bg-rose-50 hover:bg-rose-100',
+          iconBg: theme === 'dark' ? 'bg-rose-800/70' : 'bg-rose-100',
+          description: 'View all debit notes to debtors',
+          category: 'trading',
+          count: getVoucherCount('debit-note-debtor')
+        },
+        {
+          id: 'credit-note-debtor-register',
+          icon: <FileMinus size={20} />,
+          name: 'Credit Note to Debtor Register',
+          path: '/app/voucher-register/credit-note-to-debtor',
+          color: theme === 'dark' ? 'bg-teal-900/50 hover:bg-teal-800/50' : 'bg-teal-50 hover:bg-teal-100',
+          iconBg: theme === 'dark' ? 'bg-teal-800/70' : 'bg-teal-100',
+          description: 'View all credit notes to debtors',
+          category: 'trading',
+          count: getVoucherCount('credit-note-debtor')
+        },
 
       ]
     },
@@ -284,6 +308,8 @@ const VoucherRegisterIndex: React.FC = () => {
     voucherState.quotationVoucher.length +
     voucherState.debitNoteVoucher.length +
     voucherState.creditNoteVoucher.length +
+    voucherState.debitNoteDebtorVoucher.length +
+    voucherState.creditNoteDebtorVoucher.length +
     voucherState.stockJournalVoucher.length +
     voucherState.deliveryNoteVoucher.length +
     voucherState.payrollVoucher.length;
