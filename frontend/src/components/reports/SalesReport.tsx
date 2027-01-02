@@ -16,6 +16,7 @@ import {
   User,
   Grid3X3,
   ListFilter,
+  Calendar,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import Swal from "sweetalert2";
@@ -209,6 +210,7 @@ const SalesReport: React.FC = () => {
 
   const [showFilterPanel, setShowFilterPanel] = useState(false);
   const [selectedView, setSelectedView] = useState<
+    | "monthly"
     | "summary"
     | "detailed"
     | "extract"
@@ -217,7 +219,7 @@ const SalesReport: React.FC = () => {
     | "partywise"
     | "billwise"
     | "billwiseprofit"
-  >("summary");
+  >("monthly");
   const initialMonthName = monthIndexToName[new Date().getMonth()] || "April";
   const [selectedMonthFilter, setSelectedMonthFilter] = useState<string>(initialMonthName);
   const [selectedQuarterFilter, setSelectedQuarterFilter] = useState<string>(getCurrentQuarterKey());
@@ -951,6 +953,96 @@ const SalesReport: React.FC = () => {
     return Object.values(parties).sort((a, b) => a.partyName.localeCompare(b.partyName));
   }, [salesVouchers]);
 
+  // 🔹 SALES HEAD WISE SUMMARY (same shape as Purchase Summary)
+  const salesHeadWiseData = useMemo(() => {
+    const heads: Record<string, {
+      headName: string;
+      basicValue: number;
+      gst: number;
+      discount: number;
+      totalAmount: number;
+      count: number;
+      voucherIds: Set<string>;
+    }> = {};
+
+    const isTaxLedger = (item: any) => {
+      const lName = (item.salesLedgerName || "").toLowerCase();
+      const gName = (item.salesLedgerGroupName || "").toLowerCase();
+      return gName.includes("duties") || /\btax(es)?\b/.test(gName) || gName.includes("gst") ||
+        item.salesLedgerGroupId === -103 ||
+        lName.includes("cgst") || lName.includes("sgst") || lName.includes("utgst") || lName.includes("igst") ||
+        (lName.includes("gst") && !lName.includes("sales"));
+    };
+
+    const ensureHead = (headName: string) => {
+      if (!heads[headName]) {
+        heads[headName] = {
+          headName,
+          basicValue: 0,
+          gst: 0,
+          discount: 0,
+          totalAmount: 0,
+          count: 0,
+          voucherIds: new Set<string>(),
+        };
+      }
+      return heads[headName];
+    };
+
+    filteredVouchers.forEach((v) => {
+      const voucherGst =
+        Number(v.cgstAmount || 0) + Number(v.sgstAmount || 0) + Number(v.igstAmount || 0);
+      const voucherDiscount = Number(v.overallDiscount || v.discountTotal || 0);
+      const voucherTotal = Number(v.netAmount || v.total || 0);
+      const voucherId = String(v.id);
+
+      const salesItems = (v.items || []).filter((item: any) => {
+        if (!item.salesLedgerName) return false;
+        if (item.salesLedgerName === v.partyName) return false;
+        if (isTaxLedger(item)) return false;
+        return true;
+      });
+
+      const byHead: Record<string, number> = {};
+      salesItems.forEach((item: any) => {
+        const headName = item.salesLedgerName || "Unknown Sales Head";
+        byHead[headName] = (byHead[headName] || 0) + Number(item.amount || 0);
+      });
+
+      const headNames = Object.keys(byHead);
+      if (headNames.length === 0) {
+        const fallback = ensureHead("Unknown Sales Head");
+        fallback.basicValue += Number(v.taxableAmount || 0);
+        fallback.gst += voucherGst;
+        fallback.discount += voucherDiscount;
+        fallback.totalAmount += voucherTotal;
+        if (!fallback.voucherIds.has(voucherId)) {
+          fallback.voucherIds.add(voucherId);
+          fallback.count += 1;
+        }
+        return;
+      }
+
+      const voucherBasic = headNames.reduce((sum, name) => sum + byHead[name], 0);
+      headNames.forEach((headName) => {
+        const share = voucherBasic > 0 ? byHead[headName] / voucherBasic : 1 / headNames.length;
+        const row = ensureHead(headName);
+        row.basicValue += byHead[headName];
+        row.gst += voucherGst * share;
+        row.discount += voucherDiscount * share;
+        row.totalAmount += voucherTotal * share;
+        if (!row.voucherIds.has(voucherId)) {
+          row.voucherIds.add(voucherId);
+          row.count += 1;
+        }
+      });
+    });
+
+    return Object.values(heads)
+      .map(({ voucherIds, ...rest }) => rest)
+      .sort((a, b) => a.headName.localeCompare(b.headName));
+  }, [filteredVouchers]);
+
   return (
     <div
       className={`min-h-screen pt-[56px] ${theme === "dark" ? "bg-gray-900 text-white" : "bg-gray-50 text-gray-900"
@@ -1009,8 +1101,9 @@ const SalesReport: React.FC = () => {
         </div>
 
         {/* View Selection Tabs */}
-        <div className="flex space-x-1 mt-4">
+        <div className="flex flex-wrap gap-1 mt-4">
           {[
+            { key: "monthly", label: "Monthly", icon: <Calendar size={16} /> },
             { key: "summary", label: "Summary", icon: <BarChart3 size={16} /> },
             {
               key: "detailed",
@@ -1049,6 +1142,7 @@ const SalesReport: React.FC = () => {
               onClick={() => {
                 setSelectedView(
                   view.key as
+                  | "monthly"
                   | "summary"
                   | "detailed"
                   | "extract"
@@ -1137,8 +1231,8 @@ const SalesReport: React.FC = () => {
 
       {/* Main Content */}
       <div className="p-4" ref={printRef}>
-        {/* Summary Statistics */}
-        {selectedView === "summary" && (
+        {/* Monthly Statistics */}
+        {selectedView === "monthly" && (
           <div
             className={`rounded-lg overflow-hidden ${theme === "dark"
               ? "bg-gray-800 text-white"
@@ -1674,6 +1768,112 @@ const SalesReport: React.FC = () => {
                             })}
                         </td>
                       ))}
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+
+            {selectedView === "summary" && (
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead
+                    className={`${theme === "dark" ? "bg-gray-700" : "bg-gray-50"
+                      }`}
+                  >
+                    <tr>
+                      <th className="px-4 py-3 text-left font-medium">
+                        Sales Head
+                      </th>
+                      <th className="px-4 py-3 text-right font-medium">
+                        Transactions
+                      </th>
+                      <th className="px-4 py-3 text-right font-medium">
+                        Basic Value
+                      </th>
+                      <th className="px-4 py-3 text-right font-medium">
+                        GST
+                      </th>
+                      <th className="px-4 py-3 text-right font-medium">
+                        Discount
+                      </th>
+                      <th className="px-4 py-3 text-right font-medium">
+                        Total Amount
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200">
+                    {salesHeadWiseData.map((head, index) => (
+                      <tr
+                        key={index}
+                        className={`hover:bg-opacity-50 ${theme === "dark"
+                          ? "hover:bg-gray-700"
+                          : "hover:bg-gray-50"
+                          }`}
+                      >
+                        <td
+                          className="px-4 py-3 text-sm font-medium text-blue-600 cursor-pointer hover:underline whitespace-nowrap"
+                          onClick={() => {
+                            setColumnarDrillDown(head.headName);
+                            setSelectedView("columnar");
+                          }}
+                        >
+                          {head.headName}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-right">{head.count}</td>
+                        <td className="px-4 py-3 text-sm text-right font-mono">
+                          {head.basicValue.toLocaleString("en-IN", {
+                            minimumFractionDigits: 2,
+                          })}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-right font-mono">
+                          {head.gst.toLocaleString("en-IN", {
+                            minimumFractionDigits: 2,
+                          })}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-right font-mono">
+                          {head.discount.toLocaleString("en-IN", {
+                            minimumFractionDigits: 2,
+                          })}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-right font-mono font-semibold">
+                          {head.totalAmount.toLocaleString("en-IN", {
+                            minimumFractionDigits: 2,
+                          })}
+                        </td>
+                      </tr>
+                    ))}
+                    {salesHeadWiseData.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-8 text-center opacity-50">
+                          No sales head data found.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                  <tfoot className={`${theme === "dark" ? "bg-gray-700" : "bg-gray-100"}`}>
+                    <tr className="font-bold">
+                      <td colSpan={2} className="px-4 py-3 text-right">Grand Total</td>
+                      <td className="px-4 py-3 text-right font-mono">
+                        {salesHeadWiseData.reduce((sum, h) => sum + h.basicValue, 0).toLocaleString("en-IN", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono">
+                        {salesHeadWiseData.reduce((sum, h) => sum + h.gst, 0).toLocaleString("en-IN", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono">
+                        {salesHeadWiseData.reduce((sum, h) => sum + h.discount, 0).toLocaleString("en-IN", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono">
+                        {salesHeadWiseData.reduce((sum, h) => sum + h.totalAmount, 0).toLocaleString("en-IN", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </td>
                     </tr>
                   </tfoot>
                 </table>
